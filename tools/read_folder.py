@@ -37,7 +37,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 MRZ_FORMATS = {"TD1", "TD2", "TD3", "MRVA", "MRVB"}
 SHEET_FIELDS = ["documentNumber", "idNumber", "surname", "givenNames", "nameEn", "nameAr", "nationality", "birthDate",
-                "expiryDate", "sex"]
+                "expiryDate", "sex", "issueDate", "placeOfIssue", "nameArabic", "visaType"]
+# Fields printed outside the MRZ (app/passport_viz.py): read from result["printed"] for MRZ documents
+PRINTED_FIELDS = ("issueDate", "placeOfIssue", "nameArabic", "visaType", "authority", "validFrom", "entries")
 SHEET_HEADER = ["file", "type", *SHEET_FIELDS, "confirmed"]
 IMAGE_TYPES = (".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp")
 
@@ -83,8 +85,12 @@ def _read_one(path: Path, engine) -> tuple[dict, dict]:
            "format": doc.get("format"), "kind": doc.get("kind") or doc.get("documentType"),
            "checksPass": all(checks.values()) if checks else None, "needsReview": res.get("needsReview"),
            "errors": [f["code"] for f in res.get("flags", []) if f.get("severity") == "error"],
-           "fieldStatus": res.get("fieldStatus") or {}}          # how each field was confirmed (words only, no values)
-    fields = {k: doc.get(k, "") for k in SHEET_FIELDS}
+           "fieldStatus": res.get("fieldStatus") or {},         # how each field was confirmed (words only, no values)
+           # which printed fields were found (names only, no values) and the flags on them
+           "printedFound": sorted((res.get("printed") or {}).get("fields", {})),
+           "printedStatus": (res.get("printed") or {}).get("status")}
+    printed = (res.get("printed") or {}).get("fields", {})
+    fields = {k: doc.get(k) or printed.get(k, "") for k in SHEET_FIELDS}
     fields["type"] = row["kind"] or ""
     return row, fields
 
@@ -110,6 +116,13 @@ def summarise(rows: dict[str, dict]) -> str:
         out.append(f"{g:<{width}}  " + "  ".join(f"{groups[g][c]:>12}" for c in cols))
         total.update(groups[g])
     out.append(f"{'TOTAL':<{width}}  " + "  ".join(f"{total[c]:>12}" for c in cols))
+    mrz_rows = [r for r in rows.values() if r.get("format") in MRZ_FORMATS]
+    if mrz_rows:
+        found = Counter(f for r in mrz_rows for f in r.get("printedFound") or [])
+        read = sum(1 for r in mrz_rows if r.get("printedStatus") not in (None, "not_read"))
+        out.append("")
+        out.append(f"printed fields (outside the MRZ): page text read on {read} of {len(mrz_rows)} MRZ documents; found: "
+                   + (", ".join(f"{k} {found[k]}" for k in PRINTED_FIELDS if found[k]) or "none"))
     engines = Counter(r.get("engine") or "none" for r in rows.values())
     out.append("")
     out.append("engine that produced each result: " + ", ".join(f"{k} {v}" for k, v in engines.most_common()))

@@ -26,15 +26,35 @@ each still needs from outside the code is in the last column; nothing here is cl
 ## Calibrating the photo checks (3.4 to 3.9)
 
 The new checks report doubts, not refusals, until measured. On the development Mac, with consented photos that stay
-there:
+there, sorted into `good/` and one folder per fault named by its code (`eyes_closed/`, `glasses/`, ...):
 
-1. Run each photo through `POST /v1/photos/check` and keep only the answer's `measures` and codes (no images).
-2. For each check, find the limit at which no good photo is flagged, and count how many bad ones it catches.
-3. Set the `PHOTO_*` limits, then add the codes that catch enough to `PHOTO_REFUSE`.
+    python tools/calibrate_photos.py photos --json calibration.json
+
+It sets each limit just past the worst good photo (no good photo flagged), reports how many fault photos that limit
+catches, proposes the checks that catch at least 80% for `PHOTO_REFUSE`, and prints the settings to paste. Counts only.
+
+## Measuring the printed fields (1.1 to 1.4)
+
+`tools/read_folder.py` now writes the printed fields (issue date, place of issue, Arabic name, visa type) into `sheet.csv`
+and the review page, and counts in `summary.txt` how often each was found. Once a person has confirmed the values,
+`tools/accuracy_real.py` scores them like the MRZ fields; they are never counted as accepted without review.
+
+## TD1 cards (1.3)
+
+`docs/MODEL_TRAINING.md`, "Card-focused retraining": a card-weighted generated training set, the fine-tune, and the rule for
+taking the model (TD1 at 85% or more, the others no worse, no silent wrong read).
+
+## Arabic messages (3.10)
+
+The "Arabic messages" tab of the compliance sheet lists every message in English and Arabic with an Approved box and a
+column for corrections; approved corrections go into `app/messages_ar.py`.
 
 ## Cluster test procedure (5.1, 5.2, A.5)
 
 The volume: 150 million scans a year is 4.8 a second on average (285 a minute). The approved peak factor sets the rest.
+
+The load test runs inside the cluster as a Job from the service's own image (`deploy/openshift/load-test.yaml`), on a
+generated passport page made by `python tools/load_test.py --make-sample load-input`; the file's header has the steps.
 
 | Test | How | Passes when |
 |---|---|---|

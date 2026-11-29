@@ -1,0 +1,71 @@
+# Load test inside the cluster (compliance review 5.1 to 5.6). Runs tools/load_test.py from the service's own image (it
+# needs the standard library only) against the API Service, and prints the average and 95th percentile of each call.
+#
+# 1. On the build host, make the inputs: a generated passport page (made-up holder) and the tool itself.
+#      python tools/load_test.py --make-sample load-input
+#      cp tools/load_test.py tools/keyarg.py load-input/
+#    For the photo and face calls add a consented personal photo as load-input/photo.jpg and add photo=,face= to MIX.
+# 2. Put them in the namespace and start the job (one key with the upload role, in a Secret named visa-ocr-load-key):
+#      oc create configmap visa-ocr-load -n visa-ocr --from-file=load-input/
+#      oc apply -n visa-ocr -f deploy/openshift/load-test.yaml
+# 3. Read the result, then delete the job and the ConfigMap:
+#      oc logs -n visa-ocr job/visa-ocr-load-test
+#      oc delete -n visa-ocr job/visa-ocr-load-test configmap/visa-ocr-load
+#
+# Change CLIENTS, REQUESTS and MIX for each test of docs/COMPLIANCE_GAPS.md (steady peak, 10x and 20x, spikes, soak).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: visa-ocr-service-ca
+  annotations:
+    service.beta.openshift.io/inject-cabundle: "true"     # OpenShift writes the service CA here, to trust the API's certificate
+data: {}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: visa-ocr-load-test
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels: {app: visa-ocr, role: load-test}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: load
+          image: registry.example.internal/visa-ocr/visa-ocr@sha256:REPLACE_WITH_DIGEST
+          command: ["sh", "-c"]
+          args:
+            - >-
+              exec python /load/load_test.py --url https://visa-ocr-api:8443 --ca /ca/service-ca.crt
+              --mix "$MIX" -c "$CLIENTS" -n "$REQUESTS" --image /load/page.jpg --mrz-file /load/page.mrz.txt
+              --expect-surname @/load/page.surname.txt $( [ -f /load/photo.jpg ] && echo --photo /load/photo.jpg )
+              --json /tmp/load.json && cat /tmp/load.json
+          env:
+            - {name: MIX, value: "ocr=6,passport=2,mrz=1"}
+            - {name: CLIENTS, value: "64"}
+            - {name: REQUESTS, value: "2000"}
+            - name: VISA_OCR_API_KEY
+              valueFrom: {secretKeyRef: {name: visa-ocr-load-key, key: key}}
+          resources:
+            requests: {cpu: "500m", memory: 256Mi}
+            limits: {cpu: "2", memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: input, mountPath: /load, readOnly: true}
+            - {name: ca, mountPath: /ca, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: input
+          configMap: {name: visa-ocr-load}
+        - name: ca
+          configMap: {name: visa-ocr-service-ca}
+        - name: tmp
+          emptyDir: {}

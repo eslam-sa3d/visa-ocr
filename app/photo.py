@@ -285,7 +285,7 @@ def _landmark_checks(rgb, grey, f, t: dict, measures: dict, doubts: list[str]) -
     cheeks = [c for c in (_patch(grey, rx, ry + 0.5 * d, 0.15 * d, 0.1 * d), _patch(grey, lx, ly + 0.5 * d, 0.15 * d, 0.1 * d))
               if c is not None]
     if openness:
-        measures["eyeOpenness"] = round(min(openness), 2)
+        measures["eyeOpenness"] = round(max(openness), 2)          # the more open eye: both must look closed
         if max(openness) < t["eye_open"]:
             doubts.append("eyes_closed")
     if eye_light and cheeks:

@@ -399,3 +399,45 @@ def test_readiness_names_the_face_models_state():
     assert set(r["faceModels"]) == {"detector", "recognizer"}
     assert all(v in ("ready", "missing", "refused") for v in r["faceModels"].values())
     assert config.face_match_reject() <= config.face_match_accept()
+
+
+# ----------------------------------------------------------------------------------------------- calibration and cluster tools
+def test_photo_calibration_sets_limits_no_good_photo_crosses():
+    import calibrate_photos as cp
+    good = [{"turnRatio": t, "eyeOpenness": e, "noseRatio": n} for t, e, n in
+            [(0.02, 0.8, 0.55), (-0.08, 0.7, 0.6), (0.1, 0.65, 0.5)] * 12]
+    measured = {"good": good,
+                "head_turned": [{"turnRatio": v} for v in (0.3, -0.4, 0.25, 0.5, 0.35, -0.3, 0.28, 0.45, 0.6, 0.09)],
+                "eyes_closed": [{"eyeOpenness": v} for v in (0.1, 0.2, 0.66)]}
+    r = cp.calibrate(measured, margin=0.05, min_catch=0.8, min_good=30, min_bad=10)
+    assert r["settings"]["PHOTO_TURN"] == pytest.approx(0.105) and r["settings"]["PHOTO_EYE_OPEN"] == pytest.approx(0.6175, abs=1e-3)
+    assert r["checks"]["head_turned"]["caught"] == 9 and r["checks"]["head_turned"]["refuse"] is True
+    assert r["checks"]["eyes_closed"]["caught"] == 2 and r["checks"]["eyes_closed"]["refuse"] is False   # too few photos
+    assert r["refuse"] == ["head_turned"] and r["checks"]["glasses"]["catchRate"] is None
+    assert r["settings"]["PHOTO_NOSE_LOW"] == pytest.approx(0.475) and r["settings"]["PHOTO_NOSE_HIGH"] == pytest.approx(0.63)
+
+
+def test_load_test_sample_and_multipart(tmp_path):
+    import load_test
+    made = load_test.make_sample(tmp_path / "in")
+    assert (tmp_path / "in" / "page.jpg").read_bytes()[:2] == b"\xff\xd8"
+    lines = (tmp_path / "in" / "page.mrz.txt").read_text().split()
+    assert lines == made["lines"] and len(lines[0]) == 44
+    from app.mrz import parse_mrz
+    assert parse_mrz(lines).to_dict()["surname"] == made["surname"] == (tmp_path / "in" / "page.surname.txt").read_text()
+    body, ctype = load_test._multipart([("file", "a.jpg", b"\x01\x02", "image/jpeg")])
+    boundary = ctype.split("boundary=")[1]
+    assert body.startswith(f"--{boundary}\r\n".encode()) and body.endswith(f"--{boundary}--\r\n".encode())
+    assert b'name="file"; filename="a.jpg"' in body and b"\x01\x02" in body
+
+
+def test_cluster_load_test_job_is_locked_down():
+    import yaml
+    docs = list(yaml.safe_load_all((Path(__file__).resolve().parent.parent / "deploy/openshift/load-test.yaml").read_text()))
+    job = next(d for d in docs if d["kind"] == "Job")
+    spec = job["spec"]["template"]["spec"]
+    c = spec["containers"][0]
+    assert spec["securityContext"]["runAsNonRoot"] and c["securityContext"]["readOnlyRootFilesystem"]
+    assert c["securityContext"]["capabilities"]["drop"] == ["ALL"] and not c["securityContext"]["allowPrivilegeEscalation"]
+    assert "@sha256:" in c["image"] and "--ca /ca/service-ca.crt" in c["args"][0]
+    assert any(e["name"] == "VISA_OCR_API_KEY" and "secretKeyRef" in e["valueFrom"] for e in c["env"])

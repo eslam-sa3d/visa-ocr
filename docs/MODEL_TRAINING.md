@@ -124,3 +124,15 @@ confidence band and how many readings accepted without review were wrong.
 
 Still not done anywhere: a real fine-tune with production weights on the training server, and shadow scoring of a candidate
 on live traffic before activation.
+
+## Card-focused retraining (TD1, compliance review 1.3)
+
+Residence cards with a three-line MRZ (TD1: Green Card, UK and EU permits, Gulf cards with an MRZ) are the weakest family
+on the generated set (69% fully correct, against 90% overall). The fix is more TD1 lines in the MRZ recogniser's training
+set, made from generated cards only:
+
+1. `python training/synth_mrz.py --out data/synth-td1 --count 20000 --formats TD1=4,TD3=2,TD2=1,MRVA=1,MRVB=1`
+2. `python training/prepare_dataset.py ...` with `data/synth-td1` as the synthetic source, as in step 4 above.
+3. `training/finetune.sh` on the training machine (step 5), then `predict_lines.py` and `evaluate.py` (step 6).
+4. Take the model only when `tools/accuracy_gate.py` shows TD1 at 85% or more fully correct, the other families no worse,
+   and still no silent wrong read; then `register_model.py --activate` (step 7).

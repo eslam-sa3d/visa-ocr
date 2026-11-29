@@ -27,6 +27,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 META = ("hint", "type")
+# Printed outside the MRZ (result["printed"]): scored like the others, but never "accepted": they always go to a person.
+PRINTED = ("issueDate", "placeOfIssue", "nameArabic", "visaType", "authority", "validFrom", "entries", "durationOfStay")
 
 
 def run(folder: Path, engine_name: str | None = None, with_form: bool = False, labels_file: Path | None = None) -> dict:
@@ -49,6 +51,7 @@ def run(folder: Path, engine_name: str | None = None, with_form: bool = False, l
         kind = truth.get("type", "document")
         types[kind]["documents"] += 1
         doc = result.get("document", {}) if status == "done" else {}
+        printed = (result.get("printed") or {}).get("fields", {}) if status == "done" else {}
         if status != "done":
             unread.append(name)
         review = bool(result.get("needsReview", True)) if status == "done" else True
@@ -56,11 +59,12 @@ def run(folder: Path, engine_name: str | None = None, with_form: bool = False, l
         for key, want in truth.items():
             if key in META:
                 continue
-            ok = str(doc.get(key, "") or "").strip().upper() == str(want).strip().upper()
+            got = doc.get(key) or (printed.get(key) if key in PRINTED else "")
+            ok = str(got or "").strip().upper() == str(want).strip().upper()
             fields[key]["total"] += 1
             fields[key]["correct"] += ok
             all_ok = all_ok and ok
-            if not ok and status == "done" and not review:
+            if not ok and status == "done" and not review and key not in PRINTED:
                 wrongly_accepted.append({"file": name, "field": key})       # values are not reported: personal data
         docs_correct += all_ok
         types[kind]["correct"] += all_ok
