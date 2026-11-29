@@ -95,6 +95,12 @@ probes pass, and an API-only pod and a stand-alone worker were run against Postg
 Also changed: a stored row that does not open (owner or tenant changed in the database) is answered 404 like an unknown job,
 with the security event `stored_data_refused`, instead of an internal error.
 
-Not run here: the Docker image build and its production proof (`tools/build_release.sh`, on the build Mac), CI on GitHub
-(Trivy, SBOM), and the OpenShift manifests on a cluster. Their files are checked by tests; the image itself is proven by the
-release build.
+CI on GitHub: it had failed on every commit since 22 Nov (unused imports in the tests, then the accuracy gate timing out on
+the runner). The cause of the time-outs was Tesseract starting a thread per visible core on every call; with one thread per
+call (`OMP_THREAD_LIMIT=1`, the same oversubscription the report found for RapidOCR) the test job takes 4.5 minutes instead
+of 13. The image scan found one fixable HIGH (libzstd1 in the base system); the image now installs the base system's
+security updates at build time. Since commit 3592225 every gate passes on GitHub (run 46264287874): lint, types, Bandit,
+pip-audit, tests with PostgreSQL, coverage, the accuracy gate, the lite image built from a pinned base, Trivy, SBOM.
+
+Not run here: the full image's production proof (`tools/build_release.sh`, on the build Mac) and the OpenShift manifests on
+a cluster.
