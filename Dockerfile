@@ -13,7 +13,10 @@ ARG ALLOW_UNPINNED_BASE=0
 RUN case "$BASE_IMAGE" in *@sha256:*) ;; *) [ "$ALLOW_UNPINNED_BASE" = "1" ] || { \
       echo "BASE_IMAGE must be pinned by digest (name@sha256:...); ALLOW_UNPINNED_BASE=1 for a throw-away local build" >&2; exit 1; };; esac
 
+# Security updates the base image does not have yet are installed first (an image scan on 29 Nov 2026 found one in libzstd1
+# of python:3.12-slim), so every build carries the fixes published up to its own day.
 RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng openssl libgl1 libglib2.0-0 libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
