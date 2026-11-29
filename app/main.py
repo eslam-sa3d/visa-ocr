@@ -43,6 +43,12 @@ from .uploads import UploadError, scan_for_malware, shrink_for_ocr, validate_ima
 
 log = logging.getLogger("visa-ocr")
 
+# The checks that need no connection run before anything connects: with an unsafe database setting (sslmode other than
+# verify-full) the service must not send the database password over that connection even once before refusing to start.
+if config.production():
+    _early = startup.common_problems()
+    if _early:
+        raise RuntimeError("PRODUCTION=1 but the set-up is not safe for production: " + "; ".join(_early))
 store = make_store()
 @contextlib.asynccontextmanager
 async def lifespan(_app):
@@ -523,7 +529,14 @@ async def check_photo(request: Request, file: UploadFile = File(...), owner: str
 def _own_job(job_id: str, owner: str, any_job: bool = False, request: Request | None = None):
     # Job ids are 32 hex characters. Anything else is answered here and never reaches the store (a NUL byte, for one, makes
     # PostgreSQL raise).
-    job = store.get(job_id) if re.fullmatch(r"[0-9a-f]{32}", job_id) else None
+    try:
+        job = store.get(job_id) if re.fullmatch(r"[0-9a-f]{32}", job_id) else None
+    except crypto.DataKeyError as exc:
+        # A stored value that does not open for this row (changed owner or tenant, copied from another row, not encrypted):
+        # someone changed the database. Recorded for the security team; the caller gets the same answer as an unknown job.
+        audit.event("stored_data_refused", job=job_id[:32], key=owner, reason=str(exc)[:120])
+        log.error("job %s: stored data refused: %s", job_id[:32], exc)
+        job = None
     # A reviewer or administrator key may open any job of the tenants it serves; every other key only its own.
     if job is not None and owner != "anonymous" and job.owner != owner:
         in_scope = any_job and (request is None or security.may_read_tenant(request, job.tenant))

@@ -26,6 +26,7 @@ def read_file(path: str) -> str:
 
 
 def add(ap: argparse.ArgumentParser, option: str = "--key-file", dest: str = "key", env: str = "VISA_OCR_API_KEY") -> None:
+    ap.allow_abbrev = False          # "--key <value>" must not be taken as a short form of --key-file
     ap.add_argument(option, dest=dest, type=read_file, default=os.environ.get(env) or None, metavar="PATH",
                     help=f"file holding the API key, readable only by you (default: ${env}). The key itself is never "
                          "taken on the command line, where other accounts and the shell history can see it")

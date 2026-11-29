@@ -765,3 +765,80 @@ def test_s13_rapidocr_adapter_reads_every_result_shape():
     class RecOnly:
         txts, scores = ("P<UTO",), (0.9,)
     assert _ocr(lambda img, **k: RecOnly(), None) == [[None, "P<UTO", 0.9]]
+
+
+def test_tampered_stored_row_is_refused_cleanly_and_recorded(tmp_path, monkeypatch):
+    """A row whose owner or tenant was changed in the database does not open: the caller gets 404 like an unknown job (not
+    a 500), and the security log records stored_data_refused."""
+    import sqlite3
+    _keyed(tmp_path, monkeypatch)
+    monkeypatch.setenv("API_KEYS", "k" * 40)
+    monkeypatch.setenv("AUDIT_LOG_FILE", str(tmp_path / "audit.log"))
+    st = jobs.SqliteJobStore(str(tmp_path / "j.db"))
+    monkeypatch.setattr(main, "store", st)
+    owner = hashlib.sha256(("k" * 40).encode()).hexdigest()[:16]
+    job = st.create_if_room("c", owner, 5, 0, "default")
+    st.update(job.id, status="done", result={"surname": "A"})
+    db = sqlite3.connect(str(tmp_path / "j.db"))
+    db.execute("UPDATE jobs SET tenant='other' WHERE id=?", (job.id,))
+    db.commit()
+    r = TestClient(main.app).get(f"/v1/jobs/{job.id}", headers={"X-API-Key": "k" * 40})
+    assert r.status_code == 404 and r.json()["detail"]["code"] == "job_not_found"
+    assert any(e["event"] == "stored_data_refused" for e in events(tmp_path / "audit.log"))
+
+
+def test_run3_26_slow_body_gets_408_through_the_upload_form_parser(monkeypatch):
+    """The form parser catches the time-out itself; the answer must still be 408, not its own 400."""
+    import asyncio
+    monkeypatch.setenv("BODY_READ_SECONDS", "1")
+    monkeypatch.setenv("API_KEYS", "k" * 40)
+    sent = []
+    chunks = [b"--x\r\nContent-Disposition: form-data; name=\"files\"; filename=\"a.png\"\r\n\r\n"]
+
+    async def receive():
+        if chunks:
+            return {"type": "http.request", "body": chunks.pop(), "more_body": True}
+        await asyncio.sleep(5)
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(msg):
+        sent.append(msg)
+    scope = {"type": "http", "path": "/v1/documents/extract", "method": "POST", "query_string": b"", "root_path": "",
+             "scheme": "https", "server": ("t", 443), "client": ("127.0.0.1", 1), "http_version": "1.1",
+             "headers": [(b"x-api-key", b"k" * 40), (b"content-type", b"multipart/form-data; boundary=x"),
+                         (b"content-length", b"100000")]}
+    asyncio.run(main.app(scope, receive, send))
+    assert sent[0]["status"] == 408
+
+
+def test_s12_unsafe_database_setting_refused_before_any_connection(monkeypatch, tmp_path):
+    """With sslmode=require the service must refuse to start BEFORE it connects: otherwise the database password has already
+    gone over a connection that does not check the server."""
+    import importlib
+    import sys as _sys
+    import types
+    tried = []
+    fake = types.ModuleType("psycopg")
+    fake.connect = lambda *a, **k: tried.append(a) or (_ for _ in ()).throw(OSError("would connect"))
+    fake.OperationalError = OSError
+    monkeypatch.setitem(_sys.modules, "psycopg", fake)
+    monkeypatch.setenv("PRODUCTION", "1")
+    monkeypatch.setenv("API_KEYS", "k" * 40)
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:secret@db/visa?sslmode=require")
+    try:
+        with pytest.raises(RuntimeError, match="verify-full"):
+            importlib.reload(main)
+        assert tried == []
+    finally:
+        for name in ("PRODUCTION", "DATABASE_URL", "API_KEYS"):
+            monkeypatch.delenv(name, raising=False)
+        monkeypatch.delitem(_sys.modules, "psycopg", raising=False)
+        importlib.reload(main)
+
+
+def test_run3_34_short_forms_of_the_key_option_are_refused():
+    import subprocess
+    import sys as _sys
+    r = subprocess.run([_sys.executable, str(ROOT / "tools" / "capacity_test.py"), "--images", "x", "--key", "abc"],
+                       capture_output=True, text=True)
+    assert r.returncode == 2 and "unrecognized arguments: --key abc" in r.stderr

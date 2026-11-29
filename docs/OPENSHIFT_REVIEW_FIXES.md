@@ -78,3 +78,23 @@ close them.
 | RapidOCR 3.10 on real photos | Eslam, on the Mac | Generated documents do not show the real error rate (`docs/PERFORMANCE_TRIALS.md`) |
 | Second-reader contribution (A6) | Eslam, on the Mac | `tools/reader_contribution.py` on the next real-photo run's `results.jsonl` |
 | Accuracy sign-off from the pilot; independent code review and penetration test | Business owner, outside party | Independence |
+
+## Verification, 29 Nov 2026
+
+Every item marked fixed was checked twice: by its own tests (548 pass, PostgreSQL 16 attached) and by probes against a
+running service, started in production mode through `docker-entrypoint.sh` as user 1000770000 in group 0, with keys and
+tenants from a file, AES-256-GCM, a signed manifest, metrics, a stream malware scanner and the audit log on stdout. 47 live
+probes pass. The probes found three gaps, fixed in the same change:
+
+| Gap found | Fix |
+|---|---|
+| With `sslmode=require` the service connected to the database, password included, before refusing to start | The settings that need no connection are checked before anything connects |
+| A slow upload was cut off at `BODY_READ_SECONDS` but answered 400 (the form parser's answer), not 408 | 408 `body_too_slow` also through the form parser |
+| `--key VALUE` was still taken as a short form of `--key-file` by the tools that have only that key option | Short forms of options are off in those tools |
+
+Also changed: a stored row that does not open (owner or tenant changed in the database) is answered 404 like an unknown job,
+with the security event `stored_data_refused`, instead of an internal error.
+
+Not run here: the Docker image build and its production proof (`tools/build_release.sh`, on the build Mac), CI on GitHub
+(Trivy, SBOM), and the OpenShift manifests on a cluster. Their files are checked by tests; the image itself is proven by the
+release build.
