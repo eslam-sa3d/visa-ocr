@@ -616,3 +616,45 @@ def test_s11_gcm_key_is_derived_not_shared_with_fernet(tmp_path, monkeypatch):
     with pytest.raises(Exception):
         AESGCM(raw).decrypt(blob[:12], blob[12:], b"ctx")            # the file's key bytes alone do not open it
     assert crypto.unseal(sealed, b"ctx") == b"secret"
+
+
+def _keyed(tmp_path, monkeypatch):
+    from cryptography.fernet import Fernet
+    (tmp_path / "k").write_text(Fernet.generate_key().decode())
+    monkeypatch.setenv("DATA_KEY_FILE", str(tmp_path / "k"))
+    monkeypatch.setenv("DATA_CIPHER", "aes256gcm")
+
+
+def test_s4_tenant_is_sealed_with_the_job_values(tmp_path, monkeypatch):
+    """A database writer who moves a job to another tenant (so that tenant's reviewers could open it) gets a value that no
+    longer opens, as for the owner column."""
+    import sqlite3
+    _keyed(tmp_path, monkeypatch)
+    st = jobs.SqliteJobStore(str(tmp_path / "j.db"))
+    job = st.create_if_room("c", "owner1", 5, 0, "tenant-a")
+    st.update(job.id, status="done", result={"surname": "ALPHA"})
+    assert st.get(job.id).result == {"surname": "ALPHA"}
+    db = sqlite3.connect(str(tmp_path / "j.db"))
+    db.execute("UPDATE jobs SET tenant='tenant-b' WHERE id=?", (job.id,))
+    db.commit()
+    with pytest.raises(crypto.DataKeyError):
+        st.get(job.id)
+    db.execute("UPDATE jobs SET tenant='default' WHERE id=?", (job.id,))
+    db.commit()
+    with pytest.raises(crypto.DataKeyError):
+        st.get(job.id)
+
+
+def test_s4_default_tenant_rows_keep_their_earlier_seal(tmp_path, monkeypatch):
+    """Rows of the default tenant are sealed as before tenants existed: data written by the previous version still opens."""
+    _keyed(tmp_path, monkeypatch)
+    assert crypto.row_identity("o1", "default") == crypto.row_identity("o1", None) == "o1"
+    assert crypto.row_identity("o1", "a") != "o1"
+    st = jobs.SqliteJobStore(str(tmp_path / "j.db"))
+    job = st.create("c", "o1")
+    old = crypto.seal_text(json.dumps({"surname": "OLD"}), crypto.job_context(job.id, "result", "o1"))
+    import sqlite3
+    db = sqlite3.connect(str(tmp_path / "j.db"))
+    db.execute("UPDATE jobs SET result=?, status='done' WHERE id=?", (old, job.id))
+    db.commit()
+    assert st.get(job.id).result == {"surname": "OLD"}

@@ -132,8 +132,8 @@ class PgJobStore:
 
     @staticmethod
     def _owner(c, job_id: str) -> str:
-        row = c.execute("SELECT owner FROM jobs WHERE id=%s", (job_id,)).fetchone()
-        return (row[0] if row else "") or ""
+        row = c.execute("SELECT owner, tenant FROM jobs WHERE id=%s", (job_id,)).fetchone()
+        return crypto.row_identity(row[0], row[1]) if row else ""
 
     def get(self, job_id: str) -> Job | None:
         # An expired job is never returned; the rows themselves are deleted by sweep() (housekeeping thread and workers), not on
@@ -145,8 +145,8 @@ class PgJobStore:
             return None
         status = "queued" if row[3] == "preparing" else row[3]
         return Job(id=row[0], correlation_id=row[1], owner=row[2], status=status, created_at=row[4],
-                   result=crypto.unseal_json(row[5], crypto.job_context(row[0], "result", row[2] or "")),
-                   error=crypto.unseal_json(row[6], crypto.job_context(row[0], "error", row[2] or "")),
+                   result=crypto.unseal_json(row[5], crypto.job_context(row[0], "result", crypto.row_identity(row[2], row[8]))),
+                   error=crypto.unseal_json(row[6], crypto.job_context(row[0], "error", crypto.row_identity(row[2], row[8]))),
                    consent_training=bool(row[7]), tenant=row[8] or "default")
 
     def update(self, job_id: str, **changes) -> None:
@@ -189,13 +189,13 @@ class PgJobStore:
         now = time.time()
         cutoff = now - config.job_stale_seconds()
         with self._conn() as c, c.transaction():        # both steps see one state
-            dead = c.execute("SELECT id, owner FROM jobs WHERE status='processing' AND locked_ts < %s AND attempts >= %s",
+            dead = c.execute("SELECT id, owner, tenant FROM jobs WHERE status='processing' AND locked_ts < %s AND attempts >= %s",
                              (cutoff, config.job_max_attempts())).fetchall()
-            for job_id, owner in dead:      # the fixed error is sealed for its row like every other stored error
+            for job_id, owner, tenant in dead:      # the fixed error is sealed for its row like every other stored error
                 c.execute("UPDATE jobs SET status='failed', images=NULL, hint=NULL, applicant=NULL, error=%s "
                           "WHERE id=%s AND status='processing'",
                           (Jsonb(crypto.seal_json({"code": "internal_error", "message": "Processing failed"},
-                                                  crypto.job_context(job_id, "error", owner or ""))), job_id))
+                                                  crypto.job_context(job_id, "error", crypto.row_identity(owner, tenant)))), job_id))
             # a row left 'preparing' by an API process that stopped between create and submit would hold a slot until the TTL
             c.execute("DELETE FROM jobs WHERE status='preparing' AND created_ts < %s", (cutoff,))
             return c.execute("UPDATE jobs SET status='queued' WHERE status='processing' AND locked_ts < %s", (cutoff,)).rowcount
@@ -227,10 +227,10 @@ class PgJobStore:
                 "UPDATE jobs SET status='processing', attempts=attempts+1, locked_ts=%s "
                 "WHERE id = (SELECT id FROM jobs WHERE status='queued' AND images IS NOT NULL "
                 "ORDER BY created_ts FOR UPDATE SKIP LOCKED LIMIT 1) "
-                "RETURNING id, images, hint, applicant, attempts, owner, created_ts", (time.time(),)).fetchone()
+                "RETURNING id, images, hint, applicant, attempts, owner, created_ts, tenant", (time.time(),)).fetchone()
         if not row:
             return None
-        owner = row[5] or ""
+        owner = crypto.row_identity(row[5], row[7])
         claim = Claim((row[0], [crypto.unseal(b, crypto.job_context(row[0], "images", owner)) for b in row[1]], row[2],
                        crypto.unseal_json(row[3], crypto.job_context(row[0], "applicant", owner)) or {}))
         claim.token = row[4]

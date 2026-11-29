@@ -188,6 +188,14 @@ def unseal_json(value, context: bytes | None = None):
     return value
 
 
+def row_identity(owner: str | None, tenant: str | None) -> str:
+    """Who a job row belongs to, as sealed into its values: the owner, and the tenant when it is not "default". A row whose
+    tenant column is changed in the database no longer opens, so a database writer cannot hand a job to another tenant's
+    reviewers. Rows of the default tenant keep the form used before tenants existed, so they still open after the upgrade."""
+    owner, tenant = owner or "", tenant or "default"
+    return owner if tenant == "default" else f"{owner}|tenant={tenant}"
+
+
 def job_context(job_id: str, column: str, owner: str) -> bytes:
-    """Where a job value belongs: it opens only in this job's row, in this column, for this owner."""
+    """Where a job value belongs: it opens only in this job's row, in this column, for this owner (see row_identity)."""
     return f"{job_id}|{column}|{owner}".encode("utf-8")

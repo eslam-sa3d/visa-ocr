@@ -233,3 +233,17 @@ def test_claim_carries_the_upload_time_for_queue_wait(store):
     store.submit(job.id, [b"img"], None, {})
     claim = store.claim()
     assert claim[0] == job.id and claim.created_ts > 0
+
+
+def test_tenant_is_sealed_with_the_queue_values(store, keyed):
+    from app import crypto
+    job = store.create_if_room("c", "o1", 5, 0, "tenant-a")
+    store.submit(job.id, [b"img"], None, {"surname": "A"})
+    claim = store.claim()
+    assert claim[1] == [b"img"]
+    assert store.finish(job.id, claim.token, "done", result={"surname": "A"})
+    assert store.get(job.id).result == {"surname": "A"}
+    with store._conn() as c:
+        c.execute("UPDATE jobs SET tenant='tenant-b' WHERE id=%s", (job.id,))
+    with pytest.raises(crypto.DataKeyError):
+        store.get(job.id)

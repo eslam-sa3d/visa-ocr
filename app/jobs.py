@@ -192,11 +192,11 @@ class SqliteJobStore:
         now = time.time()
         c.execute("DELETE FROM jobs WHERE created_ts < ?", (now - self.ttl,))
         # stuck jobs: see JobStore._purge_locked. The error is sealed for its own row, like every other stored value.
-        stuck = c.execute("SELECT id, owner FROM jobs WHERE status IN ('queued','processing') AND created_ts < ?",
+        stuck = c.execute("SELECT id, owner, tenant FROM jobs WHERE status IN ('queued','processing') AND created_ts < ?",
                           (now - config.job_max_seconds(),)).fetchall()
-        for job_id, owner in stuck:
+        for job_id, owner, tenant in stuck:
             c.execute("UPDATE jobs SET status='failed', error=? WHERE id = ? AND status IN ('queued','processing')",
-                      (crypto.seal_text(json.dumps(TIMED_OUT), crypto.job_context(job_id, "error", owner or "")), job_id))
+                      (crypto.seal_text(json.dumps(TIMED_OUT), crypto.job_context(job_id, "error", crypto.row_identity(owner, tenant))), job_id))
 
     _INSERT = ("INSERT INTO jobs (id, correlation_id, owner, status, created_at, created_ts, result, error, consent_training, "
                "tenant, idem_key) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
@@ -261,8 +261,8 @@ class SqliteJobStore:
         if not row:
             return None
         return Job(id=row[0], correlation_id=row[1], owner=row[2], status=row[3], created_at=row[4],
-                   result=json.loads(crypto.unseal_text(row[5], crypto.job_context(row[0], "result", row[2] or ""))) if row[5] else None,
-                   error=json.loads(crypto.unseal_text(row[6], crypto.job_context(row[0], "error", row[2] or ""))) if row[6] else None,
+                   result=json.loads(crypto.unseal_text(row[5], crypto.job_context(row[0], "result", crypto.row_identity(row[2], row[8])))) if row[5] else None,
+                   error=json.loads(crypto.unseal_text(row[6], crypto.job_context(row[0], "error", crypto.row_identity(row[2], row[8])))) if row[6] else None,
                    consent_training=bool(row[7]), tenant=row[8] or "default")
 
     def update(self, job_id: str, **changes) -> None:
@@ -270,10 +270,10 @@ class SqliteJobStore:
         owner = ""
         if any(k in ("result", "error") for k in changes):
             with self._lock, self._conn() as c:
-                row = c.execute("SELECT owner FROM jobs WHERE id = ?", (job_id,)).fetchone()
+                row = c.execute("SELECT owner, tenant FROM jobs WHERE id = ?", (job_id,)).fetchone()
             if row is None:
                 return
-            owner = str(row[0] or "")
+            owner = crypto.row_identity(row[0], row[1])
         for key, value in changes.items():
             if key in ("result", "error"):
                 # results hold the applicant's data: encrypted in the file when DATA_KEY_FILE is set, and sealed for this
