@@ -518,7 +518,8 @@ def test_test_tools_take_the_key_from_the_environment():
     import re
     root = Path(__file__).resolve().parents[1] / "tools"
     for name in ("system_test.py", "capacity_test.py", "perf_test.py", "load_test.py"):
-        assert "VISA_OCR_API_KEY" in (root / name).read_text()
+        assert "keyarg.add(" in (root / name).read_text()       # VISA_OCR_API_KEY or --key-file (tools/keyarg.py)
+    assert "VISA_OCR_API_KEY" in (root / "keyarg.py").read_text()
     steps = (Path(__file__).resolve().parents[1] / "deploy/release/DEPLOYMENT.txt").read_text()
     assert not re.search(r"--key <", steps) and 'X-API-Key: <' not in steps
 

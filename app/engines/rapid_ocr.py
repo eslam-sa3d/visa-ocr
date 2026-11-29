@@ -41,15 +41,50 @@ DEFAULT_PAGE_COST = 1.2            # seconds for one full-page read until this m
 GIVE_UP_FACTOR = 3                 # with no hard limit and nothing found, stop after this many times the search budget
 
 
+
+def _new_reader(threads: int):
+    """A RapidOCR reader from whichever package is installed: rapidocr-onnxruntime 1.x (pinned) or rapidocr 3.x, both offline
+    with their models inside the wheel. Each is given this reader's share of the cores."""
+    try:
+        from rapidocr_onnxruntime import RapidOCR  # noqa: WPS433
+    except ImportError:
+        try:
+            from rapidocr import RapidOCR  # type: ignore[no-redef]  # noqa: WPS433
+        except ImportError as exc:
+            raise EngineUnavailable("rapidocr-onnxruntime is not installed") from exc
+        n = max(1, int(threads))
+        return RapidOCR(params={"EngineConfig.onnxruntime.intra_op_num_threads": n,
+                                "EngineConfig.onnxruntime.inter_op_num_threads": 1, "Global.log_level": "warning"})
+    _cap_onnx_threads(threads)
+    return RapidOCR()
+
+
+def _ocr(reader, img, **kw) -> list:
+    """One call to a reader, as a list of [box, text, score] whatever the version: 1.2 returns (list, elapse) with a box in
+    every row, 1.4 drops the box when there is no detection, 3.x returns an object with boxes, txts and scores."""
+    out = reader(img, **kw)
+    if isinstance(out, tuple):
+        rows = out[0] or []
+        return [list(r) if len(r) == 3 else [None, r[0], r[1]] for r in rows]
+    txts = list(getattr(out, "txts", None) or [])
+    scores = list(getattr(out, "scores", None) or [])
+    boxes = getattr(out, "boxes", None)
+    boxes = [b.tolist() if hasattr(b, "tolist") else b for b in boxes] if boxes is not None else [None] * len(txts)
+    return [[b, t, sc] for b, t, sc in zip(boxes, txts, scores)]
+
 def _cap_onnx_threads(threads: int) -> None:
     """RapidOCR 1.2 makes its ONNX Runtime sessions with default options, which size the thread pool from every core the
     process can see: on a large node that is far more than the pod's CPU limit, and the reader is throttled. Its sessions are
     made through rapidocr_onnxruntime.utils.SessionOptions, so that name is given options with this reader's share."""
     try:
-        import rapidocr_onnxruntime.utils as rutils  # noqa: WPS433
         from onnxruntime import SessionOptions  # noqa: WPS433
+        import rapidocr_onnxruntime.utils as rutils  # noqa: WPS433
     except ImportError:
         return
+    try:                                          # 1.4 and later make their sessions in utils/infer_engine.py
+        import rapidocr_onnxruntime.utils.infer_engine as engine_mod  # noqa: WPS433
+    except ImportError:
+        engine_mod = None
 
     def capped() -> "SessionOptions":
         opts = SessionOptions()
@@ -57,7 +92,9 @@ def _cap_onnx_threads(threads: int) -> None:
         opts.inter_op_num_threads = 1
         return opts
     capped.visa_ocr_threads = threads  # type: ignore[attr-defined]
-    rutils.SessionOptions = capped
+    for module in (rutils, engine_mod):
+        if module is not None and hasattr(module, "SessionOptions"):
+            module.SessionOptions = capped
 
 
 @dataclass
@@ -103,12 +140,7 @@ class RapidOcrEngine:
         if self._sessions is None:
             with self._load_lock:
                 if self._sessions is None:
-                    try:
-                        from rapidocr_onnxruntime import RapidOCR  # noqa: WPS433
-                    except ImportError as exc:
-                        raise EngineUnavailable("rapidocr-onnxruntime is not installed") from exc
-                    _cap_onnx_threads(app_config.rapidocr_threads())
-                    readers = [RapidOCR() for _ in range(app_config.rapidocr_sessions())]
+                    readers = [_new_reader(app_config.rapidocr_threads()) for _ in range(app_config.rapidocr_sessions())]
                     self._calibrate(readers[0])
                     pool: queue.LifoQueue = queue.LifoQueue()
                     for r in readers:
@@ -136,7 +168,7 @@ class RapidOcrEngine:
             for i in range(14):
                 d.text((60, 40 + i * 50), "SPECIMEN PAGE TEXT 0123456789 UTOPIA " * 2, fill="black")
             t0 = time.monotonic()
-            reader(np.array(page))
+            _ocr(reader, np.array(page))
             self._page_cost = max(0.2, (time.monotonic() - t0) * 1.3)
         except Exception as exc:  # noqa: BLE001 - keep the default estimate
             log.warning("RapidOCR timing run failed (%s); using the default estimate", type(exc).__name__)
@@ -144,7 +176,7 @@ class RapidOcrEngine:
     _score = staticmethod(check_score)
 
     def _read(self, reader, image, np) -> tuple[list[str], list[float]]:
-        result, _ = reader(np.array(image))
+        result = _ocr(reader, np.array(image))
         texts = [normalise(r[1]) for r in (result or [])]
         scores = [float(r[2]) for r in (result or [])]
         self._tl.polys = [r[0] for r in (result or [])]
@@ -159,10 +191,11 @@ class RapidOcrEngine:
         for top, bottom in rows[-6:]:                      # the MRZ is the last rows of a strip that holds more
             pad = int((bottom - top) * 0.35) + 2
             crop = strip.crop((0, max(0, top - pad), strip.width, min(strip.height, bottom + pad)))
-            result, _ = reader(np.array(crop), use_det=False, use_cls=False, use_rec=True)
+            result = _ocr(reader, np.array(crop), use_det=False, use_cls=False, use_rec=True)
             if result:
-                texts.append(restore_fillers(normalise(result[0][1])))
-                scores.append(float(result[0][2]))
+                _, text, score = result[0]
+                texts.append(restore_fillers(normalise(text)))
+                scores.append(float(score))
         return texts, scores
 
     def page_text(self, images: list[bytes], seconds: float) -> list[dict]:

@@ -82,11 +82,12 @@ def test_reader_processes_read_documents_and_stop_with_the_service(monkeypatch):
     monkeypatch.setenv("IMAGE_QUALITY_CHECK", "1")
     readers.stop()
     try:
-        pool = readers._get_pool()
-        for f in [pool.submit(readers._child_ping, 0.2) for _ in range(2)]:
+        readers._get_pool()
+        pools = list(readers._pools)             # one single-process pool per reader
+        for f in [p.submit(readers._child_ping, 0.2) for p in pools]:
             f.result(timeout=120)
-        pids = set(pool._processes)              # a process is started for each task sent while none is idle
-        assert len(pids) == 2 and os.getpid() not in pids
+        pids = {pid for p in pools for pid in p._processes}
+        assert len(pools) == 2 and len(pids) == 2 and os.getpid() not in pids
         image = perf_test.make("TD3", 3)[0]
         with ThreadPoolExecutor(2) as ex:
             results = list(ex.map(lambda i: worker._run(f"j{i}", [image], None, Applicant(), None), range(2)))
@@ -106,3 +107,32 @@ def _alive(pid: int) -> bool:
             return fh.read().split(") ")[-1].split()[0] != "Z"
     except OSError:
         return False
+
+
+def test_a_reader_that_dies_takes_only_its_own_document(monkeypatch):
+    """Run-3 lead 27: each reader is its own process pool. A reader that dies is replaced; the document it was reading is
+    tried once more and then given up, and the other readers are not touched."""
+    from concurrent.futures.process import BrokenProcessPool
+    monkeypatch.setenv("READER_PROCESSES", "2")
+    readers.stop()
+
+    class Dies:
+        def __init__(self):
+            self.calls = 0
+
+        def submit(self, *a, **k):
+            self.calls += 1
+            raise BrokenProcessPool("killed")
+
+        def shutdown(self, **k):
+            pass
+    other = object()
+    dead = Dies()
+    monkeypatch.setattr(readers, "_new_pool", lambda: dead)
+    readers._pools[:] = [dead, other]
+    readers._busy[:] = [0, 1]                    # reader 1 is busy, so the next document goes to reader 0
+    status, err = readers.read("j", [b"x"], None, {}, 5)
+    assert status == "failed" and err["code"] == "reader_stopped" and dead.calls == 2
+    assert readers._pools[1] is other and readers._busy == [0, 1]
+    readers._pools.clear()
+    readers._busy.clear()

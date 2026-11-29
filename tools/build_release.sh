@@ -79,6 +79,18 @@ tar czf "$OUT/tools.tar.gz" -T "$OUT/.list"; rm -f "$OUT/.list"
 } > "$OUT/BUILD_INFO.txt"
 ( cd "$OUT" && { if command -v sha256sum >/dev/null 2>&1; then sha256sum visa-ocr-*.tar.gz docs.tar.gz tools.tar.gz *.txt *.md production/* openshift/*; \
     else shasum -a 256 visa-ocr-*.tar.gz docs.tar.gz tools.tar.gz *.txt *.md production/* openshift/*; fi; } > ../SHA256SUMS.tmp && mv ../SHA256SUMS.tmp SHA256SUMS.txt )
+# Sign the checksum file with the release key, so the server team can check the folder against a public key they were given
+# once, by another route, instead of a new value for every release. The key goes in through stdin and never reaches a file
+# in the container or in the release folder.
+SIGN_PY='import sys,base64
+from cryptography.hazmat.primitives import serialization as s
+raw=sys.stdin.buffer.read(); end=b"-----END PRIVATE KEY-----"; i=raw.index(end)+len(end)
+key=s.load_pem_private_key(raw[:i],None); data=raw[i+1:]
+if sys.argv[1]=="pub": sys.stdout.write(key.public_key().public_bytes(s.Encoding.PEM,s.PublicFormat.SubjectPublicKeyInfo).decode())
+else: sys.stdout.write(base64.b64encode(key.sign(data)).decode()+"\n")'
+cat "$SIGNING_KEY" "$OUT/SHA256SUMS.txt" | docker run -i --rm --network none --entrypoint python "$IMAGE" -c "$SIGN_PY" sig > "$OUT/SHA256SUMS.txt.sig"
+cat "$SIGNING_KEY" | docker run -i --rm --network none --entrypoint python "$IMAGE" -c "$SIGN_PY" pub > "$OUT/release-signing.pub"
+PUB_SHA="$( (command -v sha256sum >/dev/null 2>&1 && sha256sum "$OUT/release-signing.pub" || shasum -a 256 "$OUT/release-signing.pub") | cut -d' ' -f1)"
 rm -rf release.previous; [ -d release ] && mv release release.previous; mv "$OUT" release
 echo
 cat release/BUILD_INFO.txt
@@ -87,7 +99,9 @@ SUMS_SHA="$( (command -v sha256sum >/dev/null 2>&1 && sha256sum release/SHA256SU
 # The checksum file travels with the release, so it proves nothing about the transfer on its own. Its own SHA-256 and the
 # image id are recorded here, outside the folder: send them to the server team by a different route (e-mail, ticket, phone)
 # from the release folder itself, and they compare before loading (DEPLOYMENT.txt step 1).
-{ echo "$(date -u +%Y-%m-%dT%H:%MZ)  visa-ocr $TAG  SHA256SUMS.txt=$SUMS_SHA  image=$(docker image inspect "$IMAGE" --format '{{.Id}}')"; } >> "$HOME/visa-ocr-release-records.txt"
+{ echo "$(date -u +%Y-%m-%dT%H:%MZ)  visa-ocr $TAG  SHA256SUMS.txt=$SUMS_SHA  image=$(docker image inspect "$IMAGE" --format '{{.Id}}')  release-signing.pub=$PUB_SHA"; } >> "$HOME/visa-ocr-release-records.txt"
 echo "SHA-256 of release/SHA256SUMS.txt: $SUMS_SHA"
-echo "Send that value and the image id to the server team by a different route from the release folder (kept in ~/visa-ocr-release-records.txt)."
+echo "SHA-256 of release/release-signing.pub: $PUB_SHA (the same for every release signed with this key)"
+echo "Send these values and the image id to the server team by a different route from the release folder (kept in ~/visa-ocr-release-records.txt)."
+echo "With the public key checked once, they verify each release with: openssl pkeyutl -verify (DEPLOYMENT.txt step 1)."
 echo "DONE: release/ is ready to hand over. The folder from before is in release.previous/ (delete it when you are happy)."

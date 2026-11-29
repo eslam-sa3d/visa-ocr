@@ -97,7 +97,10 @@ def describe() -> dict:
 # ---------------------------------------------------------------------------------------------------------------------
 # reader processes
 
-_pool: ProcessPoolExecutor | None = None
+# One single-process pool per reader. A reader that dies (stopped for memory, say) takes only its own pool down, so only the
+# document it was reading is affected; the other readers go on with theirs.
+_pools: list[ProcessPoolExecutor] = []
+_busy: list[int] = []
 _pool_lock = threading.Lock()
 
 
@@ -153,21 +156,48 @@ def active() -> bool:
     return count() > 1
 
 
+def _threads_each() -> int:
+    return max(1, math.floor(container_cores() / count() + 0.01))
+
+
+def _new_pool() -> ProcessPoolExecutor:
+    os.environ.setdefault("MALLOC_ARENA_MAX", "2")        # read by each reader process as it starts
+    return ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn"),
+                               initializer=_child_start, initargs=(_threads_each(),))
+
+
+def _ensure_pools_locked() -> None:
+    if not _pools:
+        n = count()
+        _pools.extend(_new_pool() for _ in range(n))
+        _busy[:] = [0] * n
+        log.info("reading with %d reader processes, %d thread(s) each: %s", n, _threads_each(), describe())
+
+
 def _get_pool() -> ProcessPoolExecutor:
-    global _pool
+    """The first reader's pool (kept for callers that need any one reader)."""
     with _pool_lock:
-        if _pool is None:
-            n = count()
-            threads = max(1, math.floor(container_cores() / n + 0.01))
-            os.environ.setdefault("MALLOC_ARENA_MAX", "2")        # read by each reader process as it starts
-            _pool = ProcessPoolExecutor(max_workers=n, mp_context=multiprocessing.get_context("spawn"),
-                                        initializer=_child_start, initargs=(threads,))
-            log.info("reading with %d reader processes, %d thread(s) each: %s", n, threads, describe())
-        return _pool
+        _ensure_pools_locked()
+        return _pools[0]
+
+
+def _take() -> int:
+    """The least busy reader; its count goes up until _give_back."""
+    with _pool_lock:
+        _ensure_pools_locked()
+        i = min(range(len(_pools)), key=lambda k: _busy[k])
+        _busy[i] += 1
+        return i
+
+
+def _give_back(i: int) -> None:
+    with _pool_lock:
+        if i < len(_busy):
+            _busy[i] = max(0, _busy[i] - 1)
 
 
 def _end(pool: ProcessPoolExecutor) -> None:
-    """Stop a pool and its reader processes now (a reader in the middle of a document is not waited for)."""
+    """Stop a pool and its reader process now (a reader in the middle of a document is not waited for)."""
     processes = list((getattr(pool, "_processes", None) or {}).values())
     pool.shutdown(wait=False, cancel_futures=True)
     for process in processes:
@@ -177,25 +207,31 @@ def _end(pool: ProcessPoolExecutor) -> None:
             pass
 
 
-def _drop_pool(broken: ProcessPoolExecutor) -> None:
-    global _pool
+def _replace(i: int, broken: ProcessPoolExecutor) -> None:
     with _pool_lock:
-        if _pool is broken:
-            _pool = None
+        if i < len(_pools) and _pools[i] is broken:
+            _pools[i] = _new_pool()
     _end(broken)
 
 
 def read(job_id: str, images: list[bytes], hint: str | None, applicant: dict, timeout: float) -> tuple[str, dict]:
-    """Read one document in a reader process. A reader that died (stopped for memory, say) takes the pool down with it: a
-    fresh pool is started and the document is read once more."""
-    for attempt in (1, 2):
-        pool = _get_pool()
-        try:
-            return pool.submit(_child_read, job_id, images, hint, applicant).result(timeout=timeout)
-        except BrokenProcessPool:
-            log.error("a reader process stopped while reading job %s (attempt %d); starting fresh readers", job_id, attempt)
-            _drop_pool(pool)
-    return "failed", {"code": "internal_error", "message": "Processing failed"}
+    """Read one document in a reader process. A reader that died while reading it is replaced by a fresh one and the document
+    is read once more there; the other readers and their documents are not affected. A document that makes the fresh reader
+    die too is given up with reader_stopped, so it cannot take readers down again and again."""
+    i = _take()
+    try:
+        for attempt in (1, 2):
+            with _pool_lock:
+                pool = _pools[i]
+            try:
+                return pool.submit(_child_read, job_id, images, hint, applicant).result(timeout=timeout)
+            except BrokenProcessPool:
+                log.error("reader %d stopped while reading job %s (attempt %d); starting a fresh reader", i, job_id, attempt)
+                _replace(i, pool)
+        return "failed", {"code": "reader_stopped",
+                          "message": "The document could not be read. Send a smaller or clearer photo of the page."}
+    finally:
+        _give_back(i)
 
 
 def start() -> None:
@@ -204,16 +240,19 @@ def start() -> None:
     if os.environ.get("WARM_UP", "1").strip() == "0":
         return
     if active():
-        pool = _get_pool()
-        for _ in range(count()):
-            pool.submit(_child_ping, 0.5)          # each waits a moment, so the pool starts one process per task
+        with _pool_lock:
+            _ensure_pools_locked()
+            pools = list(_pools)
+        for pool in pools:
+            pool.submit(_child_ping, 0.1)          # starts each reader process now, so it loads its models before the first upload
     else:
         threading.Thread(target=warm_here, name="warm-up", daemon=True).start()
 
 
 def stop() -> None:
-    global _pool
     with _pool_lock:
-        pool, _pool = _pool, None
-    if pool is not None:
+        pools = list(_pools)
+        _pools.clear()
+        _busy.clear()
+    for pool in pools:
         _end(pool)

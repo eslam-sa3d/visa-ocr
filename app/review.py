@@ -118,13 +118,34 @@ def _looks_like_mrz(text: str, mrz_lines: list[str]) -> bool:
     return len(compact) >= 10 and any(compact in m or compact.replace("<", "") in m for m in plain)
 
 
-def _page_values(text_lines: list[dict], mrz_lines: list[str] | None = None) -> dict:
-    """Stand-alone values printed on the page: upper-case tokens, and the sex letters found on their own or after a slash."""
+def _in_mrz_band(ln: dict, mrz_boxes: list[dict] | None) -> bool:
+    """The text line sits where an MRZ line was found (same image, its middle inside that line's height): a piece of the MRZ
+    the reader split off, however it was read, and never a second copy printed elsewhere on the page."""
+    box = ln.get("box") or []
+    if not mrz_boxes or not box:
+        return False
+    try:
+        ys = [float(p[1]) for p in box] if isinstance(box[0], (list, tuple)) else [float(box[1]), float(box[3])]
+    except (TypeError, ValueError, IndexError):
+        return False
+    middle = (min(ys) + max(ys)) / 2
+    for m in mrz_boxes:
+        b = m.get("box") or []
+        if len(b) == 4 and m.get("image", 0) == ln.get("image", 0):
+            pad = (b[3] - b[1]) * 0.25
+            if b[1] - pad <= middle <= b[3] + pad:
+                return True
+    return False
+
+
+def _page_values(text_lines: list[dict], mrz_lines: list[str] | None = None, mrz_boxes: list[dict] | None = None) -> dict:
+    """Stand-alone values printed on the page: upper-case tokens, and the sex letters found on their own or after a slash.
+    Text that is the MRZ itself is left out: by its shape, by being part of the MRZ as read, or by where it sits."""
     tokens: set[str] = set()
     sexes: set[str] = set()
     for ln in text_lines:
         text = str(ln.get("text", "")).upper()
-        if _looks_like_mrz(text, mrz_lines or []):
+        if _looks_like_mrz(text, mrz_lines or []) or _in_mrz_band(ln, mrz_boxes):
             continue
         tokens.update(t for t in re.split(r"[^A-Z0-9]+", text) if t)
         m = re.fullmatch(r"(?:.*[/\s])?([MF])", text.strip())
@@ -165,39 +186,19 @@ def _confirm_repaired_number(result: dict, doc: dict, on_page: bool, applicant: 
                                 + ", ".join(repairs) + "), and the corrected number matches " + source + ".")
 
 
-def apply_mrz_policy(result: dict, mrz_confidence: float | None, text_lines: list[dict] | None,
-                     applicant: Applicant, mrz_lines: list[str] | None = None, agreed: list[str] | None = None) -> None:
-    """Add review flags to a parsed MRZ result (mutates it)."""
-    doc = result["document"]
-    flags: list[Flag] = []
-
+def _name_field_full(doc: dict, mrz_lines: list[str] | None) -> bool:
     # A name is cut only when it does not fit: the MRZ name line (line 1; line 3 on a three-line card) then has no filler at its end.
     # The line as read is not enough: the parser turns stray letters in the filler run back into fillers, and the name is then
     # short, so any clean-up of the name line means the field was not full.
     name_line = (mrz_lines[2] if len(mrz_lines) == 3 else mrz_lines[0]) if mrz_lines else ""
     name_cleaned = any(str(c).startswith("line") and "removed" in str(c) for c in doc.get("correctedFields") or [])
-    name_field_full = bool(name_line) and not name_line.endswith("<") and not name_cleaned
+    return bool(name_line) and not name_line.endswith("<") and not name_cleaned
 
-    a_flags, verified = compare_applicant(doc, applicant, name_field_full)
-    flags += a_flags
 
-    v_status, printed = visual_name_status(doc.get("surname", ""), doc.get("givenNames", ""), text_lines or [],
-                                           name_field_full=name_field_full)
-    if v_status == "mismatch":
-        # When two independent readers read the same MRZ name, a near miss on the printed page is more likely a misread of the
-        # page (small or decorative print) than of the MRZ: it is reported, and does not force a review.
-        flags.append(Flag("name_differs_from_visual_zone", "warning" if "names" in set(agreed or []) else "error",
-                          f"MRZ name '{doc.get('surname', '')} {doc.get('givenNames', '')}' differs from the name printed on "
-                          f"the page ('{printed}'). One of them was probably misread. Check the document."))
-
-    thr = config.min_confidence_unprotected()
-    confident = mrz_confidence is not None and mrz_confidence >= thr
-    status: dict[str, str] = {}
-
-    # Evidence for a field no check digit covers, strongest first.
-    readers = set(agreed or [])     # two independent readers gave the same value, in readings that both pass every check digit
-    page = _page_values(text_lines or [], mrz_lines)
-    on_page: set[str] = set()       # the printed part of the page holds the same value: a second copy in another typeface
+def _printed_copies(doc: dict, v_status: str, text_lines: list[dict], mrz_lines, mrz_boxes) -> set[str]:
+    """Fields the printed part of the page holds with the same value: a second copy in another typeface."""
+    page = _page_values(text_lines, mrz_lines, mrz_boxes)
+    on_page: set[str] = set()
     if v_status == "match":
         on_page.add("names")
     if doc.get("issuingState") and doc["issuingState"] in page["tokens"]:
@@ -209,17 +210,26 @@ def apply_mrz_policy(result: dict, mrz_confidence: float | None, text_lines: lis
         on_page.add("sex")
     if number_on_page(doc.get("documentNumber"), page["tokens"]):
         on_page.add("documentNumber")
-    _confirm_repaired_number(result, doc, "documentNumber" in on_page, applicant)
-    by_format: set[str] = set()
+    return on_page
+
+
+def _fixed_by_format(doc: dict, corroborated: bool) -> set[str]:
     # Passports and ID cards carry a whole-line check digit that visas do not have: when it passes, the line is not a visa line.
-    checks = doc.get("checks") or {}
     # Taken only together with other evidence, so a single unconfirmed reading is never accepted on this alone.
     # The format fixes the type only for a letter the format allows: a misread letter (F on a passport line) is not confirmed.
     from .mrz import _TYPE_LETTERS
+    checks = doc.get("checks") or {}
     type_letter = (doc.get("typeCode") or "")[:1]
-    if (doc.get("format") in ("TD1", "TD2", "TD3") and checks and all(checks.values()) and (readers or on_page)
+    if (doc.get("format") in ("TD1", "TD2", "TD3") and checks and all(checks.values()) and corroborated
             and type_letter and type_letter in _TYPE_LETTERS.get(doc.get("format"), "")):
-        by_format.add("documentType")
+        return {"documentType"}
+    return set()
+
+
+def _field_status(doc: dict, verified: dict, readers: set[str], on_page: set[str], by_format: set[str],
+                  confident: bool) -> tuple[dict, list[str]]:
+    """How each field without a check digit is confirmed, strongest evidence first, and the ones nothing confirms."""
+    status: dict[str, str] = {}
 
     def decide(name: str, by_form: bool) -> bool:
         if by_form:
@@ -236,28 +246,53 @@ def apply_mrz_policy(result: dict, mrz_confidence: float | None, text_lines: lis
             status[name] = "unverified"
         return status[name] != "unverified"
 
-    names_ok = decide("names", verified["names"])
-    nat_ok = decide("nationality", verified["nationality"])
-    sex_ok = decide("sex", False)
-    iss_ok = decide("issuingState", False)
-    type_ok = decide("documentType", False)
-    agreed = readers | on_page      # used below for the document number
-    opt_ok = True
+    checked = [("names", decide("names", verified["names"])), ("nationality", decide("nationality", verified["nationality"])),
+               ("sex", decide("sex", False)), ("issuing state", decide("issuingState", False)),
+               ("document type", decide("documentType", False))]
     if doc.get("format") in ("MRVA", "MRVB") and doc.get("optionalData"):
-        opt_ok = decide("visaOptionalData", False)       # visa optional data has no check digit
+        checked.append(("visa optional data", decide("visaOptionalData", False)))       # visa optional data has no check digit
+    return status, [n for n, ok in checked if not ok]
+
+
+def apply_mrz_policy(result: dict, mrz_confidence: float | None, text_lines: list[dict] | None,
+                     applicant: Applicant, mrz_lines: list[str] | None = None, agreed: list[str] | None = None,
+                     mrz_boxes: list[dict] | None = None) -> None:
+    """Add review flags to a parsed MRZ result (mutates it)."""
+    doc = result["document"]
+    flags: list[Flag] = []
+    name_field_full = _name_field_full(doc, mrz_lines)
+    a_flags, verified = compare_applicant(doc, applicant, name_field_full)
+    flags += a_flags
+
+    v_status, printed = visual_name_status(doc.get("surname", ""), doc.get("givenNames", ""), text_lines or [],
+                                           name_field_full=name_field_full)
+    if v_status == "mismatch":
+        # When two independent readers read the same MRZ name, a near miss on the printed page is more likely a misread of the
+        # page (small or decorative print) than of the MRZ: it is reported, and does not force a review.
+        flags.append(Flag("name_differs_from_visual_zone", "warning" if "names" in set(agreed or []) else "error",
+                          f"MRZ name '{doc.get('surname', '')} {doc.get('givenNames', '')}' differs from the name printed on "
+                          f"the page ('{printed}'). One of them was probably misread. Check the document."))
+
+    thr = config.min_confidence_unprotected()
+    confident = mrz_confidence is not None and mrz_confidence >= thr
+    # Evidence for a field no check digit covers, strongest first.
+    readers = set(agreed or [])     # two independent readers gave the same value, in readings that both pass every check digit
+    on_page = _printed_copies(doc, v_status, text_lines or [], mrz_lines, mrz_boxes)
+    _confirm_repaired_number(result, doc, "documentNumber" in on_page, applicant)
+    by_format = _fixed_by_format(doc, bool(readers or on_page))
+    status, unverified = _field_status(doc, verified, readers, on_page, by_format, confident)
     result["fieldStatus"] = status
     result["confidence"] = {"mrz": mrz_confidence}
+    agreed_or_printed = readers | on_page      # used below for the document number
 
     # Characters the check digit cannot tell apart (1/L, 6/G, ...): a document number containing them can be wrong silently.
     number = re.sub(r"[^A-Z0-9]", "", (doc.get("documentNumber") or "").upper())
     form_number = re.sub(r"[^A-Z0-9]", "", (applicant.document_number or "").upper())
-    if re.search(r"[1L6G]", number) and not confident and "documentNumber" not in agreed and form_number != number:
+    if re.search(r"[1L6G]", number) and not confident and "documentNumber" not in agreed_or_printed and form_number != number:
         flags.append(Flag("document_number_ambiguous_characters", "error",
                           "The document number contains characters the check digit cannot tell apart (1/L, 6/G). "
                           "Confirm it against the document or enter it on the form."))
 
-    unverified = [n for n, ok in (("names", names_ok), ("nationality", nat_ok), ("sex", sex_ok), ("issuing state", iss_ok),
-                                  ("document type", type_ok), ("visa optional data", opt_ok)) if not ok]
     if unverified:
         how = ("OCR confidence is not available for this reading" if mrz_confidence is None
                else f"OCR confidence {mrz_confidence:.2f} is below {thr:.2f}")

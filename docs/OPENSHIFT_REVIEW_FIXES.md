@@ -32,7 +32,7 @@ close them.
 
 | # | Finding | Fix | Proof |
 |---|---|---|---|
-| S1 | Static API keys only | **Decision for the security team** (below). The service is ready for either: behind the portal backend, or behind a gateway with OIDC and mTLS | |
+| S1 | Static API keys only | **Decision for the security team** (below). The service supports both: API keys behind the portal backend, or a gateway with OIDC in front and mTLS to the service (`TLS_CLIENT_CA`: only clients with a certificate from that CA connect) | `test_run3_26_s1_...` |
 | S2 | No fairness between callers | Per-key share of the queue (`MAX_PENDING_PER_KEY`, `max_pending` per key; half the queue by default with several uploading keys), counted in the same locked transaction as the global cap, in all three stores; `429 key_busy` | `test_s2_...`, `tests/test_pgstore.py` |
 | S3 | Rate limit off in production | `RATE_LIMIT_PER_MIN=600` in the production settings as a second line; the gateway quota is the first | `deploy/production/visa-ocr.env` |
 | S4 | Reviewers read every tenant | Each key has a `tenant`; reviewer and admin keys open only their `tenants` (`["*"]` for all); refusals are recorded. The tenant is sealed with each stored value like the owner, so a job moved to another tenant in the database no longer opens (default-tenant rows keep their earlier seal) | `test_s4_...`, `tests/test_pgstore.py` |
@@ -44,14 +44,14 @@ close them.
 | S10 | Scan file in /tmp, mode 0644 | clamd stream (`UPLOAD_SCAN_SOCKET`, no file), or a private folder and mode 0640 | `test_s10_...` |
 | S11 | One key for two ciphers | AES-256-GCM key derived with HKDF; production requires `DATA_CIPHER=aes256gcm`; older data still opens; yearly rotation documented | `test_s11_...`, `tests/test_nca_controls.py` |
 | S12 | Database URL in the environment, `sslmode=require` | `DATABASE_URL_FILE`; production requires `sslmode=verify-full` | `test_production_refuses_...` |
-| S13 | Old RapidOCR; PDFium | Upgrade plan and monthly rebuild in `docs/PERFORMANCE_TRIALS.md`; `pip-audit` in CI | CI |
+| S13 | Old RapidOCR; PDFium | Adapter now runs RapidOCR 1.2, 1.4 and 3.x. Trial on the generated set: 1.4.4 worse (87.5%, slower), 3.10 equal to 1.2.3 (90.0%, 3.2 s). 3.10 is taken after the real-photo comparison on the Mac (`docs/PERFORMANCE_TRIALS.md`); monthly rebuild; `pip-audit` in CI | `test_s13_...` |
 | S14 | Health routes without a key | Kept (probes need them); the Route serves `/v1` only | `test_o_openshift_manifests_...` |
 
 ## Architecture and code quality
 
 | # | Finding | Fix | Proof |
 |---|---|---|---|
-| A1 | Accept logic in very complex functions | `app/acceptance.py`: an explicit rule table has the last word on accepting without review; it can only send a result to review. Property-based tests over generated results. The complex functions themselves are unchanged (see below) | `tests/test_acceptance.py`; accuracy gate unchanged |
+| A1 | Accept logic in very complex functions | `app/acceptance.py`: an explicit rule table has the last word on accepting without review, with property-based tests. The three accept-decision functions are split into named steps with no change of behaviour: `pipeline._run` 102 → at most 19 per step, `EnsembleEngine._decide` 64 → 6 (rules at most 25), `review.apply_mrz_policy` 47 → 19. 110 of 111 scenario results identical before and after (the other differs only in timing-dependent reader diagnostics) | `tests/test_acceptance.py`; accuracy gate unchanged |
 | A2 | Built for one trusted caller | Tenant on every job and per-key queue share (S2, S4) | as S2, S4 |
 | A3 | No idempotency; polling only | `Idempotency-Key` header (digest bound to the key, stored with the job); long poll `?wait=` | `test_a3_...`, production proof |
 | A4 | `main.py` builds stores and pools at import | API pods no longer start readers (O4). The app-factory refactor is left for after the cluster tests (below) | |
@@ -74,5 +74,7 @@ close them.
 | Response-time target (p95) and approved peak | Programme | Decides whether the latency trials are needed |
 | Cluster tests: several pods, KEDA, 10× and 20×, spikes, 12–24 h soak, pod and node loss, database failover, rolling deploy | Platform team with the developer | Needs the cluster |
 | Paddle path with real photos on the target CPU; `OCR_DEADLINE_SECONDS` | Developer on the target hardware | Needs the hardware |
-| Rewriting the complex accept functions; app factory (A1, A4) | Developer, after the cluster tests | Changing the decision logic while it is being measured would invalidate the measurements; the rule table already guards what is accepted |
+| App factory (A4); splitting the card parsers (`permits._by_layout` 82) and RapidOCR's page stage (50) | Developer, later | No security or decision effect: API pods already start no readers, and these functions read documents rather than decide acceptance |
+| RapidOCR 3.10 on real photos | Eslam, on the Mac | Generated documents do not show the real error rate (`docs/PERFORMANCE_TRIALS.md`) |
+| Second-reader contribution (A6) | Eslam, on the Mac | `tools/reader_contribution.py` on the next real-photo run's `results.jsonl` |
 | Accuracy sign-off from the pilot; independent code review and penetration test | Business owner, outside party | Independence |

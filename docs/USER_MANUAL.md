@@ -150,8 +150,8 @@ Form fields for upload: `files` (1 to 4), `doc_type_hint` (`passport`, `visa`, `
 Other endpoints: `POST /v1/mrz/parse` (check MRZ text you already have), `POST /v1/jobs/{id}/corrections`,
 `GET /v1/models`, `GET /healthz`, `GET /readyz`. Full request and response samples are in `API_EXAMPLES.md`.
 
-To test an installation end to end: `python tools/system_test.py --url https://server --key <key>` (functional and
-security checks) and `python tools/perf_test.py --url https://server --key <key> --phase latency`. Results of the last
+To test an installation end to end: `read -rs VISA_OCR_API_KEY; export VISA_OCR_API_KEY; python tools/system_test.py --url https://server` (functional and
+security checks) and `python tools/perf_test.py --url https://server --phase latency` (the key from `VISA_OCR_API_KEY`, or `--key-file`; never on the command line). Results of the last
 run are in `TEST_REPORT.md`.
 
 Results are deleted after 60 minutes (`JOB_TTL_MINUTES`). Store what you need in the portal.
@@ -316,3 +316,18 @@ New answers: `429 key_busy` (this key's share of the queue is full), `422 bad_id
 says where and what is wrong, never repeats the value sent; a key whose role does not allow a route gets 403 before its body
 is read. Every HTTPS answer carries `Strict-Transport-Security`. With `PRODUCTION=1`, a setting that cannot be read as a
 number or as on/off stops the service with its name (it used to fall back to the default silently).
+
+## Settings added when the remaining checks were closed
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `BODY_READ_SECONDS` | 60 | The whole request body must arrive within this; a slower one is answered `408 body_too_slow`. |
+| `LIMIT_CONCURRENCY` | 256 | Connections and requests the container serves at once; more are answered 503 at once. Idle connections close after 5 s. |
+| `TLS_CLIENT_CA` | unset | mTLS: only clients with a certificate signed by this CA connect (the gateway or the portal backend). |
+| `--key-file PATH` (test tools) | | `system_test.py`, `perf_test.py`, `capacity_test.py` and `load_test.py` take the key from `VISA_OCR_API_KEY` or from a file only you can read; never on the command line. |
+
+New answer: a job fails with `reader_stopped` when its document made a reader process stop twice (each reader is now its
+own process, so the other documents being read are not affected). The review page made by `tools/read_folder.py` keeps typed
+values for its browser tab only, and removes values an earlier version kept in the browser. Release folders carry
+`SHA256SUMS.txt.sig` and `release-signing.pub` (`DEPLOYMENT.txt`, step 1). `training/auto_train.py` refuses to run when the
+models folder or its manifest can be written by another account.

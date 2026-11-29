@@ -349,10 +349,18 @@ class BodyLimit:
         started = False
         exceeded = False
         rejected = False
+        import asyncio as _asyncio  # noqa: WPS433
+        import time as _time  # noqa: WPS433
+        deadline = _time.monotonic() + config.body_read_seconds()
 
         async def counting_receive():
             nonlocal seen, exceeded
-            msg = await receive()
+            # A client that sends its body slowly holds a connection and the memory read so far: the whole body must arrive
+            # within BODY_READ_SECONDS (60), or the request is answered 408.
+            try:
+                msg = await _asyncio.wait_for(receive(), timeout=max(0.01, deadline - _time.monotonic()))
+            except _asyncio.TimeoutError:
+                raise _TooSlow() from None
             if msg["type"] == "http.request":
                 seen += len(msg.get("body", b""))
                 if seen > limit:
@@ -377,6 +385,13 @@ class BodyLimit:
         except _TooLarge:
             if not started and not rejected:
                 await self._reject(send)
+        except _TooSlow:
+            if not started:
+                body = b'{"detail":{"code":"body_too_slow","message":"The request body did not arrive in time"}}'
+                await send({"type": "http.response.start", "status": 408,
+                            "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode()),
+                                        (b"connection", b"close")]})
+                await send({"type": "http.response.body", "body": body})
 
     @staticmethod
     async def _reject(send) -> None:
@@ -388,4 +403,8 @@ class BodyLimit:
 
 
 class _TooLarge(Exception):
+    pass
+
+
+class _TooSlow(Exception):
     pass

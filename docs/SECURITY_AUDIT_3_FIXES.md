@@ -68,3 +68,26 @@ servers is still to be done by their owners (listed at the end).
 | Typed values kept in the browser | Kept at most 14 days, removed when the sheet is saved, and a button removes them | The browser profile used for the checking |
 | Text from a document as a spreadsheet formula | Cells starting with `= + - @` are written as text | The program used to open `sheet.csv` |
 | A reader that dies fails other documents | Not changed | Peak memory of one reader for the largest accepted upload on staging |
+
+## Leads closed on 29 Nov 2026
+
+Each lead above now has a code-side answer that does not depend on how a server is set up. Two checks remain worth doing
+once on each machine, and are listed last.
+
+| Lead | Closed by | Proof |
+|---|---|---|
+| Production flag read three ways | A value that is neither on nor off stops the service and the entrypoint; with `PRODUCTION=1` every setting that cannot be read stops the start too (`config.validate`); `service_started` records `production` | `tests/test_nca_controls.py`, `tests/test_openshift_review.py` |
+| Bodies parsed before the key is checked | Keyless and wrong-role requests are refused before the body is read; the whole body must arrive within `BODY_READ_SECONDS` (60) or 408; at most `LIMIT_CONCURRENCY` (256) connections; idle connections close after 5 s; optional mTLS (`TLS_CLIENT_CA`); in OpenShift a NetworkPolicy admits only the router | `test_run3_26_...` |
+| Release checksum travels with the release | `SHA256SUMS.txt` is signed with the release key (`SHA256SUMS.txt.sig`); the server team checks the public key once by another route and then verifies every release with `openssl pkeyutl -verify`; the models inside the image are signed with the same key | `tools/build_release.sh`, `DEPLOYMENT.txt` step 1 |
+| API keys on the command line of the test tools | The tools no longer accept a key on the command line at all: `VISA_OCR_API_KEY` or `--key-file` (refused if other accounts can read it) | `test_run3_34_...` |
+| Offline self-test as root | Unchanged since 53d1513: the code runs as `SELFTEST_USER`, never as root, and the log is a private `mktemp` file, so who can write the project folder no longer gives root | `tests/test_security_audit_3.py` |
+| Model ids used as folder names | `training/auto_train.py` refuses to run when the models folder or its manifest, or any folder above them, can be written by another account (`--allow-shared-models` to override) | `test_run3_28_...` |
+| MRZ text without `<` counted as the page's copy | Also left out: any text line that sits inside an MRZ line's box, however it was read | `test_run3_25_...` |
+| Test-tool output with default permissions | The results folders on the development Mac were checked: each is mode 0700 and holds no file readable by group or others | checked 29 Nov 2026 |
+| Typed values kept in the browser | The review page keeps values for its tab only (`sessionStorage`) and on opening removes what an earlier version kept in the browser profile | `test_run3_32_...` |
+| Text from a document as a spreadsheet formula | Cells starting with `= + - @` are written as text, whatever program opens the file | `tests/test_security_audit_3.py` |
+| A reader that dies fails other documents | Each reader is its own process: a reader that dies is replaced and only its own document is affected; a document that stops a reader twice fails with `reader_stopped` | `tests/test_readers.py` |
+
+Worth checking once per machine (configuration, not code): the release transfer medium can be written only by the release
+owner, and the peak memory of one reader for the largest accepted upload fits `READER_MEMORY_GB` on the production servers
+(part of the capacity test, `DEPLOYMENT.txt` step 6).

@@ -144,17 +144,19 @@ label{display:grid;grid-template-columns:150px 1fr;gap:8px;margin:4px 0;align-it
 input{font:15px ui-monospace,Menlo,monospace;padding:5px 7px;border:1px solid #b6bcc6;border-radius:5px;width:100%;box-sizing:border-box}
 .name{font-size:12px;color:#5b6470;word-break:break-all;margin-bottom:6px}.acts{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap}
 </style></head><body>
-<header><b id="count"></b><button onclick="only()">Show only unconfirmed</button><button class="go" onclick="save()">Save sheet</button><button onclick="forget()">Forget values kept in this browser</button></header>
+<header><b id="count"></b><button onclick="only()">Show only unconfirmed</button><button class="go" onclick="save()">Save sheet</button><button onclick="forget()">Forget values kept in this tab</button></header>
 <div id="rows"></div>
 <script>
 const FIELDS=__FIELDS__, ROWS=__ROWS__, BASE=__BASE__, KEY="visa-ocr-review:"+location.pathname;
-// The values typed here are personal data. They are kept in this browser only until the sheet is saved, and never longer
-// than 14 days; "Forget values kept in this browser" removes them at once.
+// The values typed here are personal data. They are kept for this browser tab only (sessionStorage: a reload keeps them,
+// closing the tab removes them), until the sheet is saved, and never longer than 14 days; "Forget values kept in this tab"
+// removes them at once. Nothing stays in the browser profile after the tab is closed.
 const DAYS=14;
-let state={}; try{const kept=JSON.parse(localStorage.getItem(KEY)||"{}");
-  if(kept.at&&Date.now()-kept.at<DAYS*864e5)state=kept.rows||{};else localStorage.removeItem(KEY)}catch(e){}
-function keep(){try{localStorage.setItem(KEY,JSON.stringify({at:Date.now(),rows:state}))}catch(e){} count()}
-function forget(){try{localStorage.removeItem(KEY)}catch(e){} document.getElementById("count").textContent="Values kept in this browser were removed."}
+try{localStorage.removeItem(KEY)}catch(e){}   // values an earlier version of this page kept in the browser profile
+let state={}; try{const kept=JSON.parse(sessionStorage.getItem(KEY)||"{}");
+  if(kept.at&&Date.now()-kept.at<DAYS*864e5)state=kept.rows||{};else sessionStorage.removeItem(KEY)}catch(e){}
+function keep(){try{sessionStorage.setItem(KEY,JSON.stringify({at:Date.now(),rows:state}))}catch(e){} count()}
+function forget(){try{sessionStorage.removeItem(KEY)}catch(e){} document.getElementById("count").textContent="Values kept in this tab were removed."}
 function count(){const n=ROWS.filter(r=>(state[r.file]||{}).confirmed==="yes").length;
   document.getElementById("count").textContent=n+" of "+ROWS.length+" confirmed. Correct any wrong value, then press Confirm."}
 function draw(){const box=document.getElementById("rows");
@@ -177,7 +179,7 @@ function save(){const safe=v=>{v=String(v==null?"":v);return /^[=+@\\t\\r-]/.tes
   const lines=[head.join(",")];ROWS.forEach(r=>{const s=state[r.file]||{};
     lines.push([r.file,r.type||"",...FIELDS.map(f=>(f in s)?s[f]:(r[f]||"")),s.confirmed==="yes"?"yes":""].map(q).join(","))});
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\\ufeff"+lines.join("\\r\\n")+"\\r\\n"],{type:"text/csv"}));a.download="sheet.csv";a.click();
-  setTimeout(()=>{forget();document.getElementById("count").textContent="Sheet saved; the values kept in this browser were removed."},500)}
+  setTimeout(()=>{forget();document.getElementById("count").textContent="Sheet saved; the values kept in this tab were removed."},500)}
 draw();
 </script></body></html>
 """

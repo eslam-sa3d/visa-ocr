@@ -30,5 +30,19 @@ different bundled models. Plan:
 3. Take it only when no status, check-digit result or silent-wrong count gets worse; record the comparison in
    `docs/GO_LIVE_RECORD.md`.
 
+**Trial, 29 Nov 2026:** `rapidocr-onnxruntime` 1.4.4 (the last release of the package line in use; it bundles PP-OCRv4
+models and needs Python below 3.13) against 1.2.3, same machine, Python 3.12, `tools/accuracy_gate.py --n 2`: 1.2.3 read
+90.0% of the 40 generated documents fully correct at a median of 3.2 s; 1.4.4 read 87.5% at 4.6 s; neither had a silent
+wrong read. The adapter now accepts the result shapes of both versions (and caps both versions' threads), so a later trial
+needs no code change, but 1.4.4 is not taken: it is less accurate and slower here. `rapidocr` 3.10 (the current line) bundles
+its default models (PP-OCRv6 small) in the wheel and works offline. Through the same adapter it read 90.0% fully correct at a
+median of 3.2 s, the same as 1.2.3 on these generated documents, with no silent wrong read.
+
+**To take 3.10:** run the real-photo comparison on the development Mac first (generated documents do not show the real
+error rate): read the test folder once with 1.2.3 and once with 3.10 (`tools/read_folder.py`, two output folders), compare
+statuses, check-digit results and accepted counts with `tools/accuracy_real.py`, and take it only if nothing gets worse. Then
+replace `rapidocr-onnxruntime==1.2.3` with `rapidocr==3.10.0` in `requirements.txt` and `requirements-lite.txt`, regenerate
+both lock files with hashes (`pip-compile --generate-hashes`), and rebuild.
+
 Until then, rebuild the image every month (`tools/build_release.sh`), so the base image and PDFium (pypdfium2) security
 fixes are picked up, and run `pip-audit` (in CI on every change).

@@ -234,78 +234,105 @@ class EnsembleEngine:
         return results.get("tesseract"), results.get("rapidocr"), took
 
     def _decide(self, t, r, took: dict, images, started: float):
-        """Compare the two readings and choose: identical, same characters with different filler counts, a shared line 2,
-        agreement on everything but the optional data, or the reading with more check digits passing."""
+        """Compare the two readings and choose, by the first of these that applies: same characters with different filler
+        counts, identical, a proven line 2 from the second reader, a shared line 2, agreement on everything but the optional
+        data, or else the reading with more check digits passing."""
         readers = {"tesseract": bool(t.mrz_lines), "rapidocr": bool(r.mrz_lines), "seconds": took,
                    "agree": bool(t.mrz_lines) and t.mrz_lines == r.mrz_lines, "differences": _differences(t.mrz_lines, r.mrz_lines)}
-        if t.mrz_lines and r.mrz_lines and t.mrz_lines != r.mrz_lines and _squash(t.mrz_lines) == _squash(r.mrz_lines):
-            # Same letters and digits in the same order; only the filler counts differ. Keep the reading whose counts make a
-            # valid MRZ, and treat the two as agreeing.
-            # Of the readings with a valid MRZ, prefer one whose name line has a '<<' separator: the reader that merged it lost
-            # where the surname ends.
-            valid = [x for x in (t, r) if _score(x.mrz_lines)[1]]
-            keep = next((x for x in valid if re.search(r"[A-Z]<<[A-Z]", _name_line(x.mrz_lines))), valid[0] if valid else None)
-            if keep is not None:
-                other = r if keep is t else t
-                try:
-                    pk, po = parse_mrz(keep.mrz_lines), parse_mrz(other.mrz_lines)
-                    same = all(getattr(pk, f) == getattr(po, f) for f in ("type_code", "issuing_state", "surname", "given_names"))
-                except MrzError:
-                    pk, same = None, False
-                if same and pk is not None and not _names_cleaned(pk):
-                    readers["agree"] = "same characters, filler counts differ"
-                    return EngineOutput(engine=self.name, mrz_lines=keep.mrz_lines, mrz_confidence=agreement_confidence(),
-                                        fields={**r.fields, "readers": readers, "agreedFields": list(_ALL_FIELDS)})
-                # The letters agree but the filler counts give different names, type or state (one '<' for '<<' moves the split
-                # between surname and given names), or the name needed clean-up: only one reading shows where the fillers are, so
-                # only the fields that parse the same in both are confirmed, and the rest goes to the other evidence or a person.
-                agreed = []
-                if pk is not None:
-                    agreed = [name for name, attrs in (("documentNumber", ("document_number",)), ("nationality", ("nationality",)),
-                                                       ("sex", ("sex",)), ("issuingState", ("issuing_state",)),
-                                                       ("documentType", ("type_code",)), ("names", ("surname", "given_names")))
-                              if all(getattr(pk, x) == getattr(po, x) for x in attrs)]
-                    if _names_cleaned(pk) and "names" in agreed:
-                        agreed.remove("names")
-                readers["agree"] = "same characters, filler counts differ; " + (", ".join(agreed) or "no field") + " confirmed"
-                return EngineOutput(engine=self.name, mrz_lines=keep.mrz_lines, mrz_confidence=None,
-                                    fields={**r.fields, "readers": readers, **({"agreedFields": agreed} if agreed else {})})
-        if t.mrz_lines and r.mrz_lines and t.mrz_lines == r.mrz_lines:
-            score, perfect = _score(t.mrz_lines)
-            conf = agreement_confidence() if perfect else None
-            return EngineOutput(engine=self.name, mrz_lines=t.mrz_lines, mrz_confidence=conf,
-                                fields={**r.fields, "readers": readers, **({"agreedFields": list(_ALL_FIELDS)} if perfect else {})})
         lone = (r.fields or {}).get("mrzLine2") if not r.mrz_lines else None
-        if lone and t.mrz_lines and len(t.mrz_lines) == 2 and len(t.mrz_lines[0]) == 44 and t.mrz_lines[1] != lone:
-            # The second reader got only line 2, with every check digit passing, and the first reader's line 2 is different.
-            # Use the proven line 2 with the first reader's name line. Names stay unverified: only one reader saw them.
-            if not _score(t.mrz_lines)[1] and _score([t.mrz_lines[0], lone])[1]:
-                readers["assembled"] = "line 1 from tesseract, line 2 from rapidocr"
-                return EngineOutput(engine=self.name, mrz_lines=[t.mrz_lines[0], lone], mrz_confidence=None,
-                                    fields={"readers": readers, "textLines": r.fields.get("textLines") or []})
+        for rule in (self._filler_counts_differ, self._identical, self._assembled_line2, self._shared_line2,
+                     self._optional_data_only):
+            chosen = rule(t, r, readers, lone)
+            if chosen is not None:
+                return chosen
+        return self._best_of(t, r, readers, images, started)
+
+    def _filler_counts_differ(self, t, r, readers: dict, lone):
+        if not (t.mrz_lines and r.mrz_lines and t.mrz_lines != r.mrz_lines and _squash(t.mrz_lines) == _squash(r.mrz_lines)):
+            return None
+        # Same letters and digits in the same order; only the filler counts differ. Keep the reading whose counts make a
+        # valid MRZ, and treat the two as agreeing.
+        # Of the readings with a valid MRZ, prefer one whose name line has a '<<' separator: the reader that merged it lost
+        # where the surname ends.
+        valid = [x for x in (t, r) if _score(x.mrz_lines)[1]]
+        keep = next((x for x in valid if re.search(r"[A-Z]<<[A-Z]", _name_line(x.mrz_lines))), valid[0] if valid else None)
+        if keep is None:
+            return None
+        other = r if keep is t else t
+        try:
+            pk, po = parse_mrz(keep.mrz_lines), parse_mrz(other.mrz_lines)
+            same = all(getattr(pk, f) == getattr(po, f) for f in ("type_code", "issuing_state", "surname", "given_names"))
+        except MrzError:
+            pk, same = None, False
+        if same and pk is not None and not _names_cleaned(pk):
+            readers["agree"] = "same characters, filler counts differ"
+            return EngineOutput(engine=self.name, mrz_lines=keep.mrz_lines, mrz_confidence=agreement_confidence(),
+                                fields={**r.fields, "readers": readers, "agreedFields": list(_ALL_FIELDS)})
+        # The letters agree but the filler counts give different names, type or state (one '<' for '<<' moves the split
+        # between surname and given names), or the name needed clean-up: only one reading shows where the fillers are, so
+        # only the fields that parse the same in both are confirmed, and the rest goes to the other evidence or a person.
+        agreed = []
+        if pk is not None:
+            agreed = [name for name, attrs in (("documentNumber", ("document_number",)), ("nationality", ("nationality",)),
+                                               ("sex", ("sex",)), ("issuingState", ("issuing_state",)),
+                                               ("documentType", ("type_code",)), ("names", ("surname", "given_names")))
+                      if all(getattr(pk, x) == getattr(po, x) for x in attrs)]
+            if _names_cleaned(pk) and "names" in agreed:
+                agreed.remove("names")
+        readers["agree"] = "same characters, filler counts differ; " + (", ".join(agreed) or "no field") + " confirmed"
+        return EngineOutput(engine=self.name, mrz_lines=keep.mrz_lines, mrz_confidence=None,
+                            fields={**r.fields, "readers": readers, **({"agreedFields": agreed} if agreed else {})})
+
+    def _identical(self, t, r, readers: dict, lone):
+        if not (t.mrz_lines and r.mrz_lines and t.mrz_lines == r.mrz_lines):
+            return None
+        score, perfect = _score(t.mrz_lines)
+        conf = agreement_confidence() if perfect else None
+        return EngineOutput(engine=self.name, mrz_lines=t.mrz_lines, mrz_confidence=conf,
+                            fields={**r.fields, "readers": readers, **({"agreedFields": list(_ALL_FIELDS)} if perfect else {})})
+
+    def _assembled_line2(self, t, r, readers: dict, lone):
+        if not (lone and t.mrz_lines and len(t.mrz_lines) == 2 and len(t.mrz_lines[0]) == 44 and t.mrz_lines[1] != lone):
+            return None
+        # The second reader got only line 2, with every check digit passing, and the first reader's line 2 is different.
+        # Use the proven line 2 with the first reader's name line. Names stay unverified: only one reader saw them.
+        if _score(t.mrz_lines)[1] or not _score([t.mrz_lines[0], lone])[1]:
+            return None
+        readers["assembled"] = "line 1 from tesseract, line 2 from rapidocr"
+        return EngineOutput(engine=self.name, mrz_lines=[t.mrz_lines[0], lone], mrz_confidence=None,
+                            fields={"readers": readers, "textLines": r.fields.get("textLines") or []})
+
+    def _shared_line2(self, t, r, readers: dict, lone):
         readers["rapidocrLine2Only"] = bool(lone)
-        if lone and t.mrz_lines and len(t.mrz_lines) == 2 and t.mrz_lines[1] == lone and _score(t.mrz_lines)[1]:
-            # Both readers read the same line 2 and it passes every check: number, dates, sex and nationality are confirmed twice.
-            readers["agree"] = "line 2"
-            return EngineOutput(engine=self.name, mrz_lines=t.mrz_lines, mrz_confidence=None,
-                                fields={"readers": readers, "agreedFields": ["documentNumber", "nationality", "sex"],
-                                        "textLines": r.fields.get("textLines") or []})
-        if t.mrz_lines and r.mrz_lines:
-            settled_optional = _agree_except_optional(t.mrz_lines, r.mrz_lines, (r.fields or {}).get("textLines"))
-            if settled_optional and settled_optional[1]:
-                # The readers differ only inside the optional data, and the printed page shows that value exactly as one of
-                # them read it: three sources, two agree. Nothing is left unconfirmed.
-                readers["agree"] = "all fields; optional data settled by the printed page"
-                return EngineOutput(engine=self.name, mrz_lines=settled_optional[0], mrz_confidence=agreement_confidence(),
-                                    fields={**r.fields, "readers": readers, "agreedFields": list(_ALL_FIELDS)})
-            merged = settled_optional[0] if settled_optional else None
-            if merged:
-                # Every field a decision rests on is identical in both readings; they differ only inside the optional data
-                # (personal number), at characters its check digit cannot tell apart. The rest is confirmed; that field is not.
-                readers["agree"] = "all fields except optional data"
-                return EngineOutput(engine=self.name, mrz_lines=merged, mrz_confidence=agreement_confidence(),
-                                    fields={**r.fields, "readers": readers, "unconfirmedFields": ["optionalData"],
-                                            "agreedFields": list(_ALL_FIELDS)})
+        if not (lone and t.mrz_lines and len(t.mrz_lines) == 2 and t.mrz_lines[1] == lone and _score(t.mrz_lines)[1]):
+            return None
+        # Both readers read the same line 2 and it passes every check: number, dates, sex and nationality are confirmed twice.
+        readers["agree"] = "line 2"
+        return EngineOutput(engine=self.name, mrz_lines=t.mrz_lines, mrz_confidence=None,
+                            fields={"readers": readers, "agreedFields": ["documentNumber", "nationality", "sex"],
+                                    "textLines": r.fields.get("textLines") or []})
+
+    def _optional_data_only(self, t, r, readers: dict, lone):
+        if not (t.mrz_lines and r.mrz_lines):
+            return None
+        settled_optional = _agree_except_optional(t.mrz_lines, r.mrz_lines, (r.fields or {}).get("textLines"))
+        if settled_optional and settled_optional[1]:
+            # The readers differ only inside the optional data, and the printed page shows that value exactly as one of
+            # them read it: three sources, two agree. Nothing is left unconfirmed.
+            readers["agree"] = "all fields; optional data settled by the printed page"
+            return EngineOutput(engine=self.name, mrz_lines=settled_optional[0], mrz_confidence=agreement_confidence(),
+                                fields={**r.fields, "readers": readers, "agreedFields": list(_ALL_FIELDS)})
+        merged = settled_optional[0] if settled_optional else None
+        if not merged:
+            return None
+        # Every field a decision rests on is identical in both readings; they differ only inside the optional data
+        # (personal number), at characters its check digit cannot tell apart. The rest is confirmed; that field is not.
+        readers["agree"] = "all fields except optional data"
+        return EngineOutput(engine=self.name, mrz_lines=merged, mrz_confidence=agreement_confidence(),
+                            fields={**r.fields, "readers": readers, "unconfirmedFields": ["optionalData"],
+                                    "agreedFields": list(_ALL_FIELDS)})
+
+    def _best_of(self, t, r, readers: dict, images, started: float):
         candidates = [x for x in (t, r) if x.mrz_lines]
         if not candidates:
             return EngineOutput(engine=self.name, mrz_lines=None, fields=self._text_fields(images, started))

@@ -390,6 +390,34 @@ def take_lock(lock: Path) -> None:
     raise SystemExit(f"Could not take {lock}")
 
 
+def unsafe_paths(paths: list[Path]) -> list[str]:
+    """Run-3 lead 28: the retraining job trusts the models folder and its manifest (model ids become folder names, the
+    checkpoint it continues from is checked against the manifest). Anyone else who could write them could steer it. Each path
+    and every folder above it must be owned by this account or root and not writable by group or others (a folder with the
+    sticky bit, such as /tmp, only above the path)."""
+    me = os.getuid() if hasattr(os, "getuid") else 0
+    out = []
+    for path in paths:
+        try:
+            p = Path(path).resolve()
+        except OSError:
+            continue
+        chain = [p] + list(p.parents)
+        for i, q in enumerate(chain):
+            try:
+                st = q.stat()
+            except OSError:
+                continue
+            if st.st_uid not in (me, 0):
+                out.append(f"{q} belongs to another account (uid {st.st_uid})")
+                break
+            writable = st.st_mode & 0o022
+            if writable and not (i > 0 and st.st_mode & 0o1000):
+                out.append(f"{q} can be written by group or others (mode {oct(st.st_mode & 0o7777)})")
+                break
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--store-dir", type=Path, required=True, help="TRAINING_STORE_DIR with reviewer corrections")
@@ -413,8 +441,15 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--keep-days", type=float, default=30,
                     help="delete run folders older than this (match TRAINING_RETENTION_DAYS; 0 keeps them)")
+    ap.add_argument("--allow-shared-models", action="store_true",
+                    help="run although the models folder or manifest can be written by another account (not for production)")
     args = ap.parse_args()
 
+    models = Path(args.models_dir) if args.models_dir else Registry().base
+    problems = unsafe_paths([models, models / "manifest.json"])
+    if problems and not args.allow_shared_models:
+        raise SystemExit("Refused: the models folder can be changed by someone else, so the retraining could be steered: "
+                         + "; ".join(problems) + ". Fix the owner and permissions (chmod go-w), or pass --allow-shared-models.")
     os.umask(0o077)      # run folders, reports and everything the child steps write are owner-only, like the training store
     args.work_dir.mkdir(parents=True, exist_ok=True)
     args.work_dir.chmod(0o700)

@@ -50,4 +50,15 @@ fi
 # TLS 1.2 and 1.3 only, with forward-secret AEAD cipher suites (TLS 1.0 and 1.1 have no such suites, so they cannot connect).
 # Override TLS_CIPHERS only to match your organisation's cryptographic standard.
 TLS_CIPHERS="${TLS_CIPHERS:-ECDHE+AESGCM:ECDHE+CHACHA20:!aNULL:!eNULL:!MD5:!SHA1}"
-exec uvicorn app.main:app --host 0.0.0.0 --port "$PORT" --ssl-certfile "$CERT" --ssl-keyfile "$KEY" --ssl-ciphers "$TLS_CIPHERS" --no-server-header
+# At most LIMIT_CONCURRENCY connections and requests at a time (more are answered 503 at once), idle connections closed after
+# 5 s: a flood of slow connections cannot hold the service. The body itself must arrive within BODY_READ_SECONDS (app).
+LIMIT_CONCURRENCY="${LIMIT_CONCURRENCY:-256}"
+case "$LIMIT_CONCURRENCY" in ''|*[!0-9]*) echo "ERROR: LIMIT_CONCURRENCY must be a whole number" >&2; exit 1 ;; esac
+# mTLS: with TLS_CLIENT_CA set, only clients with a certificate signed by that CA (the gateway, the portal backend) connect.
+set --
+if [ -n "${TLS_CLIENT_CA:-}" ]; then
+  if [ ! -s "$TLS_CLIENT_CA" ]; then echo "ERROR: TLS_CLIENT_CA is set to $TLS_CLIENT_CA, which is missing or empty" >&2; exit 1; fi
+  set -- --ssl-ca-certs "$TLS_CLIENT_CA" --ssl-cert-reqs 2
+fi
+exec uvicorn app.main:app --host 0.0.0.0 --port "$PORT" --ssl-certfile "$CERT" --ssl-keyfile "$KEY" --ssl-ciphers "$TLS_CIPHERS" \
+  --no-server-header --limit-concurrency "$LIMIT_CONCURRENCY" --timeout-keep-alive 5 "$@"

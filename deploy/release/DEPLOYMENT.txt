@@ -19,6 +19,12 @@ BEFORE YOU START
      sha256sum SHA256SUMS.txt      -> must equal the value the build owner sent you SEPARATELY (e-mail, ticket, phone),
                                       not a value that came with this folder: whoever could change the folder could
                                       change SHA256SUMS.txt too
+     The checksum file is also signed with the release key. Check the public key ONCE, against the value the build owner
+     sent you separately, and keep your own copy; from then on every release signed with it can be checked:
+       sha256sum release-signing.pub                -> must equal that value (first release only; then use your copy)
+       base64 -d SHA256SUMS.txt.sig > sig.bin
+       openssl pkeyutl -verify -pubin -inkey <your copy of release-signing.pub> -rawin -in SHA256SUMS.txt -sigfile sig.bin
+                                                    -> "Signature Verified Successfully"
      sha256sum -c SHA256SUMS.txt
      gunzip -c visa-ocr-@TAG@-amd64.tar.gz | docker load
      docker image inspect visa-ocr:@TAG@ --format '{{.Id}}'     -> must equal the image id sent with that value

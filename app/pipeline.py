@@ -2,6 +2,7 @@
 review policy. Returns ("done", result) or ("failed", error). No web framework code in here."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date
 
 import logging
@@ -240,159 +241,27 @@ PASSPORT_MRZ = "passport_mrz"       # the passport-only endpoint's job: read the
 CARD_TEXT = "card_text"             # the card-only endpoint's job: read the printed front of a card that has no MRZ
 
 
-def _run(images: list[bytes], hint: str | None, applicant: Applicant, engine: Engine) -> tuple[str, dict]:
+@dataclass
+class _Job:
+    """One reading as it goes through the steps of _read: what was asked, what the readers returned, what was decided."""
+    images: list[bytes]
+    hint: str | None
+    applicant: Applicant
+    passport_only: bool = False
+    card_only: bool = False
+    clarity: quality.Quality | None = None
+    output: EngineOutput | None = None
+    mrz_confidence: float | None = None
+    text_lines: list | None = None
+    card_hint: bool = False
+
+
+Outcome = tuple[str, dict]
+
+
+def _run(images: list[bytes], hint: str | None, applicant: Applicant, engine: Engine) -> Outcome:
     try:
-        # Passport-only jobs: no card front, no residence-card front, no visa. The MRZ of a passport is read and checked;
-        # anything else is turned back.
-        passport_only = hint == PASSPORT_MRZ
-        if passport_only:
-            hint = "passport"
-        # Card-only jobs: the printed front of a Gulf ID or a residence card. No MRZ is searched for, and a page that shows
-        # one (a passport, a visa, the back of a card) is turned back.
-        card_only = hint == CARD_TEXT
-        if card_only:
-            hint = "gcc_id"
-        images = [shrink_for_ocr(b) for b in images]     # no cost when the API already did it
-        # A photo that is plainly unusable (black, blank, badly blurred, tiny) is turned back at once with what to do about
-        # it. Reading it would only take longer to reach the same answer.
-        with timing.step("clarityCheck"):
-            clarity = quality.clearest(images) if config.quality_check() else quality.Quality()
-        if clarity.issues:
-            return "failed", {"code": "image_unclear", "message": quality.retake_message(clarity.issues),
-                              "retake": quality.retake(clarity.issues), "quality": clarity.to_dict()}
-        with timing.step("readers"):
-            output = engine.extract(images, CARD_TEXT if card_only else hint)
-        mrz_confidence = output.mrz_confidence
-        text_lines = (output.fields or {}).get("textLines") if isinstance(output.fields, dict) else None
-        # The MRZ-only search is slow (several seconds when nothing is there). Skip it when the caller said the card has no MRZ and
-        # the card text was read, and when the engine already ran that same search itself.
-        card_hint = hint in ("iqama", "gcc_id") and bool(text_lines)
-        already_searched = (output.engine == "ensemble" and not (hint in ("iqama", "gcc_id"))) or getattr(output, "mrz_searched", False)
-        if not output.mrz_lines and output.engine != "tesseract-mrz" and not card_hint and not already_searched:
-            output.mrz_lines = _fallback_mrz(images, hint)
-            mrz_confidence = None                      # the fallback reports no scores
-
-        if output.mrz_lines and not plausible_reading(output.mrz_lines):
-            log.info("lines shaped like an MRZ were not one (no document type letter or dates); treated as no MRZ")
-            output.mrz_lines, mrz_confidence = None, None
-
-        if card_only and output.mrz_lines:
-            return "failed", {"code": "not_a_card", "message": quality.MESSAGES["not_a_card"],
-                              "retake": quality.retake(["not_a_card"])}
-        if isinstance(output.fields, dict) and output.fields.get("mrzCutOff") and not (output.mrz_lines and check_score(output.mrz_lines)[1]):
-            # The MRZ runs out of the photo. Whatever was pieced together from the part that shows is not a reading.
-            return "failed", {"code": "mrz_not_found", "message": quality.MESSAGES["mrz_cut_off"],
-                              "retake": quality.retake(["mrz_cut_off"])}
-        seen_two = isinstance(output.fields, dict) and output.fields.get("secondMrz")
-        if output.mrz_lines and (seen_two or text_lines and second_mrz([str(l.get("text", "")) for l in text_lines], output.mrz_lines)):
-            # Two documents in one photo: which one the applicant means cannot be known, and the wrong one could be read.
-            return "failed", {"code": "multiple_documents", "message": quality.MESSAGES["multiple_documents"],
-                              "retake": quality.retake(["multiple_documents"])}
-        if passport_only and not output.mrz_lines:
-            reasons = clarity.doubts + ["not_found"]
-            return "failed", {"code": "image_unclear" if clarity.doubts else "mrz_not_found",
-                              "message": quality.retake_message(reasons) if clarity.doubts else _no_document_message(hint, bool(text_lines)),
-                              "retake": quality.retake(reasons)}
-        if not output.mrz_lines and text_lines:
-            # The front of a European, UK or US residence card, or an Omani card: no MRZ and no check digit on that side.
-            # Read from its printed labels and always sent to a person. Gulf cards that name another state, or carry Arabic
-            # print without naming Oman, are left to the Gulf reader below.
-            named_states, _ = gulf_evidence(text_lines)
-            permit = None if (named_states - {"OMN"}) else parse_permit(text_lines[:config.max_text_lines()])
-            if permit:
-                _look_again(permit, output.upright_images or images)
-            if permit and sum(1 for k in FOUND_FIELDS if permit["document"].get(k)) >= 3:
-                a_flags, _ = compare_applicant(permit["document"], applicant)
-                permit["flags"] += [f.to_dict() for f in a_flags]
-                permit["engine"], permit["fields"] = output.engine, _fields_out(output)
-                return "done", _with_retake(permit, clarity)
-        if not output.mrz_lines and text_lines:
-            result = parse_gcc_id(text_lines[:config.max_text_lines()])      # bounded: parsing cost grows with the line count
-            says_passport = says_it_is_a_passport(text_lines)
-            if "idNumber" in result["document"] or not says_passport:      # no second reading for a page that is no card
-                result = _fill_from_second_reader(result, images, output.engine)
-            doc = result["document"]
-            found = [k for k in ("idNumber", "nameAr", "nameEn", "nationality", "occupation", "birthDate", "expiryDate", "employer")
-                     if doc.get(k)]
-            # Without an ID number, labelled fields alone make a card only when the text shows it is a Gulf card (a state's name,
-            # a Gulf ID label or Arabic print). The front of a European or American permit has the same English labels.
-            named, labelled_gulf = gulf_evidence(text_lines)
-            # one stray Arabic letter read out of background noise is not Arabic print: ask for a few words' worth
-            arabic = sum("\u0600" <= ch <= "\u06ff" for l in text_lines for ch in str(l.get("text", "")))
-            gulf = bool(named or labelled_gulf or arabic >= 8)
-            # A page that says it is a passport is not a card, whatever labels were read from it: its MRZ was not found, and
-            # the applicant is asked for a better photo. (An Arabic passport has Arabic print and the same labels as a card.)
-            if "idNumber" in doc or (len(found) >= 3 and gulf and not says_passport):
-                a_flags, _ = compare_applicant(doc, applicant)
-                result["flags"] += [f.to_dict() for f in a_flags]
-                result["needsReview"] = any(f["severity"] == "error" for f in result["flags"])
-                result["engine"], result["fields"] = output.engine, _fields_out(output)
-                for key in ("birthCalendar", "expiryCalendar"):
-                    if doc.get(key) == "gregorian":
-                        del doc[key]          # the calendar is only stated when it is not the usual one (a Hijri date)
-                return "done", _with_retake(result, clarity)
-        if card_only:
-            # Nothing on the page read as a card. A page that names itself a passport is told so; otherwise another photo.
-            reasons = ["not_a_card"] if text_lines and says_it_is_a_passport(text_lines) else clarity.doubts + ["card_not_found"]
-            code = "not_a_card" if reasons == ["not_a_card"] else "image_unclear" if clarity.doubts else "card_not_found"
-            return "failed", {"code": code, "message": quality.retake_message(reasons), "retake": quality.retake(reasons)}
-        if not output.mrz_lines and card_hint:
-            output.mrz_lines = _fallback_mrz(images, hint)      # told "card", but no card fields were read: look for an MRZ after all
-            mrz_confidence = None
-        if output.mrz_lines and not plausible_reading(output.mrz_lines):
-            output.mrz_lines = None
-        if not output.mrz_lines:
-            reasons = clarity.doubts + ["not_found"]
-            return "failed", {"code": "image_unclear" if clarity.doubts else "mrz_not_found",
-                              "message": quality.retake_message(reasons) if clarity.doubts
-                              else _no_document_message(hint, bool(text_lines)),
-                              "retake": quality.retake(reasons)}
-
-        result = analyse_mrz(output.mrz_lines)
-        if passport_only and (result["document"].get("format") != "TD3" or result["document"].get("kind") != "passport"):
-            return "failed", {"code": "not_a_passport", "message": quality.MESSAGES["not_a_passport"],
-                              "retake": quality.retake(["not_a_passport"])}
-        apply_mrz_policy(result, mrz_confidence, text_lines, applicant, mrz_lines=output.mrz_lines,
-                         agreed=(output.fields or {}).get("agreedFields"))
-        result["engine"], result["fields"] = output.engine, _fields_out(output)
-        if (output.fields or {}).get("readers"):
-            result["readers"] = output.fields["readers"]
-        result["fields"].pop("readers", None)
-        if "optionalData" in (result["fields"].pop("unconfirmedFields", None) or []):
-            # The two readers agree on everything else. This field is shown, marked unverified, and does not force a review
-            # unless OPTIONAL_DATA_REVIEW=1: the portal does not use a passport's personal number for a decision.
-            strict = config.optional_data_review()
-            result.setdefault("fieldStatus", {})["optionalData"] = "unverified"
-            result["flags"].append({"code": "optional_data_unconfirmed", "severity": "error" if strict else "warning",
-                                    "message": "The two readers differ inside the optional data (personal number) at characters its "
-                                               "check digit cannot tell apart, such as 6/G. All other fields agree. Do not rely on "
-                                               "the optional data without checking it."})
-            if strict:
-                result["needsReview"] = True
-        result["fields"].pop("mrzLine2", None)
-        result["fields"].pop("agreedFields", None)
-        if result["fields"].pop("numberDisputed", None):
-            result["flags"].append({"code": "document_number_readers_differ", "severity": "error",
-                                    "message": "The two readers read different document numbers and both pass the check digit. "
-                                               "Confirm the number against the document."})
-            result["needsReview"] = True
-        if result.get("needsReview"):
-            small = _small_image_note(images)
-            if small:
-                result["flags"].append({"code": "image_low_resolution", "severity": "warning", "message": small})
-        boxes = result["fields"].get("mrzLineBoxes")
-        if _page_cut_off(result.get("document") or {}, boxes, images):
-            # The MRZ is whole, so the reading stands, but most of the page above it is outside the photo: the printed
-            # details and the portrait cannot be checked against it. A person reviews it and the applicant is asked again.
-            result["retake"] = quality.retake(["page_cut_off"])
-            result["flags"].append({"code": "page_cut_off", "severity": "error", "message": quality.MESSAGES["page_cut_off"]})
-            result["needsReview"] = True
-        wanted = config.include_text_lines() or bool(config.training_store_dir())   # raw text is personal data
-        if wanted and boxes and len(boxes) == len(output.mrz_lines):  # the text as read, for the reviewer to correct
-            result["fields"]["mrzLineBoxes"] = [{**b, "text": t} for b, t in zip(boxes, output.mrz_lines)]
-        else:
-            result["fields"].pop("mrzLineBoxes", None)
-        return "done", _with_retake(result, clarity)
+        return _read(images, hint, applicant, engine)
     except EngineUnavailable as exc:
         return "failed", {"code": "engine_unavailable", "message": str(exc)}
     except MrzError as exc:
@@ -405,3 +274,217 @@ def _run(images: list[bytes], hint: str | None, applicant: Applicant, engine: En
             return "failed", {"code": "invalid_image", "message": "The image could not be decoded. Upload the photo again."}
         log.error("processing failed: %s at %s", type(exc).__name__, where(exc))
         return "failed", {"code": "internal_error", "message": "Processing failed"}
+
+
+def _read(images: list[bytes], hint: str | None, applicant: Applicant, engine: Engine) -> Outcome:
+    """The steps of one reading, in order. Each step either answers (a failure with a retake message, or a finished result)
+    or leaves the job for the next one."""
+    job = _Job(images=images, hint=hint, applicant=applicant)
+    _set_endpoint_mode(job)
+    job.images = [shrink_for_ocr(b) for b in job.images]     # no cost when the API already did it
+    # A photo that is plainly unusable (black, blank, badly blurred, tiny) is turned back at once with what to do about
+    # it. Reading it would only take longer to reach the same answer.
+    with timing.step("clarityCheck"):
+        job.clarity = quality.clearest(job.images) if config.quality_check() else quality.Quality()
+    if job.clarity.issues:
+        return _fail("image_unclear", quality.retake_message(job.clarity.issues), job.clarity.issues,
+                     quality=job.clarity.to_dict())
+    _read_page(job, engine)
+    for step in (_turn_back_what_is_no_reading, _read_card_front, _turn_back_or_look_for_mrz):
+        answer = step(job)
+        if answer is not None:
+            return answer
+    return _read_mrz(job)
+
+
+def _fail(code: str, message: str, reasons: list[str], **extra) -> Outcome:
+    return "failed", {"code": code, "message": message, "retake": quality.retake(reasons), **extra}
+
+
+def _set_endpoint_mode(job: _Job) -> None:
+    # Passport-only jobs: no card front, no residence-card front, no visa. The MRZ of a passport is read and checked;
+    # anything else is turned back.
+    job.passport_only = job.hint == PASSPORT_MRZ
+    if job.passport_only:
+        job.hint = "passport"
+    # Card-only jobs: the printed front of a Gulf ID or a residence card. No MRZ is searched for, and a page that shows
+    # one (a passport, a visa, the back of a card) is turned back.
+    job.card_only = job.hint == CARD_TEXT
+    if job.card_only:
+        job.hint = "gcc_id"
+
+
+def _read_page(job: _Job, engine: Engine) -> None:
+    """The readers, then the MRZ-only search when it can still find something, then a plausibility check of the lines."""
+    with timing.step("readers"):
+        output = engine.extract(job.images, CARD_TEXT if job.card_only else job.hint)
+    job.output = output
+    job.mrz_confidence = output.mrz_confidence
+    job.text_lines = (output.fields or {}).get("textLines") if isinstance(output.fields, dict) else None
+    # The MRZ-only search is slow (several seconds when nothing is there). Skip it when the caller said the card has no MRZ and
+    # the card text was read, and when the engine already ran that same search itself.
+    job.card_hint = job.hint in ("iqama", "gcc_id") and bool(job.text_lines)
+    already_searched = (output.engine == "ensemble" and not (job.hint in ("iqama", "gcc_id"))) or getattr(output, "mrz_searched", False)
+    if not output.mrz_lines and output.engine != "tesseract-mrz" and not job.card_hint and not already_searched:
+        output.mrz_lines = _fallback_mrz(job.images, job.hint)
+        job.mrz_confidence = None                      # the fallback reports no scores
+    if output.mrz_lines and not plausible_reading(output.mrz_lines):
+        log.info("lines shaped like an MRZ were not one (no document type letter or dates); treated as no MRZ")
+        output.mrz_lines, job.mrz_confidence = None, None
+
+
+def _turn_back_what_is_no_reading(job: _Job) -> Outcome | None:
+    """Answers that need no parsing: an MRZ on the card-only endpoint, an MRZ cut off by the photo's edge, two documents in
+    one photo, and no MRZ on the passport-only endpoint."""
+    output, text_lines, clarity = job.output, job.text_lines, job.clarity
+    assert output is not None and clarity is not None
+    if job.card_only and output.mrz_lines:
+        return _fail("not_a_card", quality.MESSAGES["not_a_card"], ["not_a_card"])
+    if isinstance(output.fields, dict) and output.fields.get("mrzCutOff") and not (output.mrz_lines and check_score(output.mrz_lines)[1]):
+        # The MRZ runs out of the photo. Whatever was pieced together from the part that shows is not a reading.
+        return _fail("mrz_not_found", quality.MESSAGES["mrz_cut_off"], ["mrz_cut_off"])
+    seen_two = isinstance(output.fields, dict) and output.fields.get("secondMrz")
+    if output.mrz_lines and (seen_two or text_lines and second_mrz([str(l.get("text", "")) for l in text_lines], output.mrz_lines)):
+        # Two documents in one photo: which one the applicant means cannot be known, and the wrong one could be read.
+        return _fail("multiple_documents", quality.MESSAGES["multiple_documents"], ["multiple_documents"])
+    if job.passport_only and not output.mrz_lines:
+        return _no_mrz(job)
+    return None
+
+
+def _no_mrz(job: _Job) -> Outcome:
+    assert job.clarity is not None
+    reasons = job.clarity.doubts + ["not_found"]
+    return _fail("image_unclear" if job.clarity.doubts else "mrz_not_found",
+                 quality.retake_message(reasons) if job.clarity.doubts else _no_document_message(job.hint, bool(job.text_lines)),
+                 reasons)
+
+
+def _read_card_front(job: _Job) -> Outcome | None:
+    """A page with printed text and no MRZ: a European, UK, US or Omani residence card, or a Gulf ID card."""
+    if job.output is None or job.output.mrz_lines or not job.text_lines:
+        return None
+    return _read_permit(job) or _read_gulf_card(job)
+
+
+def _read_permit(job: _Job) -> Outcome | None:
+    # The front of a European, UK or US residence card, or an Omani card: no MRZ and no check digit on that side.
+    # Read from its printed labels and always sent to a person. Gulf cards that name another state, or carry Arabic
+    # print without naming Oman, are left to the Gulf reader below.
+    output, text_lines = job.output, job.text_lines or []
+    assert output is not None
+    named_states, _ = gulf_evidence(text_lines)
+    permit = None if (named_states - {"OMN"}) else parse_permit(text_lines[:config.max_text_lines()])
+    if permit:
+        _look_again(permit, output.upright_images or job.images)
+    if not permit or sum(1 for k in FOUND_FIELDS if permit["document"].get(k)) < 3:
+        return None
+    a_flags, _ = compare_applicant(permit["document"], job.applicant)
+    permit["flags"] += [f.to_dict() for f in a_flags]
+    permit["engine"], permit["fields"] = output.engine, _fields_out(output)
+    return "done", _with_retake(permit, job.clarity)
+
+
+def _read_gulf_card(job: _Job) -> Outcome | None:
+    output, text_lines = job.output, job.text_lines or []
+    assert output is not None
+    result = parse_gcc_id(text_lines[:config.max_text_lines()])      # bounded: parsing cost grows with the line count
+    says_passport = says_it_is_a_passport(text_lines)
+    if "idNumber" in result["document"] or not says_passport:      # no second reading for a page that is no card
+        result = _fill_from_second_reader(result, job.images, output.engine)
+    doc = result["document"]
+    found = [k for k in ("idNumber", "nameAr", "nameEn", "nationality", "occupation", "birthDate", "expiryDate", "employer")
+             if doc.get(k)]
+    # Without an ID number, labelled fields alone make a card only when the text shows it is a Gulf card (a state's name,
+    # a Gulf ID label or Arabic print). The front of a European or American permit has the same English labels.
+    named, labelled_gulf = gulf_evidence(text_lines)
+    # one stray Arabic letter read out of background noise is not Arabic print: ask for a few words' worth
+    arabic = sum("\u0600" <= ch <= "\u06ff" for l in text_lines for ch in str(l.get("text", "")))
+    gulf = bool(named or labelled_gulf or arabic >= 8)
+    # A page that says it is a passport is not a card, whatever labels were read from it: its MRZ was not found, and
+    # the applicant is asked for a better photo. (An Arabic passport has Arabic print and the same labels as a card.)
+    if not ("idNumber" in doc or (len(found) >= 3 and gulf and not says_passport)):
+        return None
+    a_flags, _ = compare_applicant(doc, job.applicant)
+    result["flags"] += [f.to_dict() for f in a_flags]
+    result["needsReview"] = any(f["severity"] == "error" for f in result["flags"])
+    result["engine"], result["fields"] = output.engine, _fields_out(output)
+    for key in ("birthCalendar", "expiryCalendar"):
+        if doc.get(key) == "gregorian":
+            del doc[key]          # the calendar is only stated when it is not the usual one (a Hijri date)
+    return "done", _with_retake(result, job.clarity)
+
+
+def _turn_back_or_look_for_mrz(job: _Job) -> Outcome | None:
+    """No card was read. On the card-only endpoint that is the answer; told "card" elsewhere, the MRZ is looked for after
+    all; with still no MRZ the applicant is asked for another photo."""
+    output, text_lines, clarity = job.output, job.text_lines, job.clarity
+    assert output is not None and clarity is not None
+    if job.card_only:
+        # Nothing on the page read as a card. A page that names itself a passport is told so; otherwise another photo.
+        reasons = ["not_a_card"] if text_lines and says_it_is_a_passport(text_lines) else clarity.doubts + ["card_not_found"]
+        code = "not_a_card" if reasons == ["not_a_card"] else "image_unclear" if clarity.doubts else "card_not_found"
+        return _fail(code, quality.retake_message(reasons), reasons)
+    if not output.mrz_lines and job.card_hint:
+        output.mrz_lines = _fallback_mrz(job.images, job.hint)      # told "card", but no card fields were read: look for an MRZ after all
+        job.mrz_confidence = None
+    if output.mrz_lines and not plausible_reading(output.mrz_lines):
+        output.mrz_lines = None
+    if not output.mrz_lines:
+        return _no_mrz(job)
+    return None
+
+
+def _read_mrz(job: _Job) -> Outcome:
+    output = job.output
+    assert output is not None and output.mrz_lines
+    result = analyse_mrz(output.mrz_lines)
+    if job.passport_only and (result["document"].get("format") != "TD3" or result["document"].get("kind") != "passport"):
+        return _fail("not_a_passport", quality.MESSAGES["not_a_passport"], ["not_a_passport"])
+    apply_mrz_policy(result, job.mrz_confidence, job.text_lines, job.applicant, mrz_lines=output.mrz_lines,
+                     agreed=(output.fields or {}).get("agreedFields"),
+                     mrz_boxes=(output.fields or {}).get("mrzLineBoxes"))
+    result["engine"], result["fields"] = output.engine, _fields_out(output)
+    if (output.fields or {}).get("readers"):
+        result["readers"] = output.fields["readers"]
+    result["fields"].pop("readers", None)
+    _mark_reader_differences(result)
+    if result.get("needsReview"):
+        small = _small_image_note(job.images)
+        if small:
+            result["flags"].append({"code": "image_low_resolution", "severity": "warning", "message": small})
+    boxes = result["fields"].get("mrzLineBoxes")
+    if _page_cut_off(result.get("document") or {}, boxes, job.images):
+        # The MRZ is whole, so the reading stands, but most of the page above it is outside the photo: the printed
+        # details and the portrait cannot be checked against it. A person reviews it and the applicant is asked again.
+        result["retake"] = quality.retake(["page_cut_off"])
+        result["flags"].append({"code": "page_cut_off", "severity": "error", "message": quality.MESSAGES["page_cut_off"]})
+        result["needsReview"] = True
+    wanted = config.include_text_lines() or bool(config.training_store_dir())   # raw text is personal data
+    if wanted and boxes and len(boxes) == len(output.mrz_lines):  # the text as read, for the reviewer to correct
+        result["fields"]["mrzLineBoxes"] = [{**b, "text": t} for b, t in zip(boxes, output.mrz_lines)]
+    else:
+        result["fields"].pop("mrzLineBoxes", None)
+    return "done", _with_retake(result, job.clarity)
+
+
+def _mark_reader_differences(result: dict) -> None:
+    """What the two readers did not agree on, as flags; the engine's working fields are removed from the result."""
+    if "optionalData" in (result["fields"].pop("unconfirmedFields", None) or []):
+        # The two readers agree on everything else. This field is shown, marked unverified, and does not force a review
+        # unless OPTIONAL_DATA_REVIEW=1: the portal does not use a passport's personal number for a decision.
+        strict = config.optional_data_review()
+        result.setdefault("fieldStatus", {})["optionalData"] = "unverified"
+        result["flags"].append({"code": "optional_data_unconfirmed", "severity": "error" if strict else "warning",
+                                "message": "The two readers differ inside the optional data (personal number) at characters its "
+                                           "check digit cannot tell apart, such as 6/G. All other fields agree. Do not rely on "
+                                           "the optional data without checking it."})
+        if strict:
+            result["needsReview"] = True
+    result["fields"].pop("mrzLine2", None)
+    result["fields"].pop("agreedFields", None)
+    if result["fields"].pop("numberDisputed", None):
+        result["flags"].append({"code": "document_number_readers_differ", "severity": "error",
+                                "message": "The two readers read different document numbers and both pass the check digit. "
+                                           "Confirm the number against the document."})
+        result["needsReview"] = True

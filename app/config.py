@@ -34,6 +34,7 @@ def housekeeping_seconds() -> int: return max(30, _int("HOUSEKEEPING_SECONDS", 3
 def training_retention_days() -> int: return _int("TRAINING_RETENTION_DAYS", 30)       # 0 keeps training data until you purge it
 def ocr_timeout() -> int: return max(1, _int("OCR_TIMEOUT_SECONDS", 60))     # per Tesseract call
 def max_body_bytes() -> int: return max_files() * max_bytes() + 1024 * 1024 # whole multipart request
+def body_read_seconds() -> float: return max(1.0, _float("BODY_READ_SECONDS", 60.0))   # the whole body must arrive within this
 def job_ttl_seconds() -> int: return _int("JOB_TTL_MINUTES", 60) * 60       # personal data is deleted after this
 def job_db_path() -> str: return os.environ.get("JOB_DB_PATH", "")          # empty: keep jobs in memory
 def max_pending_jobs() -> int:                                    # uploads allowed to wait: 32 for each reader unless set

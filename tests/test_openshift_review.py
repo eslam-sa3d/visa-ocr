@@ -658,3 +658,110 @@ def test_s4_default_tenant_rows_keep_their_earlier_seal(tmp_path, monkeypatch):
     db.execute("UPDATE jobs SET result=?, status='done' WHERE id=?", (old, job.id))
     db.commit()
     assert st.get(job.id).result == {"surname": "OLD"}
+
+
+def test_run3_25_a_piece_of_the_mrz_split_off_by_the_reader_is_not_a_printed_copy():
+    """Run-3 lead 25: MRZ text read without its fillers, in a separate line, must not confirm the document number. Text that
+    sits inside an MRZ line's box is part of the MRZ, however it was read."""
+    from app.review import _page_values, number_on_page
+    mrz = ["P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<", "L898902C36UTO7408122F1204159ZE184226B<<<<<10"]
+    boxes = [{"image": 0, "box": [40, 800, 1160, 840]}, {"image": 0, "box": [40, 850, 1160, 890]}]
+    split = [{"image": 0, "text": "L898902C3", "box": [[40, 852], [300, 852], [300, 888], [40, 888]]}]
+    assert not number_on_page("L898902C3", _page_values(split, mrz, boxes)["tokens"])
+    printed = [{"image": 0, "text": "L898902C3", "box": [[700, 200], [960, 200], [960, 236], [700, 236]]}]
+    assert number_on_page("L898902C3", _page_values(printed, mrz, boxes)["tokens"])      # the real printed copy still counts
+    assert number_on_page("L898902C3", _page_values(split, mrz, None)["tokens"])         # no boxes: as before
+
+
+def test_run3_26_a_body_that_arrives_too_slowly_is_answered_408(monkeypatch):
+    import asyncio
+    monkeypatch.setenv("BODY_READ_SECONDS", "1")
+    monkeypatch.setenv("API_KEYS", "k" * 40)
+    sent = []
+
+    async def app(scope, receive, send):
+        while True:
+            msg = await receive()
+            if not msg.get("more_body"):
+                break
+
+    async def receive():
+        await asyncio.sleep(5)                      # a client that never finishes its body
+        return {"type": "http.request", "body": b"x", "more_body": False}
+
+    async def send(msg):
+        sent.append(msg)
+    scope = {"type": "http", "path": "/v1/documents/extract", "method": "POST",
+             "headers": [(b"x-api-key", b"k" * 40), (b"content-length", b"10")]}
+    asyncio.run(security.BodyLimit(app)(scope, receive, send))
+    assert sent[0]["status"] == 408
+
+
+def test_run3_26_s1_connection_limit_and_mtls_options_in_the_start_script(tmp_path):
+    import subprocess
+    script = (ROOT / "docker-entrypoint.sh").read_text()
+    assert "--limit-concurrency" in script and "--ssl-cert-reqs 2" in script and "--timeout-keep-alive 5" in script
+    env = {"PATH": os.environ["PATH"], "API_KEYS": "k" * 40, "PRODUCTION": "0", "HOME": str(tmp_path),
+           "TLS_CERT": str(tmp_path / "c.crt"), "TLS_KEY": str(tmp_path / "c.key"), "TLS_CLIENT_CA": str(tmp_path / "none.pem")}
+    r = subprocess.run(["sh", str(ROOT / "docker-entrypoint.sh")], env=env, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 1 and "TLS_CLIENT_CA" in r.stderr
+    env.pop("TLS_CLIENT_CA")
+    env["LIMIT_CONCURRENCY"] = "lots"
+    r = subprocess.run(["sh", str(ROOT / "docker-entrypoint.sh")], env=env, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 1 and "LIMIT_CONCURRENCY" in r.stderr
+
+
+def test_run3_28_retraining_refuses_a_models_folder_others_can_write(tmp_path):
+    import sys
+    sys.path.insert(0, str(ROOT))
+    from training.auto_train import unsafe_paths
+    models = tmp_path / "models"
+    models.mkdir(mode=0o755)
+    (models / "manifest.json").write_text("{}")
+    os.chmod(tmp_path, 0o700)
+    assert unsafe_paths([models, models / "manifest.json"]) == []
+    os.chmod(models / "manifest.json", 0o666)
+    assert "can be written by group or others" in " ".join(unsafe_paths([models / "manifest.json"]))
+    os.chmod(models / "manifest.json", 0o644)
+    os.chmod(models, 0o777)
+    assert unsafe_paths([models])
+
+
+def test_run3_34_tools_never_take_a_key_on_the_command_line(tmp_path):
+    import argparse
+    import sys
+    sys.path.insert(0, str(ROOT / "tools"))
+    import keyarg
+    for name in ("system_test.py", "perf_test.py", "capacity_test.py", "load_test.py"):
+        src = (ROOT / "tools" / name).read_text()
+        assert 'add_argument("--key"' not in src and 'add_argument("--api-key"' not in src and "keyarg.add(" in src
+    f = tmp_path / "key"
+    f.write_text("s" * 40 + "\n")
+    os.chmod(f, 0o644)
+    with pytest.raises(argparse.ArgumentTypeError, match="other accounts"):
+        keyarg.read_file(str(f))
+    os.chmod(f, 0o600)
+    assert keyarg.read_file(str(f)) == "s" * 40
+
+
+def test_run3_32_review_page_keeps_values_for_the_tab_only():
+    src = (ROOT / "tools" / "read_folder.py").read_text()
+    assert "sessionStorage.setItem" in src and "localStorage.setItem" not in src and "localStorage.removeItem(KEY)" in src
+
+
+def test_s13_rapidocr_adapter_reads_every_result_shape():
+    """The adapter takes the result of rapidocr-onnxruntime 1.2 and 1.4 and of rapidocr 3.x, so an upgrade trial needs no
+    code change (docs/PERFORMANCE_TRIALS.md)."""
+    from app.engines.rapid_ocr import _ocr
+    box = [[0, 0], [9, 0], [9, 9], [0, 9]]
+    assert _ocr(lambda img, **k: ([[box, "P<UTO", 0.9]], [0.1]), None) == [[box, "P<UTO", 0.9]]        # 1.2
+    assert _ocr(lambda img, **k: ([["P<UTO", 0.9]], [0.1]), None, use_det=False) == [[None, "P<UTO", 0.9]]   # 1.4, no detection
+    assert _ocr(lambda img, **k: (None, None), None) == []
+
+    class Out:                                                                                         # 3.x
+        txts, scores, boxes = ("P<UTO",), (0.9,), [box]
+    assert _ocr(lambda img, **k: Out(), None) == [[box, "P<UTO", 0.9]]
+
+    class RecOnly:
+        txts, scores = ("P<UTO",), (0.9,)
+    assert _ocr(lambda img, **k: RecOnly(), None) == [[None, "P<UTO", 0.9]]
