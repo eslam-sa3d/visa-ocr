@@ -232,13 +232,14 @@ def test_timed_out_error_is_sealed_and_readable(tmp_path, monkeypatch):
 
 
 # ================================================ audit trail, training approval, capacity, models
-from tests.test_nca_controls import KEYS, events, h, roles, upload  # noqa: E402,F401  (roles is a fixture)
+from tests import test_nca_controls as _nca  # noqa: E402
+events, h, upload = _nca.events, _nca.h, _nca.upload
+roles = _nca.roles                      # a fixture, shared with the NCA tests
 
 
 def test_cross_owner_read_and_refused_read_are_recorded(roles, monkeypatch):
     import hashlib
     import json
-    from fastapi.testclient import TestClient
     import app.main as main
     client, log = roles
     job = upload(client).json()["jobId"]
@@ -324,7 +325,7 @@ def test_approval_tool_shows_crops_and_escapes_stored_text(tmp_path, capsys, mon
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
     import approve_corrections as tool
-    ts = _store_with_correction(tmp_path, [{"image": 0, "box": [5, 5, 200, 60], "text": "A‮B\u009bC", "lang": "en"}],
+    _store_with_correction(tmp_path, [{"image": 0, "box": [5, 5, 200, 60], "text": "A‮B\u009bC", "lang": "en"}],
                                 reviewer="x‏y")
     monkeypatch.setattr(sys, "argv", ["t", "--store-dir", str(tmp_path / "store"), "--show", "job1",
                                       "--crops-dir", str(tmp_path / "crops")])
@@ -335,7 +336,6 @@ def test_approval_tool_shows_crops_and_escapes_stored_text(tmp_path, capsys, mon
 
 
 def test_api_refuses_control_and_direction_characters_and_bounds_corrections(roles, monkeypatch):
-    import app.main as main
     client, _ = roles
     job = upload(client).json()["jobId"]
     for body in ({"reviewer": "a‮b", "document": {}, "lines": []},
@@ -418,7 +418,6 @@ def test_check_routes_decode_at_working_size_and_report_the_uploaded_size():
 
 
 def test_check_routes_share_the_decode_limit(monkeypatch):
-    import asyncio
     import app.main as main
     monkeypatch.setattr(main, "_shrink_slots", None)
     slots = main._decode_slots()

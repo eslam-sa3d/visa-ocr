@@ -7,14 +7,38 @@ import time
 from dataclasses import asdict
 from typing import Callable
 
-from . import config, pipeline, readers
+from . import config, health_server, metrics, pipeline, readers
 from .engines import EngineUnavailable, get_engine
 from .review import Applicant
 
 log = logging.getLogger("visa-ocr")
 
 
-def _run(job_id: str, images: list[bytes], hint: str | None, applicant: Applicant, engine_getter: Callable) -> tuple[str, dict]:
+def _run(job_id: str, images: list[bytes], hint: str | None, applicant: Applicant, engine_getter: Callable,
+         queued_at: float | None = None) -> tuple[str, dict]:
+    """Read one document and count it in the metrics (no document data in them)."""
+    if queued_at:
+        metrics.observe("visa_ocr_queue_wait_seconds", max(0.0, time.time() - queued_at))
+    started = time.monotonic()
+    with metrics.busy():
+        status, payload = _read(job_id, images, hint, applicant, engine_getter)
+    doc_kind = metrics.kind(payload if status == "done" else None)
+    metrics.observe("visa_ocr_read_seconds", time.monotonic() - started, kind=doc_kind)
+    review = "yes" if status == "done" and (payload or {}).get("needsReview") else "no"
+    metrics.inc("visa_ocr_jobs_total", outcome=status if status in ("done", "failed") else "other", kind=doc_kind,
+                needs_review=review, code="" if status == "done" else str((payload or {}).get("code", ""))[:40])
+    return status, payload
+
+
+def _queued_at(job) -> float | None:
+    from datetime import datetime  # noqa: WPS433
+    try:
+        return datetime.fromisoformat(job.created_at).timestamp()
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
+def _read(job_id: str, images: list[bytes], hint: str | None, applicant: Applicant, engine_getter: Callable) -> tuple[str, dict]:
     """Read one document: in a reader process when the service runs several, else here."""
     if readers.active():
         try:
@@ -36,7 +60,7 @@ def run_here(job_id: str, images: list[bytes], hint: str | None, applicant: Appl
 
 
 def process_job(store, job_id: str, images: list[bytes], hint: str | None, applicant: Applicant,
-                engine_getter: Callable = get_engine, token: int | None = None) -> None:
+                engine_getter: Callable = get_engine, token: int | None = None, queued_at: float | None = None) -> None:
     """Run one job and store the outcome. With a claim token (PostgreSQL queue) the claim is renewed while the job runs and
     the outcome is written only if this run still holds the claim."""
     if token is None:
@@ -46,7 +70,7 @@ def process_job(store, job_id: str, images: list[bytes], hint: str | None, appli
             # caller has been told is over, and could turn "failed" into "done" afterwards
             return
         store.update(job_id, status="processing")
-        status, payload = _run(job_id, images, hint, applicant, engine_getter)
+        status, payload = _run(job_id, images, hint, applicant, engine_getter, _queued_at(current))
         current = store.get(job_id)
         if current is not None and current.status == "processing":       # not failed by the sweep meanwhile
             store.update(job_id, status=status, **({"result": payload} if status == "done" else {"error": payload}))
@@ -63,7 +87,7 @@ def process_job(store, job_id: str, images: list[bytes], hint: str | None, appli
 
     threading.Thread(target=beat, daemon=True).start()
     try:
-        status, payload = _run(job_id, images, hint, applicant, engine_getter)
+        status, payload = _run(job_id, images, hint, applicant, engine_getter, queued_at)
     finally:
         done.set()
     kept = store.finish(job_id, token, status, **({"result": payload} if status == "done" else {"error": payload}))
@@ -79,7 +103,7 @@ def work_once(store, engine_getter: Callable = get_engine) -> bool:
     job_id, images, hint, applicant = claimed
     known = Applicant.__dataclass_fields__
     process_job(store, job_id, images, hint, Applicant(**{k: v for k, v in applicant.items() if k in known}), engine_getter,
-                token=getattr(claimed, "token", None))
+                token=getattr(claimed, "token", None), queued_at=getattr(claimed, "created_ts", None) or None)
     return True
 
 
@@ -87,6 +111,7 @@ def worker_loop(store, stop: threading.Event, engine_getter: Callable = get_engi
     idle = config.worker_poll_seconds() if idle is None else idle
     last_sweep = 0.0
     while not stop.is_set():
+        health_server.turned()
         try:
             if time.time() - last_sweep > 30:
                 store.requeue_stale()
@@ -103,14 +128,33 @@ def applicant_dict(a: Applicant) -> dict:
     return asdict(a)
 
 
-if __name__ == "__main__":  # pragma: no cover
+def main() -> None:  # pragma: no cover - started as its own process; tests call the parts
+    """Stand-alone worker: the same start-up checks as the API, probes and metrics on WORKER_HEALTH_PORT, readers warmed up
+    before the first job. SIGTERM: no new job is taken, the one in hand is finished, then the process ends."""
     import signal
+    from . import audit, startup
     from .jobs import make_store
     logging.basicConfig(level=logging.INFO)
+    if config.production():
+        problems = startup.common_problems()
+        if problems:
+            raise SystemExit("PRODUCTION=1 but the set-up is not safe for production: " + "; ".join(problems))
     st = make_store()
     if not getattr(st, "queue", False):
         raise SystemExit("Set DATABASE_URL: a stand-alone worker needs the PostgreSQL queue")
+    metrics.gauge_fn("visa_ocr_queue_depth", st.pending_count)
     ev = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: ev.set())
     signal.signal(signal.SIGINT, lambda *_: ev.set())
-    worker_loop(st, ev)
+    health_server.serve(st)
+    readers.start()
+    audit.event("worker_started", production=config.production(), readers=readers.count())
+    try:
+        worker_loop(st, ev)
+    finally:
+        readers.stop()
+        audit.event("worker_stopped")
+
+
+if __name__ == "__main__":  # pragma: no cover
+    main()

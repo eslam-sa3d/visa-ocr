@@ -26,14 +26,15 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
 
-from . import audit, config, crypto, pdf, photo, pipeline, readers, security, training_store, worker, quality
+from . import audit, config, crypto, metrics, pdf, photo, pipeline, readers, security, startup, training_store, worker, quality
 from .engines import get_engine
-from .jobs import make_store
+from .jobs import OwnerBusy, idem_digest, make_store
 from .model_registry import ManifestError, Registry
 from .mrz import MrzError
 from .review import Applicant, compare_applicant
@@ -64,7 +65,11 @@ async def lifespan(_app):
 
     hk = threading.Thread(target=housekeeping, daemon=True)
     hk.start()
-    readers.start()               # the readers load now, not on the first applicant's upload
+    metrics.gauge_fn("visa_ocr_queue_depth", store.pending_count)
+    if getattr(store, "queue", False) and config.worker_threads() == 0:
+        log.info("API only (WORKER_THREADS=0): no reader is started and no model is loaded in this process")
+    else:
+        readers.start()           # the readers load now, not on the first applicant's upload
     yield
     stop.set()
     readers.stop()
@@ -97,6 +102,15 @@ app = FastAPI(title="Visa Portal Document OCR", version=_version(), lifespan=lif
               docs_url="/docs" if _docs else None, redoc_url="/redoc" if _docs else None,
               openapi_url="/openapi.json" if _docs else None)
 app.add_middleware(security.BodyLimit)
+
+
+@app.exception_handler(RequestValidationError)
+async def _validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """A request that does not fit the API is answered with where and what is wrong, never with what was sent: the default
+    answer repeats the submitted value, which can be an applicant's name or number."""
+    detail = [{"loc": [str(x) for x in (e.get("loc") or ())][:6], "type": str(e.get("type", ""))[:60],
+               "msg": str(e.get("msg", ""))[:200]} for e in exc.errors()[:20]]
+    return JSONResponse(status_code=422, content={"detail": detail})
 training = TrainingStore()  # disabled unless TRAINING_STORE_DIR is set
 # In-process OCR jobs run on their own small pool, never on the framework's thread pool, so waiting or slow jobs cannot
 # take the threads that answer /healthz and job lookups.
@@ -114,7 +128,7 @@ if not security.auth_enabled():       # raises when a key variable is set but ho
 
 def production_problems() -> list[str]:
     """Settings that must not reach production. With PRODUCTION=1 the service refuses to start while any of them holds."""
-    out = []
+    out = startup.common_problems()
     if not security.auth_enabled():
         out.append("no API key is configured (API_KEYS, API_KEY_SHA256 or API_KEYS_FILE)")
     if security.weak_plain_keys():
@@ -123,14 +137,16 @@ def production_problems() -> list[str]:
         out.append("the test page is on (UI_ENABLED)")
     if config.api_docs():
         out.append("the interactive API pages are on (API_DOCS)")
-    if os.environ.get("ALLOW_UNVERIFIED_MODELS", "").strip().lower() in ("1", "true", "yes", "on"):
-        out.append("models without a checksum are allowed (ALLOW_UNVERIFIED_MODELS)")
-    if (training.enabled or config.job_db_path() or config.database_url()) and not (crypto.enabled() or config.storage_encrypted()):
-        out.append("stored personal data is not encrypted (set DATA_KEY_FILE, or DATA_AT_REST_ENCRYPTED=1 on encrypted volumes)")
+    if training.enabled and not (crypto.enabled() or config.storage_encrypted()):
+        out.append("the training store is not encrypted (set DATA_KEY_FILE, or DATA_AT_REST_ENCRYPTED=1 on encrypted volumes)")
     if os.environ.get("ALLOW_ANONYMOUS", "").strip() == "1":
         out.append("ALLOW_ANONYMOUS is set")
-    if os.environ.get("DATA_ALLOW_PLAINTEXT_READ", "").strip() == "1":
-        out.append("stored data that is not encrypted is accepted (DATA_ALLOW_PLAINTEXT_READ)")
+    if metrics.enabled() and not metrics.token():
+        out.append("metrics are on without METRICS_TOKEN (or METRICS_TOKEN_FILE)")
+    try:
+        config.validate()
+    except ValueError as exc:
+        out.append(str(exc))
     return out
 
 
@@ -149,12 +165,26 @@ async def correlation_id(request: Request, call_next):
     response = await call_next(request)
     response.headers["X-Correlation-ID"] = cid
     security.add_security_headers(response, request.url.path)
+    if metrics.enabled():
+        route = getattr(request.scope.get("route"), "path", None) or "other"       # the route's pattern, never the job id
+        metrics.inc("visa_ocr_http_requests_total", route=route, method=request.method, status=f"{response.status_code // 100}xx")
     return response
 
 
 @app.get("/healthz")
 def healthz() -> dict:
     return {"status": "ok"}
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics_page(request: Request) -> PlainTextResponse:
+    """Prometheus metrics (METRICS_ENABLED=1). Needs METRICS_TOKEN as a bearer token when one is set (required in production).
+    Not on the public Route (deploy/openshift serves /v1 only)."""
+    if not metrics.enabled():
+        raise HTTPException(404, {"code": "not_found", "message": "Not found"})
+    if not metrics.authorised(request.headers.get("Authorization")):
+        raise HTTPException(401, {"code": "unauthorized", "message": "A valid metrics token is required"})
+    return PlainTextResponse(metrics.render(), media_type="text/plain; version=0.0.4")
 
 
 _model_cache: dict = {"at": 0.0, "problems": []}
@@ -301,6 +331,18 @@ async def _upload_images(data: bytes, claimed_type: str | None, first_page_only:
     return pages
 
 
+def _idempotency_key(request: Request, owner: str) -> str | None:
+    """The Idempotency-Key header, checked and turned into the digest the store keeps (bound to the key's owner)."""
+    raw = request.headers.get("Idempotency-Key")
+    if raw is None:
+        return None
+    raw = raw.strip()
+    if not re.fullmatch(r"[A-Za-z0-9._:\-]{1,128}", raw):
+        raise HTTPException(422, {"code": "bad_idempotency_key",
+                                  "message": "Idempotency-Key must be 1 to 128 letters, digits or . _ : -"})
+    return idem_digest(owner, raw)
+
+
 def _process(job_id: str, images: list[bytes], hint: str | None, applicant: Applicant) -> None:
     try:
         worker.process_job(store, job_id, images, hint, applicant, lambda: get_engine())   # looked up per call (tests patch it)
@@ -345,11 +387,25 @@ async def extract(
     security.allow(request, "upload", owner)
     if not 1 <= len(files) <= config.max_files():
         raise HTTPException(422, {"code": "bad_file_count", "message": f"Send 1 to {config.max_files()} images"})
+    idem = _idempotency_key(request, owner)
     # Count and reserve in one step: a separate "is there room" check lets concurrent uploads overrun the cap.
-    job = store.create_if_room(request.state.correlation_id, owner, config.max_pending_jobs())
+    try:
+        job = store.create_if_room(request.state.correlation_id, owner, config.max_pending_jobs(),
+                                   security.key_max_pending(request), security.tenant(request), idem)
+    except OwnerBusy:
+        metrics.inc("visa_ocr_uploads_refused_total", code="key_busy")
+        if audit.first_in_window("key_busy:" + owner):
+            audit.event("upload_refused", key=owner, reason="key_busy")
+        raise HTTPException(429, {"code": "key_busy", "message": "This API key already has as many documents waiting as it may; "
+                                                                 "try again shortly"}, headers={"Retry-After": "10"}) from None
     if job is None:
+        metrics.inc("visa_ocr_uploads_refused_total", code="busy")
         raise HTTPException(503, {"code": "busy", "message": "The service is busy; try again shortly"},
                             headers={"Retry-After": "10"})
+    if job.reused:
+        # The same Idempotency-Key was sent before: a retry. The document is not read a second time.
+        audit.event("job_reused", job=job.id, key=owner)
+        return {"jobId": job.id, "status": job.status, "correlationId": job.correlation_id, "reused": True}
     try:
         images: list[bytes] = []
         for f in files:
@@ -464,27 +520,38 @@ async def check_photo(request: Request, file: UploadFile = File(...), owner: str
     return verdict
 
 
-def _own_job(job_id: str, owner: str, any_job: bool = False):
+def _own_job(job_id: str, owner: str, any_job: bool = False, request: Request | None = None):
     # Job ids are 32 hex characters. Anything else is answered here and never reaches the store (a NUL byte, for one, makes
     # PostgreSQL raise).
     job = store.get(job_id) if re.fullmatch(r"[0-9a-f]{32}", job_id) else None
-    # A reviewer or administrator key may open any job; every other key only its own.
-    if job is not None and owner != "anonymous" and job.owner != owner and not any_job:
-        audit.event("job_read_refused", job=job.id, key=owner)     # another key's job: recorded, answered as not found
-        job = None
+    # A reviewer or administrator key may open any job of the tenants it serves; every other key only its own.
+    if job is not None and owner != "anonymous" and job.owner != owner:
+        in_scope = any_job and (request is None or security.may_read_tenant(request, job.tenant))
+        if not in_scope:
+            audit.event("job_read_refused", job=job.id, key=owner, tenant=job.tenant,
+                        reason="other_tenant" if any_job else "other_owner")
+            job = None                              # recorded, answered as not found
     if job is None:                                # same answer for "not yours" and "not found"
         raise HTTPException(404, {"code": "job_not_found", "message": "Unknown or expired job id"})
     return job
 
 
 @app.get("/v1/jobs/{job_id}")
-def get_job(job_id: str, request: Request, owner: str = Depends(security.authenticate)) -> dict:
+async def get_job(job_id: str, request: Request, owner: str = Depends(security.authenticate),
+                  wait: float = Query(0, ge=0, le=60, description="seconds to wait for the job to finish (long poll)")) -> dict:
     role = security.allow(request, "read", owner)
-    job = _own_job(job_id, owner, security.may_read_any(request))
+    any_job = security.may_read_any(request)
+    job = await run_in_threadpool(_own_job, job_id, owner, any_job, request)
+    # Long poll: answer as soon as the job is done or failed, or after `wait` seconds, instead of being asked every second.
+    deadline = time.monotonic() + min(wait, config.long_poll_max_seconds())
+    while job.status in ("queued", "processing") and time.monotonic() < deadline:
+        await asyncio.sleep(0.25)
+        job = await run_in_threadpool(_own_job, job_id, owner, any_job, request)
     if job.owner != owner:
         # A reviewer or administrator opening another key's job reads an applicant's data: always recorded. The owner's own
         # polling is not, since the portal asks every second or two.
-        audit.event("job_read", job=job.id, key=owner, role=role, cross_owner=True)
+        audit.event("job_read", job=job.id, key=owner, key_name=security.key_name(request), role=role, cross_owner=True,
+                    tenant=job.tenant)
     return job.to_dict()
 
 
@@ -510,7 +577,8 @@ class LineLabel(BaseModel):
 
 
 class CorrectionRequest(BaseModel):
-    reviewer: str = Field(min_length=1, max_length=100)
+    # Who corrected is the authenticated key (its name in API_KEYS_FILE), not this field: it is kept as a note only.
+    reviewer: str = Field("", max_length=100)
     document: dict[str, str] = Field(default_factory=dict, description="Corrected field values")
     lines: list[LineLabel] = Field(default_factory=list, max_length=200)
 
@@ -535,7 +603,7 @@ def add_correction(job_id: str, body: CorrectionRequest, request: Request, owner
     # Its own limit, always on (also when RATE_LIMIT_PER_MIN=0): each correction is a file on the volume that holds the jobs
     security.limiter.check("correct:" + security.client_id(request, owner), limit=config.corrections_per_minute())
     security.allow(request, "correct", owner)
-    job = _own_job(job_id, owner, security.may_read_any(request))
+    job = _own_job(job_id, owner, security.may_read_any(request), request)
     if not training.enabled:
         raise HTTPException(409, {"code": "training_store_disabled",
                                   "message": "Training data collection is not enabled on this server"})
@@ -553,8 +621,13 @@ def add_correction(job_id: str, body: CorrectionRequest, request: Request, owner
     ocr = {"engine": (job.result or {}).get("engine"), "needsReview": (job.result or {}).get("needsReview"),
            "confidence": ((job.result or {}).get("confidence") or {}).get("mrz"), "fieldsChanged": changed,
            "fieldsChecked": checked}
+    # The identity is the key that sent it: its name from API_KEYS_FILE, else the short hash that stands for the key. The
+    # second-person approval compares the approver with this, never with a name typed into the request.
+    identity = security.key_name(request) or owner
+    record = {**body.model_dump(), "reviewer": identity, "reviewerNote": body.reviewer, "submittedBy": owner,
+              "submittedByName": security.key_name(request), "tenant": job.tenant, "ocr": ocr}
     try:
-        training.save_correction(job_id, {**body.model_dump(), "submittedBy": owner, "ocr": ocr})
+        training.save_correction(job_id, record)
     except training_store.StoreFull as exc:
         raise HTTPException(429, {"code": "too_many_corrections", "message": str(exc)}) from None
     except FileNotFoundError:                      # purged since the upload (retention, or consent withdrawn)

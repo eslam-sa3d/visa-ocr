@@ -138,6 +138,8 @@ def test_production_mode_refuses_every_unsafe_setting(tmp_path, monkeypatch):
         monkeypatch.delenv(name)
     monkeypatch.setenv("API_KEYS", "k" * 40)
     monkeypatch.setenv("DATA_AT_REST_ENCRYPTED", "1")
+    from tests.prod_env import safe_production
+    safe_production(monkeypatch, tmp_path)
     assert main.production_problems() == []                    # the test page is off by itself in production
     client = TestClient(main.app)
     assert client.get("/ui").status_code == 404 and "ui" not in client.get("/").json()
@@ -210,7 +212,7 @@ def test_aes_256_gcm_option_for_stored_data(tmp_path, monkeypatch):
     old = crypto.seal(b"passport image")
     monkeypatch.setenv("DATA_CIPHER", "aes256gcm")
     new = crypto.seal(b"passport image")
-    assert old.startswith(b"VOENC1:") and new.startswith(b"VOENC2:") and b"passport" not in new
+    assert old.startswith(b"VOENC1:") and new.startswith(b"VOENC6:") and b"passport" not in new
     assert crypto.unseal(old) == crypto.unseal(new) == b"passport image"
     assert crypto.seal(b"x") != crypto.seal(b"x")                                    # a fresh nonce every time
     assert crypto.unseal_json(crypto.seal_json({"a": "ب"})) == {"a": "ب"} and crypto.unseal_text(crypto.seal_text("نص")) == "نص"

@@ -4,7 +4,8 @@ Events say WHO did WHAT and WHEN, never what a document contained: a job id, the
 client address, a result code. No name, number, date or image from a document is ever written here.
 
 Events go to the "visa-ocr.audit" logger (so they reach wherever the service's logs go) and, when AUDIT_LOG_FILE is set, are
-also appended to that file (created owner-only). With no file and no handler on that logger they are written to stderr, and
+also appended to that file (created owner-only). AUDIT_LOG_FILE=- writes each event to stdout instead, one line each, for
+cluster logging (OpenShift) to collect and forward to the SIEM. With no file and no handler on that logger they are written to stderr, and
 when the file cannot be written the event goes to the log and stderr and /readyz reports the problem: an event is never lost
 silently. Every event names the operating-system account that wrote it (os_user). Keep them for the period your policy
 sets; the service does not delete them. Rotate the file on the host (logrotate with copytruncate, or the SIEM agent).
@@ -51,7 +52,7 @@ def first_in_window(what: str, seconds: float = 60.0) -> bool:
 def event(name: str, **fields) -> dict:
     """Record one security event. Values must be short plain values (ids, codes, counts); anything else is dropped."""
     global write_failed
-    record = {"ts": datetime.now(timezone.utc).isoformat(timespec="milliseconds"), "event": name, "os_user": _os_user()}
+    record: dict[str, object] = {"ts": datetime.now(timezone.utc).isoformat(timespec="milliseconds"), "event": name, "os_user": _os_user()}
     for key, value in fields.items():
         if isinstance(value, _ALLOWED):
             record[key] = value[:200] if isinstance(value, str) else value
@@ -61,6 +62,15 @@ def event(name: str, **fields) -> dict:
     log.info(line)
     handled = log.hasHandlers() and log.isEnabledFor(logging.INFO)
     path = os.environ.get("AUDIT_LOG_FILE", "").strip()
+    if path == "-":
+        try:
+            with _lock:
+                sys.stdout.write(line + "\n")
+                sys.stdout.flush()
+        except (OSError, ValueError):
+            write_failed = True
+            sys.stderr.write("visa-ocr audit (stdout not writable): " + line + "\n")
+        return record
     if path:
         try:
             with _lock:

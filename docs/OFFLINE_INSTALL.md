@@ -12,7 +12,7 @@ pip install --no-index --find-links wheelhouse --require-hashes -r requirements.
 uvicorn app.main:app --host 0.0.0.0 --port 8080
 ```
 Checked: every pin in `requirements.txt` resolves to a wheel for CPython 3.12 / Linux x86-64.
-Docker: build on a connected host (`docker build -t visa-ocr .`), push to the internal registry. The Dockerfile has **not** been built by the author (the base image could not be pulled in the build environment); run `docker build` and `tools/load_test.py` against the container before go-live.
+Docker: build on a connected host with `sh tools/build_release.sh <commit>` (base image pinned by digest, models signed, offline and production proofs; builds so far are listed in `GO_LIVE_RECORD.md`), push to the internal registry, and run `tools/load_test.py` against the container on the target servers before go-live.
 
 ## Offline guarantees (verified)
 - The application code contains no outbound network calls (no downloads, telemetry, CDN assets; the test page loads nothing external).

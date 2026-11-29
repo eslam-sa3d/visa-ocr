@@ -5,3 +5,9 @@ requests==2.34.2
 pyflakes==4.1.0
 arabic-reshaper==3.0.0
 python-bidi==0.6.12
+# CI gates (OpenShift verification A9): property-based tests, coverage, types, static security analysis, known CVEs
+hypothesis==6.170.24
+pytest-cov==7.1.0
+mypy==2.3.1
+bandit==1.9.4
+pip-audit==2.10.1

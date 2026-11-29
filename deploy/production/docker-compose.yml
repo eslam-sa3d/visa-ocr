@@ -2,8 +2,8 @@
 #   1. docker load the image (README.txt in the release folder)
 #   2. python3 make_keys.py /etc/visa-ocr          (as root; prints the API keys once)
 #   3. put the organisation's certificate at /etc/visa-ocr/tls/server.crt and server.key
-#   4. mkdir -p /var/log/visa-ocr && chown 999 /var/log/visa-ocr    (999 is the service user inside the image; check with
-#      `docker run --rm --entrypoint id visa-ocr:TAG ocr`)
+#   4. mkdir -p /var/log/visa-ocr && chown 1001:0 /var/log/visa-ocr    (1001, group 0, is the service user inside the image;
+#      check with `docker run --rm --entrypoint id visa-ocr:TAG`)
 #   The same set-up (read-only image, no capabilities, keys from a file, encrypted storage) is what
 #   tools/production_smoke.sh proves on the build host.
 #   5. review visa-ocr.env (lines marked DECIDE), then:  IMAGE_TAG=1.0.0-xxxxxxx docker compose up -d
@@ -13,7 +13,7 @@ services:
     env_file: visa-ocr.env
     restart: unless-stopped
     ports:
-      - "443:443"
+      - "443:8443"                  # the container listens on 8443 (no capability needed); the host keeps 443
     volumes:
       - visa-ocr-data:/data
       - /etc/visa-ocr:/etc/visa-ocr:ro

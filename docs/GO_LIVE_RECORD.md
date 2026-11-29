@@ -37,6 +37,24 @@ Found and fixed while preparing this record:
 - An upload of two images was turned back when one of them was blank.
 - PaddleOCR did not report where the MRZ lines are, which the correction panel needs.
 
+## Release builds
+
+Each line is a `tools/build_release.sh` run that passed both proofs. The checksum and image id were sent to the server team
+by a separate route (`~/visa-ocr-release-records.txt` on the build host).
+
+| Build | Image id | SHA-256 of `SHA256SUMS.txt` | Proofs |
+|---|---|---|---|
+| dc61aba | `sha256:a47bb445…` (full value in the build host's record) | `5a2fe387…` | offline PASS, production PASS |
+| a5bb10d | `sha256:4b23341dd2b5f3d9c55195b0039096b42c49ce807feeb7add65b71819043761b` | `59846edb2a5e1de91d9290524e0acd31d865fc1fe4d3b227ad8bdedfbd3c493e` | offline PASS, production PASS (with a PDF upload) |
+
+From the build after the OpenShift verification, the production proof also runs the image as an arbitrary user id in
+group 0 on port 8443, and checks HSTS, validation errors without the sent value, Idempotency-Key, and signed models.
+
+## OpenShift verification (29 Nov 2026)
+
+The report's findings and their fixes are in `docs/OPENSHIFT_REVIEW_FIXES.md`. What code could not close is in the list
+below (items 11 to 15).
+
 ## Open before go-live
 
 | # | Check | Who | Why it cannot be done by the build |
@@ -51,6 +69,11 @@ Found and fixed while preparing this record:
 | 8 | Penetration test of the portal including this service: date ______ by ______; findings closed | Outside party | Independence |
 | 9 | Data owner approves keeping consented document images for training (30 days, encrypted), and the portal asks the applicant for that consent | Data owner, portal team | Policy decision |
 | 10 | Pilot on real traffic with every result reviewed, then the acceptance numbers signed | Business owner | `docs/GO_LIVE_PLAN.md` |
+| 11 | Who may call the API: only the portal backend, or clients through a gateway with Red Hat SSO (OIDC) and mTLS (verification S1) | Security team, programme | A decision |
+| 12 | OpenShift POC: internal registry build, approved base image by digest, PaddleOCR models mirrored internally, PostgreSQL primary and standby, KEDA, monitoring, `deploy/openshift/visa-ocr.yaml` validated on the cluster | Platform team | Cluster services |
+| 13 | Response-time target (p95) and approved peak; Paddle path benchmarked with real photos on the target CPU; `OCR_DEADLINE_SECONDS` set | Programme, developer on target hardware | Needs the decision and the hardware |
+| 14 | Cluster tests: several pods, KEDA, 10× and 20× peak, spikes, 12–24 h soak, pod and node loss, database failover, rolling deploy | Platform team | Needs the cluster |
+| 15 | Gateway quotas and spike arrest in front of the Route; `/healthz`, `/readyz`, `/metrics` not reachable from outside | Platform team | Outside the service |
 
 Training-data collection is ON in the production settings (`TRAINING_STORE_DIR=/data/training`): consented uploads and
 reviewers' corrections are stored encrypted for 30 days. No model changes by itself: retraining runs on the training

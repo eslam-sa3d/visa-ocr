@@ -26,11 +26,11 @@ Build on a machine with internet access, then move the image to the offline serv
 git clone https://github.com/eslam-sa3d/visa-ocr && cd visa-ocr
 
 # Small image: Tesseract + RapidOCR. No model download needed.
-docker build --build-arg VARIANT=lite -t visa-ocr:lite .
+docker build --build-arg BASE_IMAGE=python@sha256:<digest> --build-arg VARIANT=lite -t visa-ocr:lite .
 
 # Full image: adds PaddleOCR (needed for self-training). Fetch the models first.
 python tools/fetch_models.py
-docker build -t visa-ocr:full .
+docker build --build-arg BASE_IMAGE=python@sha256:<digest> -t visa-ocr:full .   # release images: tools/build_release.sh
 
 # Move to the offline server
 docker save visa-ocr:lite | gzip > visa-ocr-lite.tar.gz      # copy the file across, then:
@@ -53,7 +53,7 @@ For a server with no internet, see `OFFLINE_INSTALL.md` (wheelhouse) and `RUNBOO
 ### One container (demo or small pilot)
 
 ```bash
-docker run -d --name visa-ocr -p 443:443 \
+docker run -d --name visa-ocr -p 443:8443 \
   -e API_KEYS="$(openssl rand -hex 32)" \
   -e OCR_ENGINE=ensemble \
   -e OCR_DEADLINE_SECONDS=1.7 \
@@ -76,12 +76,12 @@ Without Docker: `OCR_ENGINE=ensemble .venv/bin/python -m uvicorn app.main:app --
 
 ```bash
 # API nodes
-docker run -d -p 443:443 -e API_KEYS=... -e DATABASE_URL=postgresql://user:pass@db/visaocr?sslmode=require \
+docker run -d -p 443:8443 -e API_KEYS=... -e DATABASE_URL=postgresql://user:pass@db/visaocr?sslmode=verify-full&sslrootcert=/etc/visa-ocr/db-ca.crt \
   -e WORKER_THREADS=0 -e MAX_PENDING_JOBS=4000 -e RATE_LIMIT_PER_MIN=0 -e TRUST_PROXY=1 \
   -v /secure/tls:/data/tls:ro visa-ocr:lite
 
 # Worker nodes: one container per worker process, 2 cores each
-docker run -d --cpus 2 -e DATABASE_URL=postgresql://user:pass@db/visaocr?sslmode=require \
+docker run -d --cpus 2 -e DATABASE_URL=postgresql://user:pass@db/visaocr?sslmode=verify-full&sslrootcert=/etc/visa-ocr/db-ca.crt \
   -e OCR_ENGINE=ensemble -e OCR_DEADLINE_SECONDS=1.7 visa-ocr:lite python -m app.worker
 ```
 
@@ -286,3 +286,33 @@ Line crops and label files made for a training run are deleted when the run ends
 
 New answers a caller can receive: `403 forbidden` (the key's role does not allow the action), `401 key_expired`,
 `422 malware_detected`, `503 scan_unavailable`. See `docs/NCA_CONTROLS.md` for the control each setting serves.
+
+## Settings added with the OpenShift solution verification
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `PORT` | 8443 | HTTPS port inside the container. Above 1024, so no capability is needed; map host port 443 to it (`-p 443:8443`). |
+| `SINGLE_HOST` | off | With `PRODUCTION=1`, jobs kept in SQLite or memory are refused unless this says exactly one instance runs. Several instances or OpenShift: `DATABASE_URL`. |
+| `DATABASE_URL_FILE` | unset | File holding the PostgreSQL address (a mounted secret), so the password is not in the environment. Production requires `sslmode=verify-full` in it. |
+| `MAX_PENDING_PER_KEY` | half the queue with several uploading keys | Uploads one key may have waiting or being read; beyond it `429 key_busy`. `0`: no limit of its own. A key's `max_pending` in `API_KEYS_FILE` overrides it. |
+| `tenant`, `tenants` in `API_KEYS_FILE` | `default` | The tenant a key's uploads belong to; for reviewer and admin keys, the tenants whose jobs they may open (`["*"]` for all). |
+| `Idempotency-Key` header | none | On an upload: a retry with the same value from the same key returns the same job (`"reused": true`) instead of reading the document again. Kept for `IDEMPOTENCY_SECONDS` (24 h, at most the job's life). |
+| `GET /v1/jobs/{id}?wait=N` | 0 | Long poll: answers when the job is done or failed, or after N seconds (at most `LONG_POLL_MAX_SECONDS`, 30). |
+| `METRICS_ENABLED`, `METRICS_TOKEN` / `METRICS_TOKEN_FILE` | off | Prometheus metrics at `/metrics` (API) and on the worker's health port. Production requires the token. Labels hold no document data. |
+| `WORKER_HEALTH_PORT` | 8081 | Stand-alone worker (`python -m app.worker`): `/healthz`, `/readyz` and `/metrics` for probes. `0` turns it off. |
+| `WORKER_LIVENESS_SECONDS` | 120 | The worker's `/healthz` fails when its loop has not turned for this long. |
+| `AUDIT_LOG_FILE=-` | | Security events to stdout, for cluster logging. |
+| `MANIFEST_PUBLIC_KEY_FILE` | set in release images | Ed25519 public key the model manifest and the Tesseract checksums must be signed with. Production requires a verification key. The release build signs the models and puts this key in the image. |
+| `MANIFEST_SIGNING_KEY_FILE` | unset | Private signing key, on the release build host or training host only. |
+| `MODEL_HOT_SWAP` | off in production | Readers switch to a newly activated model without a restart. Off in production: a new model is a new image and a rolling update. |
+| `APPROVER_KEYS_FILE` | unset | Training host: approvers' public keys. When set, an approval needs `--sign-key` with that approver's private key (`tools/make_signing_key.py`). |
+| `UPLOAD_SCAN_SOCKET` | unset | clamd socket (path or host:port): uploads are streamed to the scanner, no file is written. Preferred over `UPLOAD_SCAN_COMMAND`. |
+| `UPLOAD_SCAN_DIR` | temp folder | With `UPLOAD_SCAN_COMMAND`: private folder for the file the scanner reads (mode 0640, group-readable only). |
+| `RAPIDOCR_THREADS` | the reader's share of the cores | Threads each RapidOCR session may use (ONNX Runtime would otherwise use every core of the node). |
+| `PADDLE_MKLDNN` | off | Trial switch for PaddleOCR's oneDNN kernels; see `docs/PERFORMANCE_TRIALS.md` before using it. |
+| `DATA_CIPHER` | | With `PRODUCTION=1` it must be `aes256gcm`. Its key is now derived from the key file with HKDF; older data still opens. |
+
+New answers: `429 key_busy` (this key's share of the queue is full), `422 bad_idempotency_key`. A validation error (422)
+says where and what is wrong, never repeats the value sent; a key whose role does not allow a route gets 403 before its body
+is read. Every HTTPS answer carries `Strict-Transport-Security`. With `PRODUCTION=1`, a setting that cannot be read as a
+number or as on/off stops the service with its name (it used to fall back to the default silently).

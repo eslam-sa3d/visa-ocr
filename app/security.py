@@ -17,6 +17,13 @@ their own jobs. For separate duties list the keys in a JSON file and set API_KEY
     full       everything above on its own jobs (the single-key set-up)
 
 A key past its "expires" date (inclusive, UTC) is refused. Make a digest with:  printf %s "$KEY" | sha256sum
+
+Optional per key in the file:
+    "tenant": "portal-a"            the tenant its uploads belong to (default "default")
+    "tenants": ["portal-a"]         reviewer and admin keys: the tenants whose jobs it may open (default: its own tenant;
+                                    ["*"] for every tenant). Opening another tenant's job is refused and recorded.
+    "max_pending": 50               uploads this key may have waiting or being read (overrides MAX_PENDING_PER_KEY)
+The key's "name" is the identity recorded with its corrections and in the security log.
 """
 from __future__ import annotations
 
@@ -28,6 +35,7 @@ import re
 import threading
 import time
 from datetime import date, datetime, timezone
+from typing import Any
 from collections import defaultdict, deque
 
 from fastapi import HTTPException, Request
@@ -35,6 +43,7 @@ from fastapi import HTTPException, Request
 from . import audit, config
 
 _CID = re.compile(r"[A-Za-z0-9._\-]{1,64}")
+_TENANT = re.compile(r"\*|[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
 
 PERMISSIONS = {
@@ -65,7 +74,19 @@ def _file_keys() -> list[dict]:
             if not re.fullmatch(r"[0-9a-f]{64}", digest) or role not in PERMISSIONS:
                 raise ValueError("each entry needs a 64-character sha256 and a role of " + ", ".join(sorted(PERMISSIONS)))
             expires = date.fromisoformat(item["expires"]) if item.get("expires") else None
-            keys.append({"digest": digest, "role": role, "expires": expires, "name": str(item.get("name", ""))[:64]})
+            tenant = str(item.get("tenant") or "default").strip()
+            tenants = item.get("tenants")
+            if tenants is None:
+                tenants = [tenant]
+            if not isinstance(tenants, list) or not all(isinstance(t, str) and _TENANT.fullmatch(t) for t in tenants):
+                raise ValueError("tenants must be a list of tenant names (letters, digits, '.', '_', '-') or [\"*\"]")
+            if not _TENANT.fullmatch(tenant) or tenant == "*":
+                raise ValueError("a tenant name is letters, digits, '.', '_' or '-'")
+            mp = item.get("max_pending")
+            if mp is not None and (not isinstance(mp, int) or isinstance(mp, bool) or mp < 0):
+                raise ValueError("max_pending must be a whole number")
+            keys.append({"digest": digest, "role": role, "expires": expires, "name": str(item.get("name", ""))[:64],
+                         "tenant": tenant, "tenants": tenants, "max_pending": mp})
         if not keys:
             raise ValueError("no keys listed")
     except (OSError, ValueError, KeyError, TypeError) as exc:
@@ -82,7 +103,8 @@ def _keys() -> list[dict]:
         # A key variable is set but holds no usable key (for example "," from two empty variables). Fail closed:
         # treating this as "no key configured" would silently turn authentication off.
         raise RuntimeError("API_KEYS / API_KEY_SHA256 is set but contains no usable key")
-    return [{"digest": d, "role": "full", "expires": None, "name": ""} for d in out] + _file_keys()
+    return [{"digest": d, "role": "full", "expires": None, "name": "", "tenant": "default", "tenants": ["default"],
+             "max_pending": None} for d in out] + _file_keys()
 
 
 def _digests() -> list[str]:
@@ -98,10 +120,46 @@ def auth_enabled() -> bool:
     return bool(_digests())
 
 
+def uploading_keys() -> int:
+    """How many configured keys may upload (decides the default per-key share of the queue)."""
+    try:
+        return sum(1 for k in _keys() if "upload" in PERMISSIONS.get(k["role"], ()))
+    except RuntimeError:
+        return 0
+
+
+def _set_identity(request: Request, entry: dict | None) -> None:
+    e = entry or {}
+    request.state.role = e.get("role", "full")
+    request.state.key_name = e.get("name", "")
+    request.state.tenant = e.get("tenant", "default")
+    request.state.tenants = list(e.get("tenants") or ["default"])
+    request.state.max_pending = e.get("max_pending")
+
+
+def key_name(request: Request) -> str:
+    return getattr(request.state, "key_name", "") or ""
+
+
+def tenant(request: Request) -> str:
+    return getattr(request.state, "tenant", "default") or "default"
+
+
+def may_read_tenant(request: Request, job_tenant: str) -> bool:
+    scope = getattr(request.state, "tenants", None) or ["default"]
+    return "*" in scope or (job_tenant or "default") in scope
+
+
+def key_max_pending(request: Request) -> int:
+    """Uploads this caller may have pending: its own "max_pending", else MAX_PENDING_PER_KEY (0 = no limit of its own)."""
+    own = getattr(request.state, "max_pending", None)
+    return config.max_pending_per_key() if own is None else int(own)
+
+
 def authenticate(request: Request) -> str:
     """FastAPI dependency: returns the caller's owner id (a short hash of the key) or raises 401."""
     keys = _keys()
-    request.state.role = "full"
+    _set_identity(request, None)
     if not keys:
         return "anonymous"
     key = request.headers.get("X-API-Key", "")
@@ -119,7 +177,7 @@ def authenticate(request: Request) -> str:
             audit.event("auth_key_expired", key=given[:16], key_name=match["name"], client=client_id(request, "anonymous"), path=path)
             raise HTTPException(401, {"code": "key_expired", "message": "This API key has expired"},
                                 headers={"WWW-Authenticate": "ApiKey"})
-        request.state.role = match["role"]
+        _set_identity(request, match)
         return given[:16]
     # Throttle wrong keys per client address so a key cannot be guessed at full speed
     client = client_id(request, "anonymous")
@@ -192,7 +250,12 @@ UI_CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inl
           "img-src 'self' blob: data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
+HSTS = "max-age=31536000; includeSubDomains"
+
+
 def add_security_headers(response, path: str) -> None:
+    # The service only speaks HTTPS (docker-entrypoint.sh); browsers ignore the header on a plain connection anyway
+    response.headers.setdefault("Strict-Transport-Security", HSTS)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
     response.headers.setdefault("X-Frame-Options", "DENY")
@@ -202,7 +265,23 @@ def add_security_headers(response, path: str) -> None:
         response.headers.setdefault("Content-Security-Policy", UI_CSP)
 
 
-def refuse_before_body(scope) -> tuple[int, dict, dict] | None:
+_ROUTE_PERMISSION = (
+    (re.compile(r"/v1/(documents|passports|cards)/extract"), "upload"),
+    (re.compile(r"/v1/(documents|photos)/check"), "upload"),
+    (re.compile(r"/v1/mrz/parse"), "parse"),
+    (re.compile(r"/v1/jobs/[^/]+/corrections"), "correct"),
+)
+
+
+def permission_for(path: str) -> str | None:
+    """The permission a POST route needs, so it can be checked before the body is read. None: checked by the route."""
+    for pattern, perm in _ROUTE_PERMISSION:
+        if pattern.fullmatch(path):
+            return perm
+    return None
+
+
+def refuse_before_body(scope) -> tuple[int, Any, dict] | None:
     """For a request that carries a body: (status, detail, headers) when its API key is missing or unknown, so the body is
     never read or parsed for a caller without a key. Refusals are throttled and recorded exactly as authenticate() does. A
     known key (also an expired one, which authenticate() answers) returns None and the request goes on."""
@@ -216,10 +295,17 @@ def refuse_before_body(scope) -> tuple[int, dict, dict] | None:
     if not key and auth.lower().startswith("bearer "):
         key = auth[7:].strip()
     given = hashlib.sha256(key.encode()).hexdigest()
-    known = False
+    known = None
     for k in keys:                                   # every entry is compared, as in authenticate()
-        known = hmac.compare_digest(given, k["digest"]) or known
-    if known:
+        if hmac.compare_digest(given, k["digest"]):
+            known = known or k
+    if known is not None:
+        # The role is checked before the body is read too: a key that may not use this route gets 403 at once, and nothing
+        # it sent is parsed (a validation error could otherwise answer before the role check).
+        needed = permission_for(request.url.path)
+        if needed and needed not in PERMISSIONS.get(known["role"], ()):
+            audit.event("forbidden", key=given[:16], role=known["role"], permission=needed, path=request.url.path)
+            return 403, {"code": "forbidden", "message": f"This API key's role ({known['role']}) does not allow this action"}, {}
         return None
     client = client_id(request, "anonymous")
     path = request.url.path

@@ -24,7 +24,7 @@ BEFORE YOU START
      docker image inspect visa-ocr:@TAG@ --format '{{.Id}}'     -> must equal the image id sent with that value
 
 2. MAKE THE KEYS  (once; as root)
-     docker run --rm --entrypoint id visa-ocr:@TAG@          -> note the uid of the service user
+     docker run --rm --entrypoint id visa-ocr:@TAG@          -> uid=1001 gid=0: the service user (group 0, as on OpenShift)
      python3 production/make_keys.py /etc/visa-ocr --owner <that uid>
    This writes /etc/visa-ocr/keys.json (digests only) and /etc/visa-ocr/data.key, and PRINTS three API keys once:
      portal  (uploader)  upload documents, read its own results      -> give to the portal team
@@ -47,7 +47,7 @@ BEFORE YOU START
    and prints exactly what.
 
    Without compose, the same thing as one command:
-     docker run -d --name visa-ocr --restart unless-stopped -p 443:443 --read-only --tmpfs /tmp --cap-drop ALL \
+     docker run -d --name visa-ocr --restart unless-stopped -p 443:8443 --read-only --tmpfs /tmp --cap-drop ALL \
        --security-opt no-new-privileges --env-file production/visa-ocr.env \
        -v visa-ocr-data:/data -v /etc/visa-ocr:/etc/visa-ocr:ro -v /var/log/visa-ocr:/var/log/visa-ocr visa-ocr:@TAG@
 
@@ -93,6 +93,13 @@ BEFORE YOU START
    Backup    Back up nothing from the data volume except /data/training if you want to keep corrections beyond a server
              loss. Keep /etc/visa-ocr in your secret store.
    Update    Load the new image, set the new IMAGE_TAG, `docker compose up -d`. To go back, use the old tag.
+             From builds before 1.1: the service user is now uid 1001 in group 0 (was 999) and listens on 8443 (compose
+             maps host port 443 to it). Before the first start of the new image, give the existing data volume and the
+             log folder to the new user, once:
+               docker run --rm --user 0 --entrypoint chown -v visa-ocr-data:/data visa-ocr:@TAG@ -R 1001:0 /data
+               chown -R 1001:0 /var/log/visa-ocr ; chown -R 1001 /etc/visa-ocr
+             The production settings now need SINGLE_HOST=1 for the one-server set-up (it is in production/visa-ocr.env):
+             the service refuses to start in production with jobs kept on one host unless that is said.
              From 1.0.0: stored results are now sealed for their own job and owner, and results written by 1.0.0 are
              refused. Either update when no job is younger than 60 minutes, or add DATA_ALLOW_UNBOUND_READ=1 to
              production/visa-ocr.env for the first hour and then remove it.
@@ -101,6 +108,11 @@ BEFORE YOU START
    Scale     Give the container more cores and memory: it starts more readers by itself at the next start. Beyond one
              server, run more containers behind your load balancer and set DATABASE_URL to a PostgreSQL database, so they
              share one queue (tested: an upload sent to one container is read and answered through another).
+
+OPENSHIFT
+  openshift/visa-ocr.yaml and openshift/README.md: API and worker Deployments sharing a PostgreSQL queue, probes, a
+  reencrypt Route that serves /v1 only, autoscaling, disruption budgets, network policies and metrics. The image runs
+  under the restricted-v2 policy as it is (any user id in group 0, port 8443, read-only, no capabilities).
 
 FOR THE PORTAL TEAM
   When the applicant should take the photo again, the response carries a "retake" block. Show retake.message to the
@@ -116,6 +128,9 @@ FOR THE PORTAL TEAM
   only the MRZ of a passport is accepted (anything else fails with not_a_passport or mrz_not_found and a retake message).
   POST /v1/cards/extract is the card-only endpoint: the printed front of a Gulf ID or a residence card, no MRZ search;
   a passport, a visa or the MRZ side of a card fails with not_a_card, an unreadable photo with card_not_found.
+  Send an Idempotency-Key header (any unique value per document, for example the portal's own upload id) with each
+  upload: a retry after a time-out then returns the same job instead of reading the document twice.
+  GET /v1/jobs/<id>?wait=20 waits up to 20 seconds for the job to finish before answering: fewer polls, same result.
   POST /v1/photos/check checks the applicant's personal photo at once: one face, large enough, centred, sharp, well lit,
   on a light plain background. Refuse the photo when "acceptable" is false and show retake.message.
   Send the applicant's form data with each upload: it confirms the name and nationality, which no check digit covers.

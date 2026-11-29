@@ -1,0 +1,6 @@
+# Bandit settings for CI (python -m bandit -r app -ll -c bandit.yaml). Medium and high findings stop the build.
+# Low findings that were reviewed and accepted (OpenShift verification report, section 7):
+#   B101 assert used for internal invariants, not for security checks
+#   B110/B112 try/except/pass and continue around optional, best-effort steps
+#   B404/B603 subprocess with a fixed argument list and no shell (Tesseract, the PDF drawing process, the malware scanner)
+skips: [B101, B110, B112, B404, B603]

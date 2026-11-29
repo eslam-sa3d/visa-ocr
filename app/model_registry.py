@@ -17,6 +17,11 @@ for each manifest (in memory, and in MANIFEST_STATE_FILE when that is set: put i
 folder) and refuses an older manifest put back in place, so an earlier signed state (with a model since replaced) cannot be
 restored by someone without the key. With the key set, SHA256SUMS in models/tessdata must carry SHA256SUMS.sig (written by
 tools/make_checksums.py), so the Tesseract MRZ model is under the same key.
+
+Public-key signature (the production set-up): set MANIFEST_SIGNING_KEY_FILE (an Ed25519 private key, tools/make_signing_key.py)
+on the host that builds the release, and MANIFEST_PUBLIC_KEY_FILE on the servers. The manifest then carries an Ed25519
+signature over the same data ("ed25519"), and SHA256SUMS in models/tessdata carries SHA256SUMS.ed25519. Servers hold only the
+public key, so a server that is taken over cannot sign a model. With PRODUCTION=1 a verification key is required.
 """
 from __future__ import annotations
 
@@ -56,6 +61,51 @@ def _signature(models: list[dict], key: bytes, serial: int | None = None) -> str
     return hmac.new(key, canonical, hashlib.sha256).hexdigest()
 
 
+def _public_key():
+    path = os.environ.get("MANIFEST_PUBLIC_KEY_FILE", "").strip()
+    if not path:
+        return None
+    from . import signing  # noqa: WPS433
+    try:
+        return signing.load_public_file(path)
+    except signing.SigningError as exc:
+        raise ManifestError(f"MANIFEST_PUBLIC_KEY_FILE cannot be used: {exc}") from exc
+
+
+def _signing_key():
+    path = os.environ.get("MANIFEST_SIGNING_KEY_FILE", "").strip()
+    if not path:
+        return None
+    from . import signing  # noqa: WPS433
+    try:
+        return signing.load_private_file(path)
+    except signing.SigningError as exc:
+        raise ManifestError(f"MANIFEST_SIGNING_KEY_FILE cannot be used: {exc}") from exc
+
+
+def verification_configured() -> bool:
+    """A key the models are checked against is set (Ed25519 public key or the older shared HMAC key)."""
+    try:
+        return _public_key() is not None or _hmac_key() is not None
+    except (ManifestError, OSError):
+        return False
+
+
+def _canonical(models: list[dict], serial: int | None) -> bytes:
+    body = models if serial is None else {"models": models, "serial": serial}
+    return json.dumps(body, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def sign_file_ed25519(path: Path) -> bool:
+    """Write '<name>.ed25519' beside the file with MANIFEST_SIGNING_KEY_FILE. False when no signing key is set."""
+    key = _signing_key()
+    if key is None:
+        return False
+    from . import signing  # noqa: WPS433
+    Path(str(path) + ".ed25519").write_text(signing.sign(key, Path(path).read_bytes()) + "\n", encoding="utf-8")
+    return True
+
+
 def sign_bytes(data: bytes) -> str | None:
     """HMAC-SHA256 of a file's bytes with the manifest key, or None when no key is set."""
     key = _hmac_key()
@@ -63,7 +113,21 @@ def sign_bytes(data: bytes) -> str | None:
 
 
 def signed_file_ok(path: Path) -> bool:
-    """With a manifest key set: the file's '<name>.sig' holds its HMAC. Without a key there is nothing to check."""
+    """With MANIFEST_PUBLIC_KEY_FILE set: '<name>.ed25519' holds a valid signature of the file. With the HMAC key set:
+    '<name>.sig' holds its HMAC. Without either there is nothing to check."""
+    try:
+        public = _public_key()
+    except ManifestError:
+        return False
+    if public is not None:
+        from . import signing  # noqa: WPS433
+        try:
+            data = Path(path).read_bytes()
+            sig = Path(str(path) + ".ed25519").read_text(encoding="utf-8").strip()
+        except OSError:
+            return False
+        if not signing.verify(public, data, sig):
+            return False
     key = _hmac_key()
     if key is None:
         return True
@@ -183,9 +247,14 @@ class Registry:
             if serial is not None and (not isinstance(serial, int) or isinstance(serial, bool) or serial < 0):
                 raise ManifestError("the manifest serial is not a whole number")
             key = _hmac_key()
-            if key is not None:
-                if not hmac.compare_digest(str(data.get("signature", "")), _signature(raw, key, serial)):
-                    raise ManifestError("the manifest signature is missing or wrong")
+            public = _public_key()
+            if public is not None:
+                from . import signing  # noqa: WPS433
+                if not signing.verify(public, _canonical(raw, serial), str(data.get("ed25519", ""))):
+                    raise ManifestError("the manifest's Ed25519 signature is missing or wrong")
+            if key is not None and not hmac.compare_digest(str(data.get("signature", "")), _signature(raw, key, serial)):
+                raise ManifestError("the manifest signature is missing or wrong")
+            if key is not None or public is not None:
                 seen = _highest_seen(self.manifest_path)
                 if (serial or 0) < seen:
                     raise ManifestError(f"an older manifest was put back (serial {serial or 0}; {seen} was accepted before)")
@@ -214,6 +283,10 @@ class Registry:
         key = _hmac_key()
         if key is not None:
             payload["signature"] = _signature(raw, key, serial)
+        private = _signing_key()
+        if private is not None:
+            from . import signing  # noqa: WPS433
+            payload["ed25519"] = signing.sign(private, _canonical(raw, serial))
         text = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
         tmp = self.manifest_path.with_name(f"manifest.json.{os.getpid()}.tmp")
         with open(tmp, "w", encoding="utf-8") as fh:

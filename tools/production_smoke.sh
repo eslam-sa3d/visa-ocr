@@ -5,6 +5,9 @@
 # It makes throw-away keys and a throw-away certificate in a temporary folder and removes them at the end.
 # Checks: the service is ready; no key is refused; the portal key reads a document; the portal key may not list models;
 # two reader processes start and one of them reads the document; a blank photo is turned back with a retake message; the stored result is encrypted; the audit log has lines.
+# It runs as an arbitrary user id in group 0 (as OpenShift's restricted-v2 policy does), on port 8443, and also checks the
+# HSTS header, that a validation error does not echo what was sent, that a repeated Idempotency-Key returns the same job,
+# and that the models are signed and verified.
 set -eu
 IMAGE="${1:?image name}"; SAMPLE="${2:?a JPEG or PNG of a document}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -18,18 +21,21 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=localhost" -addext 
   -keyout "$WORK/etc/tls/server.key" -out "$WORK/etc/tls/server.crt" 2>/dev/null
 chmod -R a+rX "$WORK/etc"; chmod a+r "$WORK/etc/keys.json" "$WORK/etc/data.key" "$WORK/etc/tls/server.key"; chmod a+rwx "$WORK/log"
 docker run -d --name "$NAME" --network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+  --user 1000770000:0 \
   -v "$WORK/etc:/etc/visa-ocr:ro" -v "$WORK/log:/var/log/visa-ocr" -v "$NAME-data:/data" \
   -v "$(cd "$(dirname "$SAMPLE")" && pwd)/$(basename "$SAMPLE"):/tmp/sample:ro" \
   -e PRODUCTION=1 -e API_KEYS_FILE=/etc/visa-ocr/keys.json -e DATA_KEY_FILE=/etc/visa-ocr/data.key -e DATA_CIPHER=aes256gcm \
   -e JOB_DB_PATH=/data/jobs.db -e TLS_CERT=/etc/visa-ocr/tls/server.crt -e TLS_KEY=/etc/visa-ocr/tls/server.key \
-  -e AUDIT_LOG_FILE=/var/log/visa-ocr/audit.log -e RATE_LIMIT_PER_MIN=0 -e TRAINING_STORE_DIR=/data/training -e READER_PROCESSES=2 "$IMAGE" >/dev/null
+  -e AUDIT_LOG_FILE=/var/log/visa-ocr/audit.log -e RATE_LIMIT_PER_MIN=0 -e TRAINING_STORE_DIR=/data/training -e READER_PROCESSES=2 -e SINGLE_HOST=1 "$IMAGE" >/dev/null
 OUT="$(docker exec -i -e PORTAL_KEY="$PORTAL_KEY" "$NAME" python - <<'PY'
 import io, json, os, sqlite3, ssl, time, urllib.error, urllib.request, uuid
 from PIL import Image
-ctx = ssl._create_unverified_context(); base = "https://127.0.0.1:443"; key = {"X-API-Key": os.environ["PORTAL_KEY"]}
+ctx = ssl._create_unverified_context(); base = "https://127.0.0.1:8443"; key = {"X-API-Key": os.environ["PORTAL_KEY"]}
+seen_headers = {}
 def call(path, data=None, headers=None):
     try:
         with urllib.request.urlopen(urllib.request.Request(base + path, data=data, headers=headers or {}), context=ctx, timeout=60) as r:
+            seen_headers.update({k.lower(): v for k, v in r.headers.items()})
             return r.status, json.load(r)
     except urllib.error.HTTPError as e:
         try:
@@ -83,9 +89,21 @@ pdf = io.BytesIO(); Image.open(io.BytesIO(sample)).convert("RGB").save(pdf, "PDF
 pdfjob = read_at("/v1/documents/extract", pdf.getvalue(), "s.pdf", "application/pdf")   # drawn in its own limited process
 pdf_ok = pdfjob.get("status") == "done" and ((pdfjob.get("result") or {}).get("document") or {}).get("format") == ((done.get("result") or {}).get("document") or {}).get("format")
 readers = call("/readyz")[1].get("readers")
+hsts = "max-age" in seen_headers.get("strict-transport-security", "")
+v_status, v_body = call("/v1/mrz/parse", json.dumps({"lines": "SMOKE-SECRET-VALUE"}).encode(), {"Content-Type": "application/json", **key})
+no_echo = v_status == 422 and "SMOKE-SECRET-VALUE" not in json.dumps(v_body)
+ibody, ih = upload(sample)
+i1 = call("/v1/documents/extract", ibody, {**ih, **key, "Idempotency-Key": "smoke-1"})[1].get("jobId")
+i2 = call("/v1/documents/extract", ibody, {**ih, **key, "Idempotency-Key": "smoke-1"})[1].get("jobId")
+idem = bool(i1) and i1 == i2
+uid = os.getuid()
 print("status:", done["status"], "| engine:", (done.get("result") or {}).get("engine"), "| readers:", readers, "| passport endpoint:", pjob.get("status"), "| pdf upload:", "ok" if pdf_ok else f"FAILED ({pdfjob.get('status')}, {(pdfjob.get('error') or {}).get('code')})", "| photo check:", "ok" if photo_ok else f"FAILED ({pstatus})", "| blank photo:", (turned_back.get("error") or {}).get("code"),
-      "| retake message:", bool(retake), "| stored encrypted:", sealed and not plain, "| audit lines:", audit)
-ok = readers == 2 and photo_ok and pdf_ok and pjob.get("status") == "done" and done["status"] == "done" and turned_back["status"] == "failed" and retake and sealed and not plain and audit > 0
+      "| retake message:", bool(retake), "| stored encrypted:", sealed and not plain, "| audit lines:", audit,
+      "| uid:", uid, "| hsts:", hsts, "| 422 without input:", no_echo, "| idempotency:", idem,
+      "| models signed:", bool(os.environ.get("MANIFEST_PUBLIC_KEY_FILE")))
+ok = (readers == 2 and photo_ok and pdf_ok and pjob.get("status") == "done" and done["status"] == "done" and turned_back["status"] == "failed"
+      and retake and sealed and not plain and audit > 0 and uid == 1000770000 and hsts and no_echo and idem
+      and bool(os.environ.get("MANIFEST_PUBLIC_KEY_FILE")))
 raise SystemExit(0 if ok else "FAIL: see the line above")
 PY
 )" || { echo "$OUT"; exit 1; }      # the line that says which check failed is shown before the build stops

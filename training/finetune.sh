@@ -11,7 +11,7 @@
 #   PRETRAINED      path to the pretrained training weights, without the .pdparams extension
 #   DATA_DIR        output folder of prepare_dataset.py (train.txt, val_real.txt, images/)
 #   OUT_DIR         where checkpoints and the exported inference model are written
-# Optional: EPOCHS (default 30), BATCH (default 64), EVAL_STEP (default 50 steps), USE_GPU (default true), EVAL_BATCH (default 4)
+# Optional: EPOCHS (default 30), BATCH (default 64), EVAL_STEP (default 50 steps), USE_GPU (default false: CPU; set true on a GPU training machine), EVAL_BATCH (default 4)
 #
 # Learning rate: the default schedules are piecewise lists. Set the values in BASE_CONFIG (or a copy of it)
 # to suit your batch size; the PaddleOCR fine-tuning guide suggests about [1e-4, 2e-5] for batch 128 on one GPU.
@@ -20,7 +20,7 @@ set -euo pipefail
 
 : "${PADDLEOCR_DIR:?set PADDLEOCR_DIR}" "${BASE_CONFIG:?set BASE_CONFIG}"
 PRETRAINED="${PRETRAINED:-}"
-USE_GPU="${USE_GPU:-true}"
+USE_GPU="${USE_GPU:-false}"
 # Nothing here may reach the network: the training server is offline, and a silent download attempt would hang the run.
 export PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK=True HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 # Training from scratch never gives a usable model, so it is refused unless asked for by name (a pipeline check).

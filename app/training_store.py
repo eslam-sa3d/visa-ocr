@@ -7,6 +7,13 @@ restrict access, and purge on a schedule (purge_older_than).
 A correction is never trusted as it arrives. It is saved as "pending" under jobs/<id>/corrections/, one file per
 submission (nothing is overwritten), and becomes training data only after a second person approves it with
 tools/approve_corrections.py. The dataset builder reads approved corrections only.
+
+Who submitted a correction is the API key that sent it (its name in API_KEYS_FILE), set by the service, never a name typed
+into the request. With APPROVER_KEYS_FILE set (the production set-up), an approval also needs the approver's Ed25519
+signature, made with a private key only that person holds (tools/make_signing_key.py), over exactly what was approved: the
+job, the correction's digest, the decision and the crops shown. One person can then not act under two names: they would need
+two approver keys, and every approver key is listed by name in that file. The file is a JSON list:
+    [{"name": "Approver Name", "public_key": "<base64 line from tools/make_signing_key.py>"}]
 """
 from __future__ import annotations
 
@@ -37,12 +44,57 @@ def load_corrections(job_dir: Path) -> list[tuple[Path, dict]]:
     return out
 
 
+def _submitters(rec: dict) -> set[str]:
+    return {str(rec.get(k, "") or "").strip().casefold() for k in ("reviewer", "submittedBy", "submittedByName")} - {""}
+
+
+def approver_keys() -> dict | None:
+    """Approver name -> public key from APPROVER_KEYS_FILE, or None when signed approvals are not required."""
+    path = os.environ.get("APPROVER_KEYS_FILE", "").strip()
+    if not path:
+        return None
+    from . import signing  # noqa: WPS433
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+        out: dict = {}
+        for item in raw:
+            name = str(item["name"]).strip()
+            if not name or name.casefold() in {n.casefold() for n in out}:
+                raise ValueError("each approver needs a different, non-empty name")
+            out[name] = signing.load_public(str(item["public_key"]))
+        if not out:
+            raise ValueError("no approver listed")
+        return out
+    except (OSError, ValueError, KeyError, TypeError, signing.SigningError) as exc:
+        raise RuntimeError(f"APPROVER_KEYS_FILE cannot be used: {type(exc).__name__}: {exc}") from exc
+
+
+def approval_message(job_id: str, digest: str, decision: str, approver: str, crops: list) -> bytes:
+    """Exactly what an approver signs."""
+    body = {"job": job_id, "correction": digest, "decision": decision, "approver": approver, "crops": list(crops or [])}
+    return json.dumps(body, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def _signature_ok(rec: dict, keys: dict) -> bool:
+    from . import signing  # noqa: WPS433
+    approver = str(rec.get("approvedBy") or "")
+    key = keys.get(approver)
+    if key is None or rec.get("approvedDigest") != record_digest(rec):
+        return False
+    msg = approval_message(str(rec.get("jobId", "")), str(rec.get("approvedDigest")), "approved", approver,
+                           rec.get("approvedCrops") or [])
+    return signing.verify(key, msg, str(rec.get("approvalSignature", "")))
+
+
 def approved_correction(job_dir: Path) -> dict | None:
-    """The newest approved correction of a job (approved by someone other than its submitter), or None."""
+    """The newest approved correction of a job (approved by someone other than its submitter, and, with APPROVER_KEYS_FILE
+    set, signed by a listed approver over exactly that correction), or None."""
+    keys = approver_keys()
     for _, rec in reversed(load_corrections(job_dir)):
         by = str(rec.get("approvedBy") or "").strip().casefold()
-        if rec.get("status") == "approved" and by and by not in (str(rec.get("reviewer", "")).strip().casefold(),
-                                                                 str(rec.get("submittedBy", "")).strip().casefold()):
+        if rec.get("status") == "approved" and by and by not in _submitters(rec):
+            if keys is not None and not _signature_ok(rec, keys):
+                continue
             return rec
     return None
 
@@ -143,7 +195,7 @@ class TrainingStore:
         return sorted(out, key=conf)
 
     def decide(self, job_id: str, approver: str, approve: bool = True, note: str = "", correction: str = "",
-               approved_crops: list | None = None) -> Path:
+               approved_crops: list | None = None, signature: str = "") -> Path:
         """Approve or reject one pending correction, named by its file name or digest as --show prints them: the record decided
         is the one the approver read, never one posted afterwards. The approver must be a different person from the one who
         submitted it: a single account must not be able to put a label into the training data on its own."""
@@ -158,14 +210,22 @@ class TrainingStore:
         if len(chosen) != 1:
             raise ValueError("name the correction to decide with --correction: its file name or digest, as --show prints it")
         path, rec = chosen[0]
-        same = {str(rec.get("reviewer", "")).strip().casefold(), str(rec.get("submittedBy", "")).strip().casefold()}
-        if approve and approver.casefold() in same:
+        if approve and approver.casefold() in _submitters(rec):
             raise PermissionError("a correction cannot be approved by the person who submitted it")
         digest = record_digest(rec)
+        keys = approver_keys()
+        if keys is not None and approve:
+            from . import signing  # noqa: WPS433
+            if approver not in keys:
+                raise PermissionError(f"{approver!r} is not an approver listed in APPROVER_KEYS_FILE")
+            msg = approval_message(job_id, digest, "approved", approver, approved_crops or [])
+            if not signing.verify(keys[approver], msg, signature):
+                raise PermissionError("the approval is not signed with that approver's key")
         rec.update(status="approved" if approve else "rejected", approvedBy=approver if approve else None,
                    decidedBy=approver, decidedAt=datetime.now(timezone.utc).isoformat(), decisionNote=note,
                    approvedDigest=digest if approve else None,
-                   approvedCrops=list(approved_crops or []) if approve else [])
+                   approvedCrops=list(approved_crops or []) if approve else [],
+                   approvalSignature=signature if approve and signature else None)
         tmp = path.with_suffix(".tmp")
         tmp.write_text(crypto.seal_text(json.dumps(rec, indent=2, ensure_ascii=False)), encoding="utf-8")
         tmp.chmod(0o600)

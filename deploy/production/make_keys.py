@@ -4,7 +4,7 @@
     keys.json   API keys as SHA-256 digests with a role and an expiry date (the keys themselves are printed ONCE, here)
     data.key    the key that encrypts stored personal data (AES-256-GCM)
 
-    sudo python3 make_keys.py /etc/visa-ocr [--expires 2027-11-30] [--owner 999]
+    sudo python3 make_keys.py /etc/visa-ocr [--expires 2027-11-30] [--owner 1001]
 
 Nothing is overwritten: run it in an empty folder, or move the old files away first (keep the old data.key until the data
 encrypted with it has expired). Needs only Python 3; no packages.

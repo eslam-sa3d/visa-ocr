@@ -40,6 +40,15 @@ def max_pending_jobs() -> int:                                    # uploads allo
     from . import readers
     return _int("MAX_PENDING_JOBS", 32 * readers.count())
 def rate_limit_per_minute() -> int: return _int("RATE_LIMIT_PER_MIN", 60)   # 0 disables
+def max_pending_per_key() -> int:
+    """Uploads one API key may have waiting or being read, so one caller cannot take the whole queue. MAX_PENDING_PER_KEY
+    sets it (0 = no limit of its own); a key's "max_pending" in API_KEYS_FILE overrides it for that key. Unset: half the
+    queue when more than one key may upload, no limit of its own when only one may."""
+    raw = os.environ.get("MAX_PENDING_PER_KEY", "").strip()
+    if raw:
+        return max(0, _int("MAX_PENDING_PER_KEY", 0))
+    from . import security
+    return max(1, max_pending_jobs() // 2) if security.uploading_keys() > 1 else 0
 def trust_proxy() -> bool: return _flag("TRUST_PROXY")
 def ocr_concurrency() -> int: return 1    # kept for callers; PaddleOCR reads one document at a time (predictors are not thread-safe)
 def include_text_lines() -> bool: return _flag("INCLUDE_TEXT_LINES")        # raw OCR text is personal data: off by default
@@ -48,7 +57,17 @@ def include_text_lines() -> bool: return _flag("INCLUDE_TEXT_LINES")        # ra
 def min_confidence_unprotected() -> float: return _float("MIN_CONFIDENCE_UNPROTECTED", 0.97)  # names, nationality, sex
 def min_confidence_visual() -> float: return _float("MIN_CONFIDENCE_VISUAL", 0.85)
 def visual_zone_auto_accept() -> bool: return _flag("VISUAL_ZONE_AUTO_ACCEPT")                # default: always human review
-def database_url() -> str: return os.environ.get("DATABASE_URL", "")        # postgresql://... enables the PostgreSQL queue
+def database_url() -> str:
+    """postgresql://... enables the PostgreSQL queue. DATABASE_URL_FILE names a file holding it (a mounted secret), so the
+    password is not in the process environment."""
+    path = os.environ.get("DATABASE_URL_FILE", "").strip()
+    if path:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                return fh.read().strip()
+        except OSError as exc:
+            raise RuntimeError(f"DATABASE_URL_FILE cannot be read: {type(exc).__name__}") from exc
+    return os.environ.get("DATABASE_URL", "")
 def worker_threads() -> int:                                                # in-process workers when using PostgreSQL (0 = API only)
     from . import readers
     return max(0, _int("WORKER_THREADS", readers.count()))
@@ -65,6 +84,22 @@ def second_card_reader_seconds() -> float: return max(0.0, _float("OCR_SECOND_CA
 def text_read_seconds() -> float: return max(1.0, _float("OCR_TEXT_SECONDS", 20.0))   # ID-card text reader budget with no deadline
 def max_text_lines() -> int: return max(20, _int("MAX_TEXT_LINES", 250))    # OCR lines parsed per card job
 def job_max_seconds() -> int: return max(30, _int("JOB_MAX_SECONDS", 600))  # a job still running after this is marked failed
+def idempotency_seconds() -> int: return max(0, _int("IDEMPOTENCY_SECONDS", 24 * 3600))   # an Idempotency-Key is remembered this long (at most the job's life)
+def long_poll_max_seconds() -> float: return min(60.0, max(0.0, _float("LONG_POLL_MAX_SECONDS", 30.0)))   # GET /v1/jobs/{id}?wait=
+def single_host() -> bool: return _flag("SINGLE_HOST")      # operator confirms one host: SQLite or memory jobs allowed in production
+def model_hot_swap() -> bool:
+    """Running readers switch to a newly activated model when the manifest changes. Off in production by default: there a new
+    model is a new image and a rolling update. MODEL_HOT_SWAP=1 turns it on (the single-host training set-up)."""
+    return _flag("MODEL_HOT_SWAP", not production())
+def paddle_mkldnn() -> bool: return _flag("PADDLE_MKLDNN")   # oneDNN kernels for PaddleOCR: a trial switch, see docs/PERFORMANCE_TRIALS.md
+def rapidocr_threads() -> int:
+    """Threads each RapidOCR (ONNX Runtime) session may use. Unset: this reader's share of the container's cores, split
+    between its sessions, at least 1. ONNX Runtime would otherwise size its pool from every core it can see on the node."""
+    if os.environ.get("RAPIDOCR_THREADS", "").strip():
+        return max(1, _int("RAPIDOCR_THREADS", 1))
+    from . import readers
+    share = readers.container_cores() / max(1, readers.count())        # a reader process is given RAPIDOCR_THREADS itself
+    return max(1, int(share / max(1, rapidocr_sessions()) + 0.01))
 def rapidocr_sessions() -> int:                                             # RapidOCR readers that can work at the same time
     return max(1, _int("RAPIDOCR_SESSIONS", min(2, job_threads())))
 def search_seconds() -> float: return max(0.3, _float("OCR_SEARCH_SECONDS", 8.0))             # Tesseract MRZ search, per image
@@ -86,6 +121,8 @@ def production() -> bool:
 def ui_enabled() -> bool: return _flag("UI_ENABLED", not production())      # the built-in test page; off in production
 def upload_scan_command() -> str: return os.environ.get("UPLOAD_SCAN_COMMAND", "").strip()   # e.g. "clamdscan --no-summary"
 def upload_scan_seconds() -> float: return max(1.0, _float("UPLOAD_SCAN_SECONDS", 20.0))
+def upload_scan_socket() -> str: return os.environ.get("UPLOAD_SCAN_SOCKET", "").strip()     # clamd: /path/clamd.sock or host:port
+def upload_scan_dir() -> str: return os.environ.get("UPLOAD_SCAN_DIR", "").strip()           # private folder for UPLOAD_SCAN_COMMAND
 def paddle_parallel_languages() -> bool: return _flag("PADDLE_PARALLEL_LANGUAGES", True)   # languages read side by side
 def paddle_cpu_threads() -> int:
     """Threads the main reader may use. Each reader process is given its share of the cores. A single reader in a small
@@ -250,3 +287,36 @@ def review_everything() -> bool:
     """REVIEW_EVERYTHING=1: every finished result has needsReview true, with the flag review_everything (supervised pilot)."""
     return _flag("REVIEW_EVERYTHING")
 
+
+
+_TRUE = ("1", "true", "yes", "on")
+_FALSE = ("", "0", "false", "no", "off")
+
+
+def validate() -> None:
+    """Every setting that is set must be readable as what it is: a number where a number is read, on/off where a switch is.
+    At call time an unreadable value falls back to its default, which is safe for a test but hides a typing slip in
+    production (MAX_PENDING_JOBS=19 2 would quietly mean 32 per reader). The production start-up check calls this, so such a
+    value stops the service with its name. The names are taken from this module's own source, so a new setting is covered
+    as soon as it is added. Raises ValueError naming every bad value."""
+    import inspect
+    import re
+    import sys
+    src = inspect.getsource(sys.modules[__name__])
+    bad = []
+    for kind, name in sorted(set(re.findall(r'_(int|float|flag)\("([A-Z0-9_]+)"', src))):
+        raw = os.environ.get(name)
+        if raw is None:
+            continue
+        value = raw.strip()
+        try:
+            if kind == "int":
+                int(value)
+            elif kind == "float":
+                float(value)
+            elif value.lower() not in _TRUE + _FALSE:
+                raise ValueError
+        except ValueError:
+            bad.append(f"{name}={raw[:20]!r} is not {'a whole number' if kind == 'int' else 'a number' if kind == 'float' else '1 or 0'}")
+    if bad:
+        raise ValueError("settings that cannot be read: " + "; ".join(bad) + " (put comments on their own line in the env file)")

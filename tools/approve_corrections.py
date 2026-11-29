@@ -82,6 +82,8 @@ def main() -> None:
     ap.add_argument("--correction", default="", help="digest or file name of the correction, as --show prints it")
     ap.add_argument("--crops-dir", type=Path, default=None, help="where --show writes the line crops (default: a new private temp folder)")
     ap.add_argument("--note", default="")
+    ap.add_argument("--sign-key", type=Path, default=None,
+                    help="your Ed25519 private key (tools/make_signing_key.py); needed when APPROVER_KEYS_FILE is set")
     a = ap.parse_args()
     store = TrainingStore(a.store_dir)
 
@@ -137,9 +139,17 @@ def main() -> None:
         for p, rec in load_corrections(job_dir):
             if a.correction.strip() in (p.name, record_digest(rec)):
                 crops = [d for d, _ in crops_for(job_dir, rec, None, "")]
+    signature = ""
+    if a.approve and a.sign_key:
+        from app import signing  # noqa: WPS433
+        from app.training_store import approval_message  # noqa: WPS433
+        digest = next((record_digest(rec) for p, rec in load_corrections(job_dir)
+                       if a.correction.strip() in (p.name, record_digest(rec))), "")
+        signature = signing.sign(signing.load_private_file(a.sign_key),
+                                 approval_message(job, digest, "approved", a.approver.strip(), crops))
     try:
         path = store.decide(job, a.approver, approve=bool(a.approve), note=a.note, correction=a.correction,
-                            approved_crops=crops)
+                            approved_crops=crops, signature=signature)
     except PermissionError as exc:
         raise SystemExit(f"Refused: {exc}")
     except (FileNotFoundError, ValueError) as exc:

@@ -1,0 +1,13 @@
+# Second build step of tools/build_release.sh: signs the models inside the image with the release signing key and puts the
+# matching PUBLIC key in the image. The private key is passed as a build secret: it is used during this step only and is in
+# no layer of the image. Servers then accept the models only with a valid signature (MANIFEST_PUBLIC_KEY_FILE).
+#   docker build --secret id=signing_key,src=KEY --build-arg FROM_IMAGE=IMG -t IMG - < deploy/release/Containerfile.sign
+ARG FROM_IMAGE
+FROM ${FROM_IMAGE}
+USER 0
+RUN --mount=type=secret,id=signing_key,required=true \
+    MANIFEST_SIGNING_KEY_FILE=/run/secrets/signing_key python -m app.sign_models /srv/models /srv/config/manifest.pub \
+    && chgrp -R 0 /srv/models /srv/config && chmod -R a+rX,go-w /srv/models /srv/config
+USER 1001
+ENV MANIFEST_PUBLIC_KEY_FILE=/srv/config/manifest.pub \
+    MODEL_HOT_SWAP=0

@@ -50,39 +50,89 @@ def validate_image(data: bytes, claimed_type: str | None) -> tuple[int, int]:
 
 
 def scan_for_malware(data: bytes) -> None:
-    """Run the configured scanner (UPLOAD_SCAN_COMMAND, for example "clamdscan --no-summary") on one upload before anything
-    decodes it. The file is written to a private temporary file and its path is added to the command; no shell is involved.
-    Exit code 0 means clean and 1 means infected (the ClamAV convention). Anything else (scanner missing, timed out, crashed)
-    refuses the upload: an upload that could not be scanned is not let through. No command set: no scan."""
-    command = config.upload_scan_command()
-    if not command:
+    """Check one upload with the configured malware scanner before anything decodes it. Clean goes on; infected is refused
+    (422); a scanner that cannot answer refuses the upload (503): an upload that could not be scanned is not let through.
+
+    UPLOAD_SCAN_SOCKET (preferred): the clamd socket, a path (/run/clamd/clamd.sock) or host:port. The bytes are streamed to
+    the daemon (INSTREAM); no file is written and no other account can read the upload.
+    UPLOAD_SCAN_COMMAND: a scanner program, for example "clamdscan --no-summary"; exit code 0 clean, 1 infected. The upload
+    is written to a private folder (UPLOAD_SCAN_DIR, default the temp folder) as a file readable by the service's group only
+    (0640), and its path is added to the command; no shell is involved. Put the scanner's account in that group.
+    Neither set: no scan."""
+    from . import audit
+    sock = config.upload_scan_socket()
+    if sock:
+        verdict = _clamd_instream(sock, data)
+    elif config.upload_scan_command():
+        verdict = _scan_command(data)
+    else:
         return
+    if verdict == "infected":
+        audit.event("upload_malware_found", bytes=len(data))
+        raise UploadError(422, "malware_detected", "The file was rejected by the malware scanner")
+    if verdict != "clean":
+        audit.event("upload_scan_unavailable", error=verdict[:60])
+        raise UploadError(503, "scan_unavailable", "The file could not be checked for malware; try again shortly")
+
+
+def _clamd_instream(address: str, data: bytes) -> str:
+    """clean, infected, or a short reason the scan did not complete."""
+    import socket
+    import struct
+    try:
+        if address.startswith("/"):
+            conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            target: "str | tuple[str, int]" = address
+        else:
+            host, _, port = address.rpartition(":")
+            conn = socket.socket(socket.AF_INET6 if ":" in host.strip("[]") else socket.AF_INET, socket.SOCK_STREAM)
+            target = (host.strip("[]"), int(port))
+        with conn:
+            conn.settimeout(config.upload_scan_seconds())
+            conn.connect(target)
+            conn.sendall(b"zINSTREAM\0")
+            for i in range(0, len(data), 64 * 1024):
+                chunk = data[i:i + 64 * 1024]
+                conn.sendall(struct.pack(">I", len(chunk)) + chunk)
+            conn.sendall(struct.pack(">I", 0))
+            reply = b""
+            while not reply.endswith(b"\0") and len(reply) < 4096:
+                part = conn.recv(4096)
+                if not part:
+                    break
+                reply += part
+    except (OSError, ValueError) as exc:
+        return f"socket:{type(exc).__name__}"
+    text = reply.rstrip(b"\0").decode("utf-8", "replace")
+    if text.endswith(" OK"):
+        return "clean"
+    if text.endswith(" FOUND"):
+        return "infected"
+    return "scanner_error"
+
+
+def _scan_command(data: bytes) -> str:
     import os
     import shlex
     import subprocess
     import tempfile
-    from . import audit
-    fd, path = tempfile.mkstemp(prefix="visa-ocr-scan-")
+    folder = config.upload_scan_dir() or None
+    fd, path = tempfile.mkstemp(prefix="visa-ocr-scan-", dir=folder)
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
-        os.chmod(path, 0o644)                      # the scanner daemon runs as another user and must be able to read it
+        os.chmod(path, 0o640)                      # the scanner reads it through the group; no other account can
         try:
-            code = subprocess.run([*shlex.split(command), path], capture_output=True, timeout=config.upload_scan_seconds()).returncode
+            code = subprocess.run([*shlex.split(config.upload_scan_command()), path], capture_output=True,
+                                  timeout=config.upload_scan_seconds()).returncode
         except (OSError, subprocess.SubprocessError) as exc:
-            audit.event("upload_scan_unavailable", error=type(exc).__name__)
-            raise UploadError(503, "scan_unavailable", "The file could not be checked for malware; try again shortly") from None
+            return f"command:{type(exc).__name__}"
     finally:
         try:
             os.unlink(path)
         except OSError:
             pass
-    if code == 1:
-        audit.event("upload_malware_found", bytes=len(data))
-        raise UploadError(422, "malware_detected", "The file was rejected by the malware scanner")
-    if code != 0:
-        audit.event("upload_scan_unavailable", exit_code=code)
-        raise UploadError(503, "scan_unavailable", "The file could not be checked for malware; try again shortly")
+    return {0: "clean", 1: "infected"}.get(code, f"exit:{code}")
 
 
 def upscaled_size(width: int, height: int, target_width: int) -> tuple[int, int] | None:
@@ -101,20 +151,21 @@ def shrink_for_ocr(data: bytes) -> bytes:
     limit = config.work_max_side()
     try:
         from PIL import Image, ImageOps  # noqa: WPS433
-        with Image.open(io.BytesIO(data)) as img:
+        with Image.open(io.BytesIO(data)) as src:
+            img: Image.Image = src
             # A PNG with transparency (a screenshot, an image saved from a document) has no colour where it is transparent:
             # readers that drop the transparency see those parts black. It is laid on white paper once, here.
             see_through = img.mode in ("RGBA", "LA", "PA") or "transparency" in img.info
             small = limit <= 0 or max(img.size) <= limit
             if small and not see_through:
                 return data
-            if img.format == "JPEG" and not small:
-                img.draft("RGB", (limit, limit))            # decode at a reduced scale: several times faster
+            if src.format == "JPEG" and not small:
+                src.draft("RGB", (limit, limit))            # decode at a reduced scale: several times faster
             img = ImageOps.exif_transpose(img)
             img = img.convert("RGBA" if see_through else "RGB")
             ratio = 1 if small else limit / max(img.size)
             if ratio < 1:                                 # reduce first: the white paper below is then working-size
-                img = img.resize((max(1, round(img.width * ratio)), max(1, round(img.height * ratio))), Image.LANCZOS)
+                img = img.resize((max(1, round(img.width * ratio)), max(1, round(img.height * ratio))), Image.Resampling.LANCZOS)
             if see_through:
                 img = Image.alpha_composite(Image.new("RGBA", img.size, (255, 255, 255, 255)), img)
             img = img.convert("RGB")

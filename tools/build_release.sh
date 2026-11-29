@@ -2,17 +2,21 @@
 # Build the production image and the complete release folder in one go, on a machine with Docker and internet access.
 #   sh tools/build_release.sh <build id>          e.g.  sh tools/build_release.sh 1ea376e
 # The build id is the source commit the folder was copied from; the image is tagged visa-ocr:<VERSION>-<build id>.
-# Steps: pin the base image by digest, build with every package checked by hash, prove the image offline in test mode and in
-# the production set-up, save it, and write release/ with the production pack, docs, tools, build record and checksums.
+# Steps: pin the base image by digest, build with every package checked by hash, sign the models inside the image, prove the
+# image offline in test mode and in the production set-up (also under an arbitrary user id, as OpenShift runs it), save it,
+# and write release/ with the production pack, the OpenShift manifests, docs, tools, build record and checksums.
+# Model signing key: VISA_OCR_SIGNING_KEY (default ~/.visa-ocr/release-signing.key). The first build makes one; keep it on
+# this machine only, back it up offline, and never copy it to a server. Servers get only the public key, inside the image.
 # It stops at the first failure and leaves release/ untouched until both proofs have passed.
 set -eu
 BUILD="${1:?build id (the source commit), e.g. 1ea376e}"
 cd "$(dirname "$0")/.."
 VERSION="$(cat VERSION)"; TAG="$VERSION-$BUILD"; IMAGE="visa-ocr:$TAG"
 SAMPLE="scenarios/images/passport_deu__clean.png"
-BASE="python:3.12-slim"; PLATFORM="linux/amd64"
+BASE="${BASE_IMAGE_NAME:-python:3.12-slim}"; PLATFORM="linux/amd64"
+SIGNING_KEY="${VISA_OCR_SIGNING_KEY:-$HOME/.visa-ocr/release-signing.key}"
 
-echo "== 1/6 base image, pinned by digest"
+echo "== 1/7 base image, pinned by digest"
 docker pull --quiet --platform "$PLATFORM" "$BASE" >/dev/null
 DIGEST="$(docker image inspect "$BASE" --format '{{index .RepoDigests 0}}' 2>/dev/null || true)"
 case "$DIGEST" in *@sha256:*) ;; *)     # some Docker set-ups do not list a digest for an image of another platform
@@ -20,24 +24,38 @@ case "$DIGEST" in *@sha256:*) ;; *)     # some Docker set-ups do not list a dige
 case "$DIGEST" in *@sha256:*) ;; *) echo "could not read the digest of $BASE" >&2; exit 1;; esac
 echo "   $DIGEST"
 
-echo "== 2/6 build $IMAGE (packages installed by hash)"
-docker build --quiet --platform "$PLATFORM" --build-arg BASE_IMAGE="$DIGEST" --build-arg LOCKED=1 -t "$IMAGE" . >/dev/null
+echo "== 2/7 build $IMAGE (packages installed by hash)"
+docker build --quiet --platform "$PLATFORM" --build-arg BASE_IMAGE="$DIGEST" --build-arg LOCKED=1 -t "$IMAGE-unsigned" . >/dev/null
 
-echo "== 3/6 offline proof (test mode, no network)"
+echo "== 3/7 sign the models inside the image"
+if [ ! -s "$SIGNING_KEY" ]; then
+  mkdir -p "$(dirname "$SIGNING_KEY")"; chmod 700 "$(dirname "$SIGNING_KEY")"
+  ( umask 077; docker run --rm --network none --entrypoint python "$IMAGE-unsigned" -m app.sign_models --new-key > "$SIGNING_KEY" )
+  echo "   new release signing key: $SIGNING_KEY (keep it here only; back it up offline)"
+fi
+chmod 600 "$SIGNING_KEY"
+DOCKER_BUILDKIT=1 docker build --quiet --platform "$PLATFORM" --secret id=signing_key,src="$SIGNING_KEY" \
+  --build-arg FROM_IMAGE="$IMAGE-unsigned" -t "$IMAGE" - < deploy/release/Containerfile.sign >/dev/null
+docker rmi "$IMAGE-unsigned" >/dev/null 2>&1 || true
+PUBKEY="$(docker run --rm --network none --entrypoint cat "$IMAGE" /srv/config/manifest.pub)"
+echo "   model signing public key: $PUBKEY"
+
+echo "== 4/7 offline proof (test mode, no network)"
 OFFLINE="$(sh tools/offline_smoke.sh "$IMAGE" "$SAMPLE" 2>&1)" || { echo "$OFFLINE"; exit 1; }
 echo "$OFFLINE" | tail -2
 
-echo "== 4/6 production proof (production mode, no network, read-only image)"
+echo "== 5/7 production proof (production mode, no network, read-only image, arbitrary user id in group 0)"
 PROD="$(sh tools/production_smoke.sh "$IMAGE" "$SAMPLE" 2>&1)" || { echo "$PROD"; exit 1; }
 echo "$PROD" | tail -2
 
-echo "== 5/6 save the image"
+echo "== 6/7 save the image"
 OUT="release.new"; rm -rf "$OUT"; mkdir -p "$OUT/production"
 docker save "$IMAGE" | gzip > "$OUT/visa-ocr-$TAG-amd64.tar.gz"
 gzip -t "$OUT/visa-ocr-$TAG-amd64.tar.gz"
 
-echo "== 6/6 release folder"
+echo "== 7/7 release folder"
 cp deploy/production/visa-ocr.env deploy/production/docker-compose.yml deploy/production/make_keys.py "$OUT/production/"
+mkdir -p "$OUT/openshift"; cp deploy/openshift/visa-ocr.yaml deploy/openshift/README.md "$OUT/openshift/"
 for f in README.txt DEPLOYMENT.txt; do sed -e "s/@TAG@/$TAG/g" -e "s/@VERSION@/$VERSION/g" "deploy/release/$f" > "$OUT/$f"; done
 sed -e "s/<commit>/$BUILD/g" docs/GO_LIVE_RECORD.md > "$OUT/GO_LIVE_RECORD.md"
 tar czf "$OUT/docs.tar.gz" --exclude='.DS_Store' docs
@@ -53,13 +71,14 @@ tar czf "$OUT/tools.tar.gz" -T "$OUT/.list"; rm -f "$OUT/.list"
   echo "image id:     $(docker image inspect "$IMAGE" --format '{{.Id}}')"
   echo "platform:     $PLATFORM"
   echo "base image:   $DIGEST"
+  echo "model key:    $PUBKEY (Ed25519 public key in the image; models are accepted only with its signature)"
   echo "packages:     installed from requirements.lock, every package checked by SHA-256 (LOCKED=1)"
   echo "offline proof:     $(echo "$OFFLINE" | tail -1)"
   echo "production proof:  $(echo "$PROD" | tail -1)"
   echo "                   $(echo "$PROD" | grep '^status:' | tail -1)"
 } > "$OUT/BUILD_INFO.txt"
-( cd "$OUT" && { if command -v sha256sum >/dev/null 2>&1; then sha256sum visa-ocr-*.tar.gz docs.tar.gz tools.tar.gz *.txt *.md production/*; \
-    else shasum -a 256 visa-ocr-*.tar.gz docs.tar.gz tools.tar.gz *.txt *.md production/*; fi; } > ../SHA256SUMS.tmp && mv ../SHA256SUMS.tmp SHA256SUMS.txt )
+( cd "$OUT" && { if command -v sha256sum >/dev/null 2>&1; then sha256sum visa-ocr-*.tar.gz docs.tar.gz tools.tar.gz *.txt *.md production/* openshift/*; \
+    else shasum -a 256 visa-ocr-*.tar.gz docs.tar.gz tools.tar.gz *.txt *.md production/* openshift/*; fi; } > ../SHA256SUMS.tmp && mv ../SHA256SUMS.tmp SHA256SUMS.txt )
 rm -rf release.previous; [ -d release ] && mv release release.previous; mv "$OUT" release
 echo
 cat release/BUILD_INFO.txt

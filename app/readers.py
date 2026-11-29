@@ -108,6 +108,7 @@ def _child_start(threads: int) -> None:
     os.environ["JOB_THREADS"] = "1"
     os.environ.setdefault("PADDLE_CPU_THREADS", str(threads))
     os.environ.setdefault("OMP_NUM_THREADS", str(threads))
+    os.environ.setdefault("RAPIDOCR_THREADS", str(threads))          # one RapidOCR session per reader process (JOB_THREADS=1)
     logging.basicConfig(level=logging.INFO)
     parent = os.getppid()
 

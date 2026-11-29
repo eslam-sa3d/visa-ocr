@@ -9,7 +9,7 @@ import re
 import time
 import traceback
 
-from . import config, quality, timing
+from . import acceptance, config, quality, timing
 from .uploads import shrink_for_ocr
 from .engines import EngineUnavailable, get_engine_by_name
 from .engines.base import Engine, EngineOutput
@@ -232,6 +232,7 @@ def run(images: list[bytes], hint: str | None, applicant: Applicant, engine: Eng
             result["needsReview"] = True
             result.setdefault("flags", []).append({"code": "review_everything", "severity": "error",
                                                    "message": "Pilot: every result is checked by a person (REVIEW_EVERYTHING=1)"})
+        acceptance.enforce(result)        # the explicit rule table has the last word on accepting without review
     return status, result
 
 

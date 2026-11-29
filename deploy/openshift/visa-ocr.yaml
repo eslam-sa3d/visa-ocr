@@ -1,0 +1,374 @@
+# visa-ocr on Red Hat OpenShift (restricted-v2 SCC): API pods and OCR worker pods sharing one PostgreSQL queue.
+# Read deploy/openshift/README.md first. Every value marked DECIDE needs your cluster's or your programme's value.
+# Apply into its own namespace:   oc apply -n visa-ocr -f deploy/openshift/visa-ocr.yaml
+#
+# Secrets this file expects (create them first, README.md shows how):
+#   visa-ocr-keys      keys.json         API keys with roles (deploy/production/make_keys.py writes it)
+#   visa-ocr-data-key  data.key          data-at-rest key (one key per line)
+#   visa-ocr-db        database-url      postgresql://user:pass@host:5432/visaocr?sslmode=verify-full&sslrootcert=/etc/visa-ocr/db/ca.crt
+#                      ca.crt            CA that signed the database server's certificate
+#                      keda-url          for the KEDA operator only: a role that may only count rows in jobs (GRANT SELECT
+#                                        (status) ON jobs), with the CA KEDA trusts; it never sees the service's password
+#   visa-ocr-tls       (made by OpenShift from the Service annotation below: the serving certificate)
+#   visa-ocr-metrics   token             bearer token the cluster's monitoring sends to /metrics
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: visa-ocr
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: visa-ocr-common
+data:
+  PRODUCTION: "1"
+  OCR_ENGINE: "auto"
+  API_KEYS_FILE: "/etc/visa-ocr/keys/keys.json"
+  DATA_KEY_FILE: "/etc/visa-ocr/data-key/data.key"
+  DATA_CIPHER: "aes256gcm"
+  DATABASE_URL_FILE: "/etc/visa-ocr/db/database-url"
+  # security events to stdout, collected by cluster logging and sent to the SIEM
+  AUDIT_LOG_FILE: "-"
+  IMAGE_QUALITY_CHECK: "1"
+  REVIEW_EVERYTHING: "1"
+  METRICS_ENABLED: "1"
+  METRICS_TOKEN_FILE: "/etc/visa-ocr/metrics/token"
+  # the models are inside the signed image; a running pod never switches models (a new model is a new image)
+  MODEL_HOT_SWAP: "0"
+  MANIFEST_PUBLIC_KEY_FILE: "/srv/config/manifest.pub"
+  MALLOC_ARENA_MAX: "2"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: visa-ocr-api
+data:
+  PORT: "8443"
+  TLS_CERT: "/etc/visa-ocr/tls/tls.crt"
+  TLS_KEY: "/etc/visa-ocr/tls/tls.key"
+  # API pods read nothing: no reader process, no models in memory
+  WORKER_THREADS: "0"
+  WARM_UP: "0"
+  READER_PROCESSES: "1"
+  # DECIDE: uploads allowed to wait across ALL pods (one PostgreSQL count). About 32 per worker reader.
+  MAX_PENDING_JOBS: "384"
+  # DECIDE: share one caller may hold of that queue
+  MAX_PENDING_PER_KEY: "192"
+  # second line behind the gateway's own quota; per pod
+  RATE_LIMIT_PER_MIN: "600"
+  TRUST_PROXY: "1"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: visa-ocr-worker
+data:
+  # one reader per core of the pod
+  READER_PROCESSES: "2"
+  # a read still running after this is stopped; the pod's grace period (150 s) is longer, so a rolling update lets the
+  # document in hand finish
+  JOB_MAX_SECONDS: "120"
+  JOB_STALE_SECONDS: "60"
+  WORKER_HEALTH_PORT: "8081"
+  # DECIDE: from tools/suggest_deadline.py on the target CPU model (0 = no limit)
+  OCR_DEADLINE_SECONDS: "0"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: visa-ocr-api
+  annotations:
+    service.beta.openshift.io/serving-cert-secret-name: visa-ocr-tls
+spec:
+  selector: {app: visa-ocr, role: api}
+  ports:
+    - {name: https, port: 8443, targetPort: 8443}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: visa-ocr-worker-metrics
+spec:
+  selector: {app: visa-ocr, role: worker}
+  ports:
+    - {name: metrics, port: 8081, targetPort: 8081}
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: visa-ocr
+  annotations:
+    haproxy.router.openshift.io/hsts_header: max-age=31536000;includeSubDomains
+    haproxy.router.openshift.io/timeout: 60s
+spec:
+  # DECIDE: the internal host name; the Route serves /v1 only, so /healthz, /readyz and /metrics are not reachable through it
+  host: visa-ocr.apps.example.internal
+  path: /v1
+  to: {kind: Service, name: visa-ocr-api}
+  port: {targetPort: https}
+  tls:
+    termination: reencrypt
+    insecureEdgeTerminationPolicy: Redirect
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: visa-ocr-api
+spec:
+  replicas: 3
+  selector:
+    matchLabels: {app: visa-ocr, role: api}
+  strategy:
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  template:
+    metadata:
+      labels: {app: visa-ocr, role: api}
+    spec:
+      serviceAccountName: visa-ocr
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      topologySpreadConstraints:
+        - {maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway,
+           labelSelector: {matchLabels: {app: visa-ocr, role: api}}}
+      containers:
+        - name: api
+          # DECIDE: the image from your internal registry, by digest (tools/build_release.sh prints it)
+          image: registry.example.internal/visa-ocr/visa-ocr@sha256:REPLACE_WITH_DIGEST
+          envFrom:
+            - configMapRef: {name: visa-ocr-common}
+            - configMapRef: {name: visa-ocr-api}
+          ports:
+            - {name: https, containerPort: 8443}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 500m, memory: 512Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          startupProbe:
+            httpGet: {path: /readyz, port: 8443, scheme: HTTPS}
+            periodSeconds: 5
+            failureThreshold: 24
+          readinessProbe:
+            httpGet: {path: /readyz, port: 8443, scheme: HTTPS}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: 8443, scheme: HTTPS}
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+            - {name: keys, mountPath: /etc/visa-ocr/keys, readOnly: true}
+            - {name: data-key, mountPath: /etc/visa-ocr/data-key, readOnly: true}
+            - {name: db, mountPath: /etc/visa-ocr/db, readOnly: true}
+            - {name: tls, mountPath: /etc/visa-ocr/tls, readOnly: true}
+            - {name: metrics, mountPath: /etc/visa-ocr/metrics, readOnly: true}
+      volumes:
+        - {name: data, emptyDir: {sizeLimit: 256Mi}}
+        - {name: tmp, emptyDir: {medium: Memory, sizeLimit: 256Mi}}
+        - {name: keys, secret: {secretName: visa-ocr-keys, defaultMode: 0440}}
+        - {name: data-key, secret: {secretName: visa-ocr-data-key, defaultMode: 0440}}
+        - {name: db, secret: {secretName: visa-ocr-db, defaultMode: 0440}}
+        - {name: tls, secret: {secretName: visa-ocr-tls, defaultMode: 0440}}
+        - {name: metrics, secret: {secretName: visa-ocr-metrics, defaultMode: 0440}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: visa-ocr-worker
+spec:
+  # KEDA (below) sets the number; this is the floor until it takes over
+  replicas: 2
+  selector:
+    matchLabels: {app: visa-ocr, role: worker}
+  strategy:
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  template:
+    metadata:
+      labels: {app: visa-ocr, role: worker}
+    spec:
+      serviceAccountName: visa-ocr
+      automountServiceAccountToken: false
+      # longer than JOB_MAX_SECONDS: on SIGTERM the worker takes no new job and finishes the one in hand
+      terminationGracePeriodSeconds: 150
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      # DECIDE: a dedicated OCR node pool
+      # nodeSelector: {node-role.kubernetes.io/ocr: ""}
+      # tolerations: [{key: ocr, operator: Exists, effect: NoSchedule}]
+      topologySpreadConstraints:
+        - {maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway,
+           labelSelector: {matchLabels: {app: visa-ocr, role: worker}}}
+      containers:
+        - name: worker
+          image: registry.example.internal/visa-ocr/visa-ocr@sha256:REPLACE_WITH_DIGEST
+          # /data is an emptyDir here, so the cache folder in it is made first (the API pods do this in docker-entrypoint.sh)
+          command: ["sh", "-c", "mkdir -p \"$HOME\" && exec python -m app.worker"]
+          envFrom:
+            - configMapRef: {name: visa-ocr-common}
+            - configMapRef: {name: visa-ocr-worker}
+          ports:
+            - {name: metrics, containerPort: 8081}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          # Guaranteed QoS: requests = limits. 2 readers = 2 cores; ~1.1 GB peak per reader
+          resources:
+            requests: {cpu: "2", memory: 3Gi}
+            limits: {cpu: "2", memory: 3Gi}
+          startupProbe:
+            httpGet: {path: /healthz, port: 8081}
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: {path: /readyz, port: 8081}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /healthz, port: 8081}
+            periodSeconds: 30
+            failureThreshold: 4
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+            - {name: data-key, mountPath: /etc/visa-ocr/data-key, readOnly: true}
+            - {name: db, mountPath: /etc/visa-ocr/db, readOnly: true}
+            - {name: metrics, mountPath: /etc/visa-ocr/metrics, readOnly: true}
+      volumes:
+        - {name: data, emptyDir: {sizeLimit: 1Gi}}
+        - {name: tmp, emptyDir: {sizeLimit: 2Gi}}
+        - {name: data-key, secret: {secretName: visa-ocr-data-key, defaultMode: 0440}}
+        - {name: db, secret: {secretName: visa-ocr-db, defaultMode: 0440}}
+        - {name: metrics, secret: {secretName: visa-ocr-metrics, defaultMode: 0440}}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: visa-ocr-api
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: visa-ocr-api}
+  minReplicas: 3
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource: {name: cpu, target: {type: Utilization, averageUtilization: 60}}
+  behavior:
+    scaleDown: {stabilizationWindowSeconds: 300}
+---
+# KEDA: one worker pod per two waiting jobs (one per reader). Needs the KEDA operator on the cluster.
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: visa-ocr-db
+spec:
+  secretTargetRef:
+    - {parameter: connection, name: visa-ocr-db, key: keda-url}
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: visa-ocr-worker
+spec:
+  scaleTargetRef: {name: visa-ocr-worker}
+  # DECIDE: floor at the steady-state peak (a new worker needs 10-20 s to load its models); ceiling from the capacity model
+  minReplicaCount: 2
+  maxReplicaCount: 60
+  cooldownPeriod: 300
+  triggers:
+    - type: postgresql
+      authenticationRef: {name: visa-ocr-db}
+      metadata:
+        query: "SELECT COUNT(*) FROM jobs WHERE status IN ('queued','processing')"
+        targetQueryValue: "2"
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: visa-ocr-api
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels: {app: visa-ocr, role: api}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: visa-ocr-worker
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: {app: visa-ocr, role: worker}
+---
+# Nothing reaches the pods except the router (API) and the cluster's monitoring (metrics); nothing leaves them except DNS
+# and the database.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: visa-ocr-default-deny
+spec:
+  podSelector: {matchLabels: {app: visa-ocr}}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: visa-ocr-api-from-router
+spec:
+  podSelector: {matchLabels: {app: visa-ocr, role: api}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {policy-group.network.openshift.io/ingress: ""}}
+      ports: [{port: 8443}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: visa-ocr-from-monitoring
+spec:
+  podSelector: {matchLabels: {app: visa-ocr}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {network.openshift.io/policy-group: monitoring}}
+      ports: [{port: 8443}, {port: 8081}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: visa-ocr-egress
+spec:
+  podSelector: {matchLabels: {app: visa-ocr}}
+  policyTypes: [Egress]
+  egress:
+    - ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}, {port: 5353, protocol: UDP}, {port: 5353, protocol: TCP}]
+    # DECIDE: the database's address range
+    - to: [{ipBlock: {cidr: 10.0.0.0/8}}]
+      ports: [{port: 5432}]
+---
+# Metrics for the cluster's monitoring (user-workload monitoring must be on)
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: visa-ocr
+spec:
+  selector:
+    matchLabels: {app: visa-ocr}
+  podMetricsEndpoints:
+    - port: https
+      scheme: https
+      path: /metrics
+      tlsConfig: {insecureSkipVerify: false, serverName: visa-ocr-api.visa-ocr.svc}
+      bearerTokenSecret: {name: visa-ocr-metrics, key: token}
+    - port: metrics
+      path: /metrics
+      bearerTokenSecret: {name: visa-ocr-metrics, key: token}

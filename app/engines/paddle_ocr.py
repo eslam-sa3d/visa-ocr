@@ -277,7 +277,7 @@ class PaddleOcrEngine:
         # A model switch (register_model.py --activate, or automatic retraining) rewrites the manifest. Notice that and load
         # the newly active models on the next read, so the workers do not need a restart.
         stamp = self._manifest_stamp()
-        if stamp != self._stamp:
+        if stamp != self._stamp and config.model_hot_swap():      # production: a new model is a new image, never a swap
             with self._init_lock:
                 if stamp != self._stamp:
                     self._switch(stamp)
@@ -331,14 +331,14 @@ class PaddleOcrEngine:
         det = self._checked("text_detection", "any")
         used: dict[str, dict] = {}
         recs = {}
-        # enable_mkldnn=False as in the usual path: oneDNN fails on some x86 CPU builds (seen with these very models)
+        # oneDNN off unless PADDLE_MKLDNN=1, as in the usual path: it failed on some x86 CPU builds with these very models
         threads = {"cpu_threads": config.paddle_cpu_threads()} if config.paddle_cpu_threads() else {}     # a reader's share
-        detector = TextDetection(model_name=det.architecture(), model_dir=str(self.registry.full_path(det)), enable_mkldnn=False,
+        detector = TextDetection(model_name=det.architecture(), model_dir=str(self.registry.full_path(det)), enable_mkldnn=config.paddle_mkldnn(),
                                  **PIPELINE_DETECTION, **threads)
         for lang in self.langs:
             rec = self._checked("text_recognition", lang)
             recs[lang] = TextRecognition(model_name=rec.architecture(), model_dir=str(self.registry.full_path(rec)),
-                                         enable_mkldnn=False, **threads)
+                                         enable_mkldnn=config.paddle_mkldnn(), **threads)
             used[lang] = {"id": rec.id, "version": rec.version, "detector": det.id}
         return SharedReader(detector, recs, CropByPolys(det_box_type="quad"), SortQuadBoxes()), used
 
@@ -348,9 +348,9 @@ class PaddleOcrEngine:
         if not config.paddle_shared_detection() or self._shared_off:
             return None
         stamp = self._manifest_stamp()
-        if self._shared is None or stamp != self._shared_stamp:
+        if self._shared is None or (stamp != self._shared_stamp and config.model_hot_swap()):
             with self._init_lock:
-                if self._shared is None or stamp != self._shared_stamp:
+                if self._shared is None or (stamp != self._shared_stamp and config.model_hot_swap()):
                     try:
                         import numpy as np  # noqa: WPS433
                         fresh, used = self._build_shared()
@@ -379,7 +379,7 @@ class PaddleOcrEngine:
             use_doc_orientation_classify=False,
             use_doc_unwarping=False,
             use_textline_orientation=False,
-            enable_mkldnn=False,  # oneDNN breaks some x86 CPU builds; speed is fine without it
+            enable_mkldnn=config.paddle_mkldnn(),  # off by default: oneDNN broke some x86 CPU builds; PADDLE_MKLDNN=1 to trial it
         )
         used[lang] = {"id": rec.id, "version": rec.version, "detector": det.id}
         return reader

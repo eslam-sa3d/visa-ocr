@@ -14,7 +14,7 @@ pytest                                                   # 190 pass, 6 skipped
 OCR_ENGINE=ensemble uvicorn app.main:app --port 8080     # then open http://127.0.0.1:8080/ui
 ```
 
-Docker: `docker build --build-arg VARIANT=lite -t visa-ocr:lite .` (small, no PaddleOCR) or `docker build -t visa-ocr .`
+Docker: release images come from `sh tools/build_release.sh <commit>` (base image pinned by digest, models signed, both proofs run). For a local try: `docker build --build-arg ALLOW_UNPINNED_BASE=1 --build-arg BASE_IMAGE=python:3.12-slim --build-arg VARIANT=lite -t visa-ocr:lite .`
 (full). Setup, running and use are in `docs/USER_MANUAL.md`.
 
 ## Documents

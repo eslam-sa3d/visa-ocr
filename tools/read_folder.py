@@ -82,7 +82,8 @@ def _read_one(path: Path, engine) -> tuple[dict, dict]:
     row = {"seconds": round(time.monotonic() - started, 2), "timings": res.get("timings"), "status": status, "code": res.get("code"), "engine": res.get("engine"),
            "format": doc.get("format"), "kind": doc.get("kind") or doc.get("documentType"),
            "checksPass": all(checks.values()) if checks else None, "needsReview": res.get("needsReview"),
-           "errors": [f["code"] for f in res.get("flags", []) if f.get("severity") == "error"]}
+           "errors": [f["code"] for f in res.get("flags", []) if f.get("severity") == "error"],
+           "fieldStatus": res.get("fieldStatus") or {}}          # how each field was confirmed (words only, no values)
     fields = {k: doc.get(k, "") for k in SHEET_FIELDS}
     fields["type"] = row["kind"] or ""
     return row, fields

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Serves HTTPS on PORT (default 443). Use your own certificate: mount it and set TLS_CERT and TLS_KEY.
+# Serves HTTPS on PORT (default 8443, which needs no capability; map host port 443 to it). Use your own certificate: mount it and set TLS_CERT and TLS_KEY.
 # Without one, a SELF-SIGNED certificate is generated so the service starts; browsers will warn. Test use only.
 set -eu
 # PRODUCTION is read by the same rule as the service (app/config.py): on, off, or refuse to start.
@@ -9,7 +9,7 @@ case "$(printf '%s' "${PRODUCTION:-}" | tr '[:upper:]' '[:lower:]' | tr -d ' \t'
   *) echo "ERROR: PRODUCTION has a value that is neither 1 nor 0 ('${PRODUCTION}'). Put comments on their own line in the env file." >&2; exit 1 ;;
 esac
 umask 077        # files the service creates (database, TLS key, training data) are owner-only
-PORT="${PORT:-443}"
+PORT="${PORT:-8443}"
 # The service user has no home folder of its own; libraries that keep a small cache get one on the data volume.
 mkdir -p "${HOME:-/data/home}" 2>/dev/null || true
 # Same rule as app/security.py: a value made only of commas or spaces is not a key.

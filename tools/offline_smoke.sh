@@ -14,7 +14,7 @@ docker run -d --name "$NAME" --network none -e PRODUCTION=0 -e ALLOW_ANONYMOUS=1
 OUT="$(docker exec -i "$NAME" python - <<'PY'
 import json, ssl, time, urllib.request, uuid
 ctx = ssl._create_unverified_context()
-base = "https://127.0.0.1:443"
+base = "https://127.0.0.1:8443"
 for _ in range(90):
     try:
         urllib.request.urlopen(base + "/readyz", context=ctx, timeout=3); break

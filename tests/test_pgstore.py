@@ -145,7 +145,7 @@ def test_queue_values_are_sealed_and_bound_to_their_row(store, keyed):
     store.submit(b.id, [b"imageB"], None, {"surname": "BETA"})
     with store._conn() as c:
         raw = c.execute("SELECT images, applicant FROM jobs WHERE id=%s", (a.id,)).fetchone()
-    assert bytes(raw[0][0]).startswith((crypto.PREFIX_BOUND, crypto.PREFIX_GCM_BOUND)) and b"ALPHA" not in _json.dumps(raw[1]).encode()
+    assert bytes(raw[0][0]).startswith((crypto.PREFIX_BOUND, crypto.PREFIX_GCM_BOUND, crypto.PREFIX_GCM2_BOUND)) and b"ALPHA" not in _json.dumps(raw[1]).encode()
     claimed = {store.claim()[0], store.claim()[0]}
     assert claimed == {a.id, b.id}
     store.update(a.id, status="done", result={"surname": "ALPHA"})
@@ -176,7 +176,6 @@ def test_plain_value_written_to_the_queue_is_refused(store, keyed):
 
 
 def test_finish_and_dead_worker_error_are_sealed_and_readable(store, keyed, monkeypatch):
-    from app import crypto
     monkeypatch.setenv("JOB_MAX_ATTEMPTS", "1")
     j = store.create("c", "o")
     store.submit(j.id, [b"x"], None, {})
@@ -207,3 +206,30 @@ def test_values_from_before_the_upgrade_need_the_migration_flag(store, keyed, mo
         store.get(j.id)
     monkeypatch.setenv("DATA_ALLOW_UNBOUND_READ", "1")
     assert store.get(j.id).result == {"surname": "OLD"}
+
+
+def test_per_owner_limit_tenant_and_idempotency_in_the_queue(store):
+    """OpenShift review S2, S4 and A3: one caller's share of the queue, the tenant on each job, retries that return the same
+    job; all counted inside the same locked transaction as the global cap, across every API pod."""
+    from app.jobs import OwnerBusy, idem_digest
+    a = store.create_if_room("c", "o1", 3, 2, "tenant-a")
+    assert a is not None and store.create_if_room("c", "o1", 3, 2) is not None
+    with pytest.raises(OwnerBusy):
+        store.create_if_room("c", "o1", 3, 2)
+    assert store.create_if_room("c", "o2", 3, 2) is not None
+    assert store.create_if_room("c", "o3", 3, 2) is None
+    assert store.get(a.id).tenant == "tenant-a"
+    with store._conn() as c:
+        c.execute("DELETE FROM jobs")
+    d = idem_digest("o1", "upload-1")
+    first = store.create_if_room("c", "o1", 5, 0, "default", d)
+    again = store.create_if_room("c", "o1", 5, 0, "default", d)
+    assert again.id == first.id and again.reused
+    assert store.create_if_room("c", "o2", 5, 0, "default", idem_digest("o2", "upload-1")).id != first.id
+
+
+def test_claim_carries_the_upload_time_for_queue_wait(store):
+    job = store.create("c", "o")
+    store.submit(job.id, [b"img"], None, {})
+    claim = store.claim()
+    assert claim[0] == job.id and claim.created_ts > 0

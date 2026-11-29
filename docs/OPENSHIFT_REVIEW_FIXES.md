@@ -1,0 +1,78 @@
+# Fixes for the CPU-only OpenShift solution verification (29 Nov 2026, commit 8ac3ec4)
+
+Each finding of the report, what changed, and the test that proves it. Tests are in `tests/test_openshift_review.py`
+unless named otherwise. Items that need the platform, security or business owners are listed at the end; code cannot
+close them.
+
+## Corrections to the report
+
+| Report | Fact |
+|---|---|
+| "Image never built or tested" (OpenShift #11) | Built and proven at dc61aba and a5bb10d with `tools/build_release.sh` (offline proof and production proof). The Dockerfile's first line still said otherwise; it is corrected and the builds are listed in `GO_LIVE_RECORD.md`. |
+| `JOB_MAX_SECONDS` is 90 s | The default is 600 s. The OpenShift worker settings now set 120 s with a 150 s grace period. |
+| 211 cores at 10× peak, 10 CPU-s | 212 (12.7 × 10 ÷ 0.6 = 211.7). |
+
+## OpenShift compatibility
+
+| # | Finding | Fix | Proof |
+|---|---|---|---|
+| O1 | Fails under an arbitrary user id | Image user 1001 in group 0; `/data` owned by group 0 and group-writable; no `VOLUME` | `test_o1_o2_...`; production proof runs as uid 1000770000, gid 0 |
+| O2 | Port 443 needs a capability | Listens on 8443; Docker maps host 443 to it | `test_o1_o2_...`, production proof |
+| O3 | SQLite per pod | Production refuses jobs on one host unless `SINGLE_HOST=1`; OpenShift manifests use PostgreSQL (`DATABASE_URL_FILE`) | `test_production_refuses_...` |
+| O4 | API pods load models | With the PostgreSQL queue and `WORKER_THREADS=0` no reader is started | `test_o3_api_only_pods_start_no_reader` |
+| O5 | TLS in the pod | Serving-certificate Secret and a reencrypt Route in `deploy/openshift/visa-ocr.yaml` | `test_o_openshift_manifests_...` |
+| O6 | Audit log to a host folder | `AUDIT_LOG_FILE=-` writes events to stdout | `test_o6_audit_events_to_stdout` |
+| O7 | No metrics | `/metrics` (Prometheus text, no document data in labels, bearer token) on the API and the worker; PodMonitor in the manifests | `test_o7_a8_metrics_...` |
+| O8 | Worker has no health endpoint | Worker serves `/healthz`, `/readyz`, `/metrics` on 8081 | `test_o8_worker_has_health_...` |
+| O9 | Base image not pinned | The build refuses a base image that is not pinned by digest; any approved base can be passed | `test_o1_o2_...` |
+| O10 | Docker HEALTHCHECK ignored | Startup, readiness and liveness probes for both Deployments | `test_o_openshift_manifests_...` |
+| §10 | Grace period shorter than the job limit | Worker `JOB_MAX_SECONDS=120`, `terminationGracePeriodSeconds: 150`; on SIGTERM the worker takes no new job and finishes the one in hand | `test_o_openshift_manifests_...` |
+
+## Security
+
+| # | Finding | Fix | Proof |
+|---|---|---|---|
+| S1 | Static API keys only | **Decision for the security team** (below). The service is ready for either: behind the portal backend, or behind a gateway with OIDC and mTLS | |
+| S2 | No fairness between callers | Per-key share of the queue (`MAX_PENDING_PER_KEY`, `max_pending` per key; half the queue by default with several uploading keys), counted in the same locked transaction as the global cap, in all three stores; `429 key_busy` | `test_s2_...`, `tests/test_pgstore.py` |
+| S3 | Rate limit off in production | `RATE_LIMIT_PER_MIN=600` in the production settings as a second line; the gateway quota is the first | `deploy/production/visa-ocr.env` |
+| S4 | Reviewers read every tenant | Each key has a `tenant`; reviewer and admin keys open only their `tenants` (`["*"]` for all); refusals are recorded | `test_s4_...` |
+| S5 | Two-person rule not tied to identities | The reviewer is the key that sent the correction (its name), not a typed field; with `APPROVER_KEYS_FILE`, an approval needs the approver's Ed25519 signature over exactly what was approved, and an edited approval stops counting | `test_s5_...` |
+| S6 | Optional shared-key model signing | Ed25519 signatures on the manifest and on the Tesseract checksums; servers hold only the public key; production requires a verification key; the release build signs the models inside the image (`deploy/release/Containerfile.sign`) | `test_s6_...` |
+| S7 | Models hot-swapped from a shared folder | Off in production (`MODEL_HOT_SWAP`); a new model is a new image | `test_s7_...` |
+| S8 | No HSTS | `Strict-Transport-Security` on every answer; also on the Route | `test_s8_...`, production proof |
+| S9 | 422 echoes input; role checked after parsing | 422 answers carry location and type only; a key's role is checked before its body is read | `test_s9_...`, production proof |
+| S10 | Scan file in /tmp, mode 0644 | clamd stream (`UPLOAD_SCAN_SOCKET`, no file), or a private folder and mode 0640 | `test_s10_...` |
+| S11 | One key for two ciphers | AES-256-GCM key derived with HKDF; production requires `DATA_CIPHER=aes256gcm`; older data still opens; yearly rotation documented | `test_s11_...`, `tests/test_nca_controls.py` |
+| S12 | Database URL in the environment, `sslmode=require` | `DATABASE_URL_FILE`; production requires `sslmode=verify-full` | `test_production_refuses_...` |
+| S13 | Old RapidOCR; PDFium | Upgrade plan and monthly rebuild in `docs/PERFORMANCE_TRIALS.md`; `pip-audit` in CI | CI |
+| S14 | Health routes without a key | Kept (probes need them); the Route serves `/v1` only | `test_o_openshift_manifests_...` |
+
+## Architecture and code quality
+
+| # | Finding | Fix | Proof |
+|---|---|---|---|
+| A1 | Accept logic in very complex functions | `app/acceptance.py`: an explicit rule table has the last word on accepting without review; it can only send a result to review. Property-based tests over generated results. The complex functions themselves are unchanged (see below) | `tests/test_acceptance.py`; accuracy gate unchanged |
+| A2 | Built for one trusted caller | Tenant on every job and per-key queue share (S2, S4) | as S2, S4 |
+| A3 | No idempotency; polling only | `Idempotency-Key` header (digest bound to the key, stored with the job); long poll `?wait=` | `test_a3_...`, production proof |
+| A4 | `main.py` builds stores and pools at import | API pods no longer start readers (O4). The app-factory refactor is left for after the cluster tests (below) | |
+| A5 | Settings without a schema | Production refuses any setting that cannot be read as its type (`config.validate`) | `test_a5_...` |
+| A6 | Three reader stacks per document | `tools/reader_contribution.py` measures what the second reader decides on a real-photo run | |
+| A7 | Models in a shared folder | as S6, S7 | |
+| A8 | No metrics | as O7 | |
+| A9 | CI lacks gates | CI: mypy on the security modules, Bandit (medium and high stop the build), pip-audit, coverage at least 85%, lite image built and scanned (Trivy), SBOM | `.github/workflows/ci.yml` |
+| A10 | Retraining expects a GPU | `USE_GPU` defaults to false | `training/finetune.sh` |
+| CPU | RapidOCR's ONNX Runtime has no thread cap | Each session gets the reader's share of the cores (`RAPIDOCR_THREADS`) | `test_cpu_rapidocr_threads_...` |
+| CPU | oneDNN off | Trial switch `PADDLE_MKLDNN=1`; procedure in `docs/PERFORMANCE_TRIALS.md` | `test_cpu_onednn_...` |
+
+## Left for others, or for later on purpose
+
+| Item | Owner | Why |
+|---|---|---|
+| S1: who may call the API (portal backend only, or gateway with Red Hat SSO and mTLS) | Security team, programme | A decision; the code supports both |
+| Gateway quotas and spike arrest, WAF | Platform team | Outside the service |
+| Internal registry build, approved base image, model mirror, PostgreSQL primary and standby, KEDA, monitoring | Platform team | Cluster services |
+| Response-time target (p95) and approved peak | Programme | Decides whether the latency trials are needed |
+| Cluster tests: several pods, KEDA, 10× and 20×, spikes, 12–24 h soak, pod and node loss, database failover, rolling deploy | Platform team with the developer | Needs the cluster |
+| Paddle path with real photos on the target CPU; `OCR_DEADLINE_SECONDS` | Developer on the target hardware | Needs the hardware |
+| Rewriting the complex accept functions; app factory (A1, A4) | Developer, after the cluster tests | Changing the decision logic while it is being measured would invalidate the measurements; the rule table already guards what is accepted |
+| Accuracy sign-off from the pilot; independent code review and penetration test | Business owner, outside party | Independence |

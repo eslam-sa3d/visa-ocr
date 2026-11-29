@@ -48,7 +48,7 @@ server for retraining.
 
 ## 4. Docker image size
 
-`docker build --build-arg VARIANT=lite -t visa-ocr:lite .` builds without PaddleOCR (Tesseract + RapidOCR only, the
+`docker build --build-arg BASE_IMAGE=<image>@sha256:<digest> --build-arg VARIANT=lite -t visa-ocr:lite .` builds without PaddleOCR (Tesseract + RapidOCR only, the
 pair all the figures on this page were measured with). Estimated about 0.5 to 0.7 GB instead of roughly 2 GB or more
 for the full image; neither size has been measured, because no Docker daemon was available here. The lite image
 cannot use fine-tuned PaddleOCR models, so automatic retraining has no effect on it.

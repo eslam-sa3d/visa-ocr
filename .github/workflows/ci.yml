@@ -1,5 +1,7 @@
 name: ci
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -18,6 +20,36 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng
       - run: pip install -r requirements-dev.txt
       - run: python -m pyflakes app tools tests
-      - run: python -m pytest -q
+      # type checking of the modules that hold the security and data decisions (see mypy.ini; widened module by module)
+      - run: python -m mypy
+      # static security analysis: any medium or high finding stops the build (reviewed exceptions carry a # nosec note)
+      - run: python -m bandit -q -r app -ll -c bandit.yaml
+      # known vulnerabilities in every pinned package
+      - run: python -m pip_audit --strict --progress-spinner off -r requirements.txt
+      - run: python -m pytest -q --cov=app --cov-report=term --cov-fail-under=85
       - run: pip install rapidocr-onnxruntime==1.2.3
       - run: python tools/accuracy_gate.py --n 2   # fails the build on any silent wrong read or a drop in accuracy
+
+  image:
+    # the lite image: built, scanned for known vulnerabilities and given a bill of materials on every change
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: build
+        run: |
+          docker pull python:3.12-slim
+          BASE="$(docker image inspect python:3.12-slim --format '{{index .RepoDigests 0}}')"
+          docker build --build-arg BASE_IMAGE="$BASE" --build-arg VARIANT=lite -t visa-ocr:ci .
+      - name: image scan (fails on a fixable critical or high vulnerability)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: visa-ocr:ci
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: bill of materials
+        uses: anchore/sbom-action@v0.17.8
+        with:
+          image: visa-ocr:ci
+          format: spdx-json
+          output-file: sbom.spdx.json

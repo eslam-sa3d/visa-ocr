@@ -41,6 +41,25 @@ DEFAULT_PAGE_COST = 1.2            # seconds for one full-page read until this m
 GIVE_UP_FACTOR = 3                 # with no hard limit and nothing found, stop after this many times the search budget
 
 
+def _cap_onnx_threads(threads: int) -> None:
+    """RapidOCR 1.2 makes its ONNX Runtime sessions with default options, which size the thread pool from every core the
+    process can see: on a large node that is far more than the pod's CPU limit, and the reader is throttled. Its sessions are
+    made through rapidocr_onnxruntime.utils.SessionOptions, so that name is given options with this reader's share."""
+    try:
+        import rapidocr_onnxruntime.utils as rutils  # noqa: WPS433
+        from onnxruntime import SessionOptions  # noqa: WPS433
+    except ImportError:
+        return
+
+    def capped() -> "SessionOptions":
+        opts = SessionOptions()
+        opts.intra_op_num_threads = max(1, int(threads))
+        opts.inter_op_num_threads = 1
+        return opts
+    capped.visa_ocr_threads = threads  # type: ignore[attr-defined]
+    rutils.SessionOptions = capped
+
+
 @dataclass
 class _Best:
     """The best reading so far for one document, and what else was seen on the way."""
@@ -88,6 +107,7 @@ class RapidOcrEngine:
                         from rapidocr_onnxruntime import RapidOCR  # noqa: WPS433
                     except ImportError as exc:
                         raise EngineUnavailable("rapidocr-onnxruntime is not installed") from exc
+                    _cap_onnx_threads(app_config.rapidocr_threads())
                     readers = [RapidOCR() for _ in range(app_config.rapidocr_sessions())]
                     self._calibrate(readers[0])
                     pool: queue.LifoQueue = queue.LifoQueue()
