@@ -842,3 +842,16 @@ def test_run3_34_short_forms_of_the_key_option_are_refused():
     r = subprocess.run([_sys.executable, str(ROOT / "tools" / "capacity_test.py"), "--images", "x", "--key", "abc"],
                        capture_output=True, text=True)
     assert r.returncode == 2 and "unrecognized arguments: --key abc" in r.stderr
+
+
+def test_cpu_tesseract_uses_one_thread_per_call():
+    """Tesseract's OpenMP threads per call are limited to one unless the operator sets OMP_THREAD_LIMIT: with a thread per
+    visible core, parallel reads oversubscribe a pod's CPU limit (seen as a sixfold slow-down on a CI runner)."""
+    import subprocess
+    import sys as _sys
+    out = subprocess.run([_sys.executable, "-c", "import app, os; print(os.environ['OMP_THREAD_LIMIT'])"], cwd=ROOT,
+                         capture_output=True, text=True, env={k: v for k, v in os.environ.items() if k != "OMP_THREAD_LIMIT"})
+    assert out.stdout.strip() == "1"
+    out = subprocess.run([_sys.executable, "-c", "import app, os; print(os.environ['OMP_THREAD_LIMIT'])"], cwd=ROOT,
+                         capture_output=True, text=True, env={**os.environ, "OMP_THREAD_LIMIT": "4"})
+    assert out.stdout.strip() == "4"
