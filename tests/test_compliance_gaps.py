@@ -441,3 +441,12 @@ def test_cluster_load_test_job_is_locked_down():
     assert c["securityContext"]["capabilities"]["drop"] == ["ALL"] and not c["securityContext"]["allowPrivilegeEscalation"]
     assert "@sha256:" in c["image"] and "--ca /ca/service-ca.crt" in c["args"][0]
     assert any(e["name"] == "VISA_OCR_API_KEY" and "secretKeyRef" in e["valueFrom"] for e in c["env"])
+
+
+def test_document_type_code_misread_digit_is_corrected_but_not_on_cards():
+    from app.mrz import parse_mrz
+    d = parse_mrz(["P0CHEKIM<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<<<<<<", "K70XBU<<<5VAT9704242X4409221<<<<<<<<<<<<<<04"]).to_dict()
+    assert d["typeCode"] == "PO" and "line1[1]:0->O" in d["correctedFields"]
+    card = parse_mrz(["C1USA0000000000<<<<<<<<<<<<<<<", "6511038F2712228USA<<<<<<<<<<<0",
+                      "SPECIMEN<<ANNA<<<<<<<<<<<<<<<<"]).to_dict()
+    assert card["typeCode"] == "C1"                       # the Green Card's code has a digit by design

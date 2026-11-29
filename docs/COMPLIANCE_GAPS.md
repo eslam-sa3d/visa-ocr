@@ -67,3 +67,11 @@ generated passport page made by `python tools/load_test.py --make-sample load-in
 | Rolling deploy | roll a new image under load | no failed request |
 
 Record the figures in `docs/SERVER_SIZING.md` (rewritten from the target hardware) and `docs/GO_LIVE_RECORD.md`.
+
+## Re-validation
+
+`python tools/compliance_check.py --json compliance.json` re-checks every requirement of the matrix against the code: live
+probes on generated documents (pipeline, MRZ parser, API, sizing guide) and the tests that prove each requirement. Run it
+after every change and update the compliance report from its output. The first run (29 Nov 2026) found two things, both
+fixed: a misread 0 in a passport's document code (PO read as P0) was returned as read, and the sizing guide gave no
+storage figures (now in docs/SERVER_SIZING.md, section 7a).

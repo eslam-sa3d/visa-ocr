@@ -96,6 +96,24 @@ Concurrent users served at about the single-read time, for 24 cores (for example
 | Readers loaded at start-up (`WARM_UP`) | The first upload does not wait for the models | On by default |
 | Graphics card for the main reader | Not measured | Open |
 
+## 7a. Storage for 150 million scans a year (compliance review A.1)
+
+The service keeps little: a job's images are deleted the moment it finishes, and the job itself (its sealed result) after
+`JOB_TTL_MINUTES` (60). Storage is set by what is kept on purpose: the job table, the security log, and the consented
+training images. Measured: a finished result is 2 to 3 KB of JSON (generated passport, visa and card, 29 Nov 2026); sealed
+and with the row, plan 6 KB. Real phone photos arrive at 0.5 to 1.5 MB after the service shrinks them.
+
+| What | How it grows | At 150 million a year (4.8 a second on average) |
+|---|---|---|
+| Job table (PostgreSQL) | jobs of the last hour x 6 KB | about 100 MB on average; about 1 GB at a peak of 10 times the average; plan 10 GB with indexes, WAL and room |
+| Images waiting in the queue | `MAX_PENDING_JOBS` x pages per job x 1.5 MB | about 300 MB with the default queue of 192; size the volume for the queue the cluster runs with |
+| Security log (`AUDIT_LOG_FILE`, to the log platform) | about 2 events of 300 bytes per scan | about 250 MB a day, 90 GB a year; kept as long as the security policy says |
+| Training images (consented only, `TRAINING_RETENTION_DAYS` 30) | consented share x 410,000 a day x 1.5 MB x 30 days | 185 GB at 1% consent, 1.85 TB at 10%: set a cap on the share collected, or the retention |
+| Models in the image | fixed | the OCR models plus 38 MB of face models and 5 MB of Tesseract data; registry space per release is the image size `tools/build_release.sh` reports |
+
+PostgreSQL needs a primary and a standby with the same volume, and backups for the job table are not needed (jobs live an
+hour). Figures to confirm with the cluster test.
+
 ## 8. Still to measure on the target servers
 
 1. Seconds per read for a passport, a Gulf card and a residence permit, with real photos.

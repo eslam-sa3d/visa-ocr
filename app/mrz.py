@@ -251,6 +251,23 @@ def _fix_alpha(line: str, start: int, end: int, line_no: int, st: _State) -> str
     return "".join(chars)
 
 
+def _fix_doc_code(line: str, line_no: int, st: _State, card: bool = False) -> str:
+    """The document code: its first character is always a letter (P, V, I, A, C), so a look-alike digit there is a misread.
+    The second is a letter or a filler on passports and visas, so a 0 there is an O (PO, official passport). On cards the
+    second may be a digit by design (C1, the US Green Card), so it is left as read."""
+    if not line:
+        return line
+    chars = list(line)
+    first = chars[0].translate(_ALPHA_FIX)
+    if first != chars[0]:
+        st.corrected.append(f"line{line_no}[0]:{chars[0]}->{first}")
+        chars[0] = first
+    if not card and len(chars) > 1 and chars[1] == "0":
+        st.corrected.append(f"line{line_no}[1]:0->O")
+        chars[1] = "O"
+    return "".join(chars)
+
+
 def _tidy_names(line: str, start: int, line_no: int, st: _State) -> str:
     """After the last name there are only fillers. A few stray letters inside that run are misread fillers."""
     field_ = line[start:]
@@ -343,7 +360,7 @@ _TWO_LINE_NUMERIC = [9, *range(13, 20), *range(21, 28)]
 
 def _parse_td3(lines: list[str], today: date) -> MrzResult:
     st = _State()
-    l1 = _tidy_names(_fix_alpha(lines[0], 2, 44, 1, st), 5, 1, st)
+    l1 = _tidy_names(_fix_alpha(_fix_doc_code(lines[0], 1, st), 2, 44, 1, st), 5, 1, st)
     l2 = _fix_alpha(_fix(lines[1], [*_TWO_LINE_NUMERIC, 42, 43], 2, st), 10, 13, 2, st)
     l2 = l2[:0] + _repair_field(l2[0:9], l2[9], "documentNumber", st) + l2[9:]
     if l2[42].isdigit():
@@ -359,7 +376,7 @@ def _parse_td3(lines: list[str], today: date) -> MrzResult:
 
 def _parse_mrva(lines: list[str], today: date) -> MrzResult:
     st = _State()
-    l1 = _tidy_names(_fix_alpha(lines[0], 2, 44, 1, st), 5, 1, st)
+    l1 = _tidy_names(_fix_alpha(_fix_doc_code(lines[0], 1, st), 2, 44, 1, st), 5, 1, st)
     l2 = _fix_alpha(_fix(lines[1], _TWO_LINE_NUMERIC, 2, st), 10, 13, 2, st)
     l2 = _repair_field(l2[0:9], l2[9], "documentNumber", st) + l2[9:]
     f = _two_line_common(l2, st, today)
@@ -371,7 +388,7 @@ def _parse_mrva(lines: list[str], today: date) -> MrzResult:
 
 def _parse_td2(lines: list[str], today: date) -> MrzResult:
     st = _State()
-    l1 = _tidy_names(_fix_alpha(lines[0], 2, 36, 1, st), 5, 1, st)
+    l1 = _tidy_names(_fix_alpha(_fix_doc_code(lines[0], 1, st), 2, 36, 1, st), 5, 1, st)
     l2 = _fix_alpha(_fix(lines[1], [*_TWO_LINE_NUMERIC, 35], 2, st), 10, 13, 2, st)
     overflowed = l2[9] == FILLER
     doc_no, chk, opt = _overflow(l2[0:9], l2[9], l2[28:35])
@@ -394,7 +411,7 @@ def _parse_td2(lines: list[str], today: date) -> MrzResult:
 
 def _parse_mrvb(lines: list[str], today: date) -> MrzResult:
     st = _State()
-    l1 = _tidy_names(_fix_alpha(lines[0], 2, 36, 1, st), 5, 1, st)
+    l1 = _tidy_names(_fix_alpha(_fix_doc_code(lines[0], 1, st), 2, 36, 1, st), 5, 1, st)
     l2 = _fix_alpha(_fix(lines[1], _TWO_LINE_NUMERIC, 2, st), 10, 13, 2, st)
     l2 = _repair_field(l2[0:9], l2[9], "documentNumber", st) + l2[9:]
     f = _two_line_common(l2, st, today)
@@ -406,7 +423,7 @@ def _parse_mrvb(lines: list[str], today: date) -> MrzResult:
 
 def _parse_td1(lines: list[str], today: date) -> MrzResult:
     st = _State()
-    l1 = _fix_alpha(_fix(lines[0], [14], 1, st), 2, 5, 1, st)
+    l1 = _fix_alpha(_fix_doc_code(_fix(lines[0], [14], 1, st), 1, st, card=True), 2, 5, 1, st)
     l2 = _fix_alpha(_fix(lines[1], [*range(0, 7), *range(8, 15), 29], 2, st), 15, 18, 2, st)
     l3 = _tidy_names(_fix_alpha(lines[2], 0, 30, 3, st), 0, 3, st)
 
