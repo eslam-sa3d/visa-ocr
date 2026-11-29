@@ -25,6 +25,7 @@ case "$DIGEST" in *@sha256:*) ;; *) echo "could not read the digest of $BASE" >&
 echo "   $DIGEST"
 
 echo "== 2/7 build $IMAGE (packages installed by hash)"
+python3 tools/fetch_models.py --face        # YuNet and SFace into models/face, each checked against its pinned SHA-256
 docker build --quiet --platform "$PLATFORM" --build-arg BASE_IMAGE="$DIGEST" --build-arg LOCKED=1 -t "$IMAGE-unsigned" . >/dev/null
 
 echo "== 3/7 sign the models inside the image"
@@ -56,6 +57,7 @@ gzip -t "$OUT/visa-ocr-$TAG-amd64.tar.gz"
 echo "== 7/7 release folder"
 cp deploy/production/visa-ocr.env deploy/production/docker-compose.yml deploy/production/make_keys.py "$OUT/production/"
 mkdir -p "$OUT/openshift"; cp deploy/openshift/visa-ocr.yaml deploy/openshift/README.md "$OUT/openshift/"
+cp docs/openapi.json "$OUT/openapi.json"          # the API contract (the service does not serve it in production)
 for f in README.txt DEPLOYMENT.txt; do sed -e "s/@TAG@/$TAG/g" -e "s/@VERSION@/$VERSION/g" "deploy/release/$f" > "$OUT/$f"; done
 sed -e "s/<commit>/$BUILD/g" docs/GO_LIVE_RECORD.md > "$OUT/GO_LIVE_RECORD.md"
 tar czf "$OUT/docs.tar.gz" --exclude='.DS_Store' docs

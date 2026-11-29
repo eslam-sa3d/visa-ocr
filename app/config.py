@@ -150,8 +150,45 @@ def photo_thresholds() -> dict:
          "dark": 70.0, "bright": 225.0,           # mean brightness of the face, 0 to 255
          "background_light": 150.0,  # mean brightness of the background
          "background_spread": 38.0,  # how uneven the background may be
-         "tilt": 12.0}               # degrees the line through the eyes may slope
+         "tilt": 12.0,               # degrees the line through the eyes may slope
+         # Not yet calibrated on real applicant photos: these report doubts unless their code is in PHOTO_REFUSE.
+         "light_balance": 0.6,       # darker half of the face over the lighter half; lower is a shadow on one side
+         "glare": 0.02,              # share of burnt-out (pure white) pixels on the face
+         "turn": 0.18,               # nose tip off the middle of the eyes, sideways, as a share of the eye distance
+         "nose_low": 0.42, "nose_high": 0.8,      # eyes-to-nose over eyes-to-mouth height; outside: head raised or lowered
+         "eye_open": 0.3,            # contrast inside the eyes; lower on both eyes: eyes closed
+         "dark_lens": 0.45,          # eyes' brightness over the cheeks'; lower: dark glasses
+         "frame_edges": 2.6,         # edges across the bridge of the nose over the forehead's; higher: a glasses frame
+         "smile": 1.02,              # mouth width over the eye distance; higher: a smile
+         "mouth_open": 0.3,          # share of dark pixels between the lips; higher: an open mouth
+         "cover_colour": 22.0}       # colour difference between the cheeks and around the mouth; higher: covered
     return {k: _float("PHOTO_" + k.upper(), v) for k, v in d.items()}
+
+
+# Fields printed outside the MRZ (app/passport_viz.py): which ones the programme requires, and how long the Tesseract text
+# reader may take to read the page when the main reader did not return the page text (the passport quick path).
+def printed_fields_required() -> list[str]:
+    return [f.strip() for f in os.environ.get("PRINTED_FIELDS_REQUIRED", "").split(",") if f.strip()]
+def printed_fields_seconds() -> float: return max(0.0, _float("PRINTED_FIELDS_SECONDS", 8.0))
+def printed_fields_enabled() -> bool: return _flag("PRINTED_FIELDS", True)
+
+
+# Face comparison (POST /v1/faces/compare, app/face_match.py). Off until the programme has settled consent, retention and the
+# model licences (docs/FACE_MATCH.md).
+def face_compare_enabled() -> bool: return _flag("FACE_COMPARE")
+def face_match_accept() -> float: return _float("FACE_MATCH_ACCEPT", 0.363)   # SFace publisher's cosine threshold
+def face_match_reject() -> float: return min(face_match_accept(), _float("FACE_MATCH_REJECT", 0.25))
+def face_thresholds_set() -> bool:
+    """True when both thresholds were set for this programme (from tools/face_benchmark.py), not left at the defaults."""
+    return bool(os.environ.get("FACE_MATCH_ACCEPT", "").strip() and os.environ.get("FACE_MATCH_REJECT", "").strip())
+def face_min_score() -> float: return min(1.0, max(0.1, _float("FACE_MIN_SCORE", 0.7)))       # YuNet confidence for a face
+def face_document_side() -> int: return max(640, _int("FACE_DOCUMENT_SIDE", 1600))   # passport page long side, in pixels
+
+
+def photo_refuse() -> set[str]:
+    """Codes of the personal-photo check that refuse a photo instead of only suggesting a retake (PHOTO_REFUSE, comma
+    separated). Add a code only after it has been measured on real photos: no good photo may be refused by it."""
+    return {c.strip() for c in os.environ.get("PHOTO_REFUSE", "").split(",") if c.strip()}
 
 
 def paddle_shared_detection() -> bool: return _flag("PADDLE_SHARED_DETECTION", True)   # find text once, read it per language; 0 = one pipeline per language

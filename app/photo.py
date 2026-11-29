@@ -1,11 +1,16 @@
 """Is this a usable personal photo for a visa application? Checked from the picture alone, in a fraction of a second.
 
 What is checked: the size and shape of the picture, that there is one face, that the face is large enough, centred and
-whole, that the face is sharp and neither dark nor washed out, and that the background is light and plain. Open eyes and a
-level head are looked for and reported as doubts, not as reasons to refuse: glasses and hair make that look unreliable.
+whole, that the face is sharp, neither dark nor washed out, evenly lit and free of glare, and that the background is light
+and plain. With the face-landmark model (app/face_models.py, YuNet: five points per face) the head's turn, tilt and nod,
+open eyes, a neutral mouth, glasses and a covered lower face are measured too.
+
+Checks that are not yet calibrated on real applicant photos are reported as doubts (a retake is suggested, the photo is not
+refused). PHOTO_REFUSE lists the codes that refuse a photo once the programme has measured them (for example
+PHOTO_REFUSE=head_turned,eyes_closed,dark_glasses). Every limit is a PHOTO_<NAME> setting (config.photo_thresholds).
 
 Nothing is stored, nothing is compared: this says whether the photo meets the rules, not whose face it shows.
-The face is found with the detector that ships inside OpenCV (no model file to fetch, nothing leaves the machine).
+The faces are found with OpenCV (no model fetched at run time, nothing leaves the machine).
 """
 from __future__ import annotations
 
@@ -31,9 +36,21 @@ MESSAGES = {
     "blurred": "The photo is blurred. Hold the camera steady, wait for it to focus on your face, and take the photo again.",
     "too_dark": "Your face is too dark in the photo. Face a window or a light, and take the photo again.",
     "too_bright": "Your face is washed out by light. Move away from direct light or turn off the flash, and take the photo again.",
+    "uneven_light": "A shadow falls on part of your face. Face the light so that your whole face is lit evenly, and take the "
+                    "photo again.",
+    "glare": "Light is shining or reflecting on your face. Move away from direct light or turn off the flash, and take the "
+             "photo again.",
     "background_not_light": "The background is too dark. Stand in front of a plain white or light wall and take the photo again.",
     "background_not_plain": "The background is not plain. Stand in front of a plain white or light wall, with nothing "
                             "behind you, and take the photo again.",
+    "head_turned": "Your head is turned to one side. Look straight at the camera with your face to the front.",
+    "head_up_down": "Your head is raised or lowered. Hold your head level and look straight at the camera.",
+    "eyes_closed": "Your eyes look closed. Open your eyes, look straight at the camera, and take the photo again.",
+    "not_neutral": "Keep a neutral expression: mouth closed and no smile. Take the photo again.",
+    "dark_glasses": "Dark glasses hide your eyes. Take off your glasses and take the photo again.",
+    "glasses": "You seem to be wearing glasses. Take off your glasses and take the photo again.",
+    "face_covered": "Part of your face is covered. Your whole face must show, from the top of the forehead to the chin; a "
+                    "religious head covering is allowed when the whole face shows.",
     "eyes_not_clear": "Your eyes could not be seen clearly. Look straight at the camera with your eyes open, and remove "
                       "dark glasses or anything covering your eyes.",
     "head_tilted": "Your head is tilted. Hold your head straight and level, facing the camera.",
@@ -84,15 +101,15 @@ def find_eyes(face_grey) -> list[tuple[int, int, int, int]]:
     return [tuple(int(v) for v in e) for e in found]
 
 
-def check(raw: bytes) -> dict:
-    """The verdict on one photo: acceptable or not, why, and what to tell the applicant."""
+def check(raw: bytes, lang: str = "en") -> dict:
+    """The verdict on one photo: acceptable or not, why, and what to tell the applicant (lang "en" or "ar")."""
     try:
         import cv2
         import numpy as np
         from .quality import open_reduced
         img, (width, height) = open_reduced(raw, "RGB", 900)      # decoded at the working size, not full size
     except Exception:  # noqa: BLE001 - whatever stops the picture from opening, the applicant's answer is the same
-        return _verdict(["unreadable"], [], {})
+        return _verdict(["unreadable"], [], {}, lang)
     t = config.photo_thresholds()
     measures: dict = {"width": width, "height": height}
     issues: list[str] = []
@@ -116,7 +133,7 @@ def check(raw: bytes) -> dict:
         # a face lost in the dark or burnt out by light is not found either: say what to change, not just "no face"
         burnt = float((grey >= 250).mean())                   # a light wall is bright; a burnt-out photo is pure white
         issues.append("too_dark" if overall < t["dark"] * 0.8 else "too_bright" if burnt > 0.35 else "no_face")
-        return _verdict(issues, doubts, measures)
+        return _verdict(issues, doubts, measures, lang)
     if len(faces) > 1:
         issues.append("several_faces")
     x, y, fw, fh = faces[0]
@@ -140,6 +157,7 @@ def check(raw: bytes) -> dict:
         issues.append("too_dark")
     elif light > t["bright"]:
         issues.append("too_bright")
+    _light_checks(face, t, measures, doubts)
 
     # The background: beside the head and above it, away from hair and shoulders.
     parts = []
@@ -161,6 +179,10 @@ def check(raw: bytes) -> dict:
         if tone.std() > t["background_spread"]:
             issues.append("background_not_plain")
 
+    marks = _landmarks(rgb, faces[0], measures)
+    if marks is not None:
+        _landmark_checks(rgb, grey, marks, t, measures, doubts)
+        return _verdict(issues, doubts, measures, lang)
     eyes = [e for e in find_eyes(grey[y:y + int(fh * 0.62), x:x + fw])]
     measures["eyes"] = len(eyes)
     if len(eyes) < 2:
@@ -171,15 +193,157 @@ def check(raw: bytes) -> dict:
         measures["tiltDegrees"] = round(angle, 1)
         if abs(angle) > t["tilt"]:
             doubts.append("head_tilted")
-    return _verdict(issues, doubts, measures)
+    return _verdict(issues, doubts, measures, lang)
 
 
-def _verdict(issues: list[str], doubts: list[str], measures: dict) -> dict:
+def _light_checks(face, t: dict, measures: dict, doubts: list[str]) -> None:
+    """Even light (a shadow on one side of the face) and glare (burnt-out spots), on the 200 x 200 face crop."""
+    import numpy as np
+    inner = face[30:170, 20:180].astype(np.float32)          # away from hair and the edge of the face box
+    half = inner.shape[1] // 2
+    a, b = float(inner[:, :half].mean()), float(inner[:, half:].mean())
+    balance = min(a, b) / max(a, b, 1.0)
+    shine = float((inner >= 250).mean())
+    measures.update(lightBalance=round(balance, 2), glareShare=round(shine, 3))
+    if balance < t["light_balance"]:
+        doubts.append("uneven_light")
+    if shine > t["glare"]:
+        doubts.append("glare")
+
+
+def _landmarks(rgb, haar_face: tuple, measures: dict):
+    """The five points of the face the main detector found, from the landmark model; None when the model is not installed
+    or does not see that face (the checks that need points are then left out, and the eye check falls back)."""
+    from . import face_models
+    try:
+        found = face_models.detect(rgb[..., ::-1].copy(), min_score=0.6, max_side=640)
+    except face_models.Unavailable:
+        measures["landmarks"] = "unavailable"
+        return None
+    x, y, fw, fh = haar_face
+    best = None
+    for f in found:
+        fx, fy, fW, fH = f.box
+        ox = max(0.0, min(x + fw, fx + fW) - max(x, fx))
+        oy = max(0.0, min(y + fh, fy + fH) - max(y, fy))
+        overlap = ox * oy / max(1.0, min(fw * fh, fW * fH))
+        if overlap > 0.3 and (best is None or f.area > best.area):
+            best = f
+    measures["landmarks"] = "found" if best is not None else "not_found"
+    return best
+
+
+def _patch(img, cx: float, cy: float, half_w: float, half_h: float):
+    h, w = img.shape[:2]
+    x0, x1 = max(0, int(cx - half_w)), min(w, int(cx + half_w))
+    y0, y1 = max(0, int(cy - half_h)), min(h, int(cy + half_h))
+    return img[y0:y1, x0:x1] if x1 - x0 >= 2 and y1 - y0 >= 2 else None
+
+
+def _landmark_checks(rgb, grey, f, t: dict, measures: dict, doubts: list[str]) -> None:
+    """Head pose, eyes, mouth, glasses and a covered lower face, from YuNet's five points.
+
+    Measures (all relative to the distance between the eyes, d, so they do not depend on the photo's size):
+      turnRatio   how far the nose tip is from the middle of the eyes, sideways, over d       0 = facing the camera
+      noseRatio   eyes-to-nose height over eyes-to-mouth height                              lower = chin up, higher = down
+      tiltDegrees slope of the line through the eyes
+      eyeOpenness contrast in each eye (a dark pupil against the white of the eye)          low = closed
+      lensDarkness eyes' brightness over the cheeks' brightness                                low = dark lenses
+      bridgeEdges  edges across the bridge of the nose over the forehead's                     high = a glasses frame
+      mouthWidth   distance between the mouth corners over d                                   high = a smile
+      mouthDark    share of dark pixels between the lips                                       high = an open mouth
+      coverColour  colour difference between the cheeks and the area around the mouth          high = something covers it
+    """
+    import cv2
+    import numpy as np
+    p = f.points
+    (rx, ry), (lx, ly), (nx, ny) = p["right_eye"], p["left_eye"], p["nose"]
+    (mrx, mry), (mlx, mly) = p["mouth_right"], p["mouth_left"]
+    d = max(1.0, math.hypot(lx - rx, ly - ry))
+    ex, ey = (rx + lx) / 2, (ry + ly) / 2
+    mx, my = (mrx + mlx) / 2, (mry + mly) / 2
+    turn = (nx - ex) / d
+    nose_ratio = (ny - ey) / max(1.0, my - ey)
+    tilt = math.degrees(math.atan2(ly - ry, lx - rx))
+    measures.update(turnRatio=round(turn, 2), noseRatio=round(nose_ratio, 2), tiltDegrees=round(tilt, 1), eyes=2)
+    if abs(turn) > t["turn"]:
+        doubts.append("head_turned")
+    if not t["nose_low"] <= nose_ratio <= t["nose_high"]:
+        doubts.append("head_up_down")
+    if abs(tilt) > t["tilt"]:
+        doubts.append("head_tilted")
+
+    openness = []
+    eye_light = []
+    for (cx, cy) in ((rx, ry), (lx, ly)):
+        eye = _patch(grey, cx, cy, 0.18 * d, 0.1 * d)
+        if eye is None:
+            continue
+        median = float(np.median(eye))
+        openness.append((median - float(np.percentile(eye, 5))) / max(median, 1.0))
+        eye_light.append(float(eye.mean()))
+    cheeks = [c for c in (_patch(grey, rx, ry + 0.5 * d, 0.15 * d, 0.1 * d), _patch(grey, lx, ly + 0.5 * d, 0.15 * d, 0.1 * d))
+              if c is not None]
+    if openness:
+        measures["eyeOpenness"] = round(min(openness), 2)
+        if max(openness) < t["eye_open"]:
+            doubts.append("eyes_closed")
+    if eye_light and cheeks:
+        darkness = (sum(eye_light) / len(eye_light)) / max(1.0, float(np.mean([c.mean() for c in cheeks])))
+        measures["lensDarkness"] = round(darkness, 2)
+        if darkness < t["dark_lens"]:
+            doubts.append("dark_glasses")
+    bridge = _patch(grey, ex, ey, 0.14 * d, 0.12 * d)
+    forehead = _patch(grey, ex, ey - 0.55 * d, 0.25 * d, 0.12 * d)
+    if bridge is not None and forehead is not None and "dark_glasses" not in doubts:
+        def edges(a):
+            return float(np.abs(cv2.Sobel(a.astype(np.float32), cv2.CV_32F, 0, 1, ksize=3)).mean())
+        ratio = edges(bridge) / max(1.0, edges(forehead))
+        measures["bridgeEdges"] = round(ratio, 2)
+        if ratio > t["frame_edges"]:
+            doubts.append("glasses")
+
+    width = math.hypot(mlx - mrx, mly - mry) / d
+    lips = _patch(grey, mx, my, 0.3 * d, 0.1 * d)
+    dark_share = 0.0
+    if lips is not None and cheeks:
+        dark_share = float((lips < 0.45 * float(np.mean([c.mean() for c in cheeks]))).mean())
+    measures.update(mouthWidth=round(width, 2), mouthDark=round(dark_share, 2))
+    if width > t["smile"] or dark_share > t["mouth_open"]:
+        doubts.append("not_neutral")
+
+    ycc = cv2.cvtColor(rgb, cv2.COLOR_RGB2YCrCb)
+    skin = [c for c in (_patch(ycc, rx, ry + 0.5 * d, 0.15 * d, 0.1 * d), _patch(ycc, lx, ly + 0.5 * d, 0.15 * d, 0.1 * d))
+            if c is not None]
+    lower = _patch(ycc, mx, (ny + my) / 2 + 0.15 * d, 0.45 * d, 0.3 * d)
+    if skin and lower is not None:
+        s = np.concatenate([c.reshape(-1, 3) for c in skin]).astype(np.float32).mean(axis=0)
+        m = lower.reshape(-1, 3).astype(np.float32).mean(axis=0)
+        colour = float(math.hypot(s[1] - m[1], s[2] - m[2]))
+        measures["coverColour"] = round(colour, 1)
+        if colour > t["cover_colour"]:
+            doubts.append("face_covered")
+
+
+def _verdict(issues: list[str], doubts: list[str], measures: dict, lang: str = "en") -> dict:
+    refuse = config.photo_refuse()
+    issues = issues + [c for c in doubts if c in refuse]                # measured and accepted by the programme
+    doubts = [c for c in doubts if c not in refuse]
     issues = sorted(dict.fromkeys(issues), key=_ORDER.index)
     doubts = sorted(dict.fromkeys(doubts), key=_ORDER.index)
+    texts = messages(lang)
     out = {"acceptable": not issues, "issues": issues, "doubts": doubts, "measures": measures,
-           "messages": [MESSAGES[c] for c in issues + doubts]}
+           "language": "ar" if lang == "ar" else "en", "messages": [texts[c] for c in issues + doubts]}
     if issues or doubts:
         reasons = issues or doubts
-        out["retake"] = {"recommended": bool(issues), "reasons": reasons, "message": MESSAGES[reasons[0]]}
+        out["retake"] = {"recommended": bool(issues), "reasons": reasons, "message": texts[reasons[0]],
+                         "messages": {"en": MESSAGES[reasons[0]], "ar": messages("ar")[reasons[0]]}}
     return out
+
+
+def messages(lang: str) -> dict:
+    """The retake texts by code, in Arabic or English (English for any other language)."""
+    if lang == "ar":
+        from .messages_ar import PHOTO
+        return PHOTO
+    return MESSAGES

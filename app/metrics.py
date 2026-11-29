@@ -31,6 +31,8 @@ _HELP = {
     "visa_ocr_queue_depth": "Jobs waiting or being read (this process's view of the store)",
     "visa_ocr_readers_busy": "Readers reading a document right now in this process",
     "visa_ocr_uploads_refused_total": "Uploads refused before a job was queued, by reason code",
+    "visa_ocr_call_seconds": "Time to answer a call that is answered at once (photo check, face comparison), by call",
+    "visa_ocr_face_decisions_total": "Face comparisons answered, by decision (match, no_match, review)",
 }
 
 

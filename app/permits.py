@@ -48,6 +48,9 @@ _LABELS = {
                  r"|geboortedatum|sunniaeg|data urodzenia|datum rojstva|datum rodenja|data nasterii",
     "expiryDate": r"card expir|valid until|date of expiry|expiry date|gultig bis|valable jusqu|valido hasta|valid to|تاريخ الا?نتهاء|تاريخ الاتهاء"
                   r"|giltighetsdag|gyldig til|platnost do|ervenyesseg|validade|scadenza|kehtiv kuni|voimassa|geldig tot|waznosc|veljavnost",
+    "issueDate": r"date of issue|issue date|date de delivrance|ausstellungsdatum|fecha de expedicion|data di rilascio"
+                 r"|data de emissao|datum van afgifte|data wydania|datum vydani|kiallitas datuma|utfardandedatum|udstedelsesdato",
+    "residentSince": r"resident since",
     "permitType": r"type of permit|art des titels|cat\. du titre|tipo de permiso|tipo di permesso",
     "birthCountry": r"country of birth",
     "category": r"^category$",
@@ -254,6 +257,11 @@ def parse_permit(raw_lines: list[dict], today: date | None = None) -> dict | Non
     put("nationality", page.value("nationality", lambda t: (re.fullmatch(r"\s*([A-Z]{3})\s*", t.upper()) or [None, None])[1]))
     put("birthDate", page.value("birthDate", lambda t: parse_date(t, False, True, today)))
     put("expiryDate", page.value("expiryDate", lambda t: parse_date(t, us, False, today)))
+    put("issueDate", page.value("issueDate", lambda t: parse_date(t, us, False, today)))
+    if us:
+        # A Green Card prints no issue date; "Resident Since" is when permanent residence began. The programme decides
+        # whether that stands in for the issue date (compliance review, question 6).
+        put("residentSince", page.value("residentSince", lambda t: parse_date(t, True, False, today)))
 
     if kind == "eu_residence_permit":
         _by_layout(page, doc, scores, today)
@@ -263,6 +271,8 @@ def parse_permit(raw_lines: list[dict], today: date | None = None) -> dict | Non
         flags.append(Flag("document_expired", "error", f"The card expired on {doc['expiryDate']}."))
     if doc.get("birthDate") and doc["birthDate"] > today.isoformat():
         doc.pop("birthDate")
+    if doc.get("issueDate") and (doc["issueDate"] > today.isoformat() or doc["issueDate"] >= doc.get("expiryDate", "9999")):
+        doc.pop("issueDate")                       # after today or not before the expiry: a misread, left out
     key = "idNumber" if kind == "oman_resident_card" else "documentNumber"
     if not doc.get(key):
         flags.append(Flag("document_number_not_found", "error", "The card number could not be read."))

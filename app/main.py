@@ -32,7 +32,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
 
-from . import audit, config, crypto, metrics, pdf, photo, pipeline, readers, security, startup, training_store, worker, quality
+from . import audit, config, crypto, face_match, face_models, metrics, pdf, photo, pipeline, readers, security, startup, training_store, worker, quality
 from .engines import get_engine
 from .jobs import OwnerBusy, idem_digest, make_store
 from .model_registry import ManifestError, Registry
@@ -235,6 +235,10 @@ def readyz() -> dict:
             (warnings if engine == "auto" and p.endswith("is missing") else problems).append(p)
     if audit.write_failed:
         problems.append("the security event log (AUDIT_LOG_FILE) cannot be written")
+    # The face models: needed when face comparison is on; without them the photo check leaves out the landmark checks.
+    faces = {k: ("ready" if v == "ready" else "missing" if "is not in" in v else "refused") for k, v in face_models.status().items()}
+    if config.face_compare_enabled():
+        problems += [f"face {k} model {v}" for k, v in faces.items() if v != "ready"]
     if problems:
         raise HTTPException(503, {"code": "not_ready", "message": "; ".join(problems)})
     # The service cannot see whether its volumes are encrypted. The operator confirms it; until then every readiness answer
@@ -243,7 +247,7 @@ def readyz() -> dict:
     if (training.enabled or config.job_db_path() or config.database_url()) and not (crypto.enabled() or config.storage_encrypted()):
         warnings.append("stored personal data is not encrypted: set DATA_KEY_FILE so the service encrypts it, or put the job "
                         "database and the training store on encrypted volumes and set DATA_AT_REST_ENCRYPTED=1")
-    out = {"status": "ready", "authEnabled": security.auth_enabled(), "readers": readers.count()}
+    out = {"status": "ready", "authEnabled": security.auth_enabled(), "readers": readers.count(), "faceModels": faces}
     if warnings:
         out["warnings"] = warnings
     return out
@@ -270,6 +274,7 @@ def root() -> dict:
         **({"docs": "/docs"} if _docs else {}),
         "endpoints": ["POST /v1/documents/extract", "POST /v1/passports/extract", "POST /v1/documents/check",
                       "POST /v1/photos/check", "GET /v1/jobs/{id}", "POST /v1/mrz/parse",
+                      *(["POST /v1/faces/compare"] if config.face_compare_enabled() else []),
                       "POST /v1/jobs/{id}/corrections", "GET /v1/models"],
     }
 
@@ -508,22 +513,62 @@ async def extract_card(
                          expected_given_names, expected_document_number, expected_birth_date, expected_expiry_date, owner)
 
 
+def _language(request: Request, lang: str | None) -> str:
+    """"ar" when the caller asks for Arabic (the lang field, or Accept-Language starting with ar), else "en"."""
+    asked = (lang or "").strip().lower()
+    if not asked:
+        asked = (request.headers.get("accept-language") or "").split(",")[0].strip().lower()
+    return "ar" if asked.startswith("ar") else "en"
+
+
 @app.post("/v1/photos/check")
-async def check_photo(request: Request, file: UploadFile = File(...), owner: str = Depends(security.authenticate)) -> dict:
+async def check_photo(request: Request, file: UploadFile = File(...),
+                      lang: str = Form("", max_length=16, description="ar or en: the language of the messages "
+                                                                       "(default: Accept-Language, else English)"),
+                      owner: str = Depends(security.authenticate)) -> dict:
     """Is this personal photo usable for the application? Answers at once from the picture alone: one face, large enough,
-    centred and whole, sharp, well lit, on a light plain background. Nothing is stored or queued, and the face is not
-    compared with anything."""
+    centred and whole, sharp, evenly lit, on a light plain background; with the face-landmark model also the head's pose,
+    open eyes, a neutral mouth, glasses and a covered face. Nothing is stored or queued, and the face is not compared with
+    anything (that is POST /v1/faces/compare). Each reason has a code and a message in Arabic and English."""
+    started = time.monotonic()
     security.limiter.check(security.client_id(request, owner))
     security.allow(request, "upload", owner)
     data = await file.read(config.max_bytes() + 1)
     data = (await _upload_images(data, file.content_type, first_page_only=True))[0]
     try:
         async with _decode_slots():
-            verdict = await run_in_threadpool(photo.check, data)
+            verdict = await run_in_threadpool(photo.check, data, _language(request, lang))
     except photo.Unavailable as exc:
         raise HTTPException(503, {"code": "photo_check_unavailable", "message": str(exc)}) from None
     audit.event("photo_checked", key=owner, acceptable=verdict["acceptable"], issues=",".join(verdict["issues"]))
+    metrics.observe("visa_ocr_call_seconds", time.monotonic() - started, call="photo_check")
     return verdict
+
+
+@app.post("/v1/faces/compare")
+async def compare_faces(request: Request, document: UploadFile = File(..., description="the passport data page (image or PDF)"),
+                        selfie: UploadFile = File(..., alias="photo", description="the applicant's personal photo"),
+                        owner: str = Depends(security.authenticate)) -> dict:
+    """Does the personal photo show the person on the passport's data page? Answers at once with a similarity (cosine,
+    -1 to 1), a decision (match, no_match or review, from the thresholds FACE_MATCH_ACCEPT and FACE_MATCH_REJECT) and the
+    reason when no comparison was possible. Nothing is stored. Off unless FACE_COMPARE=1."""
+    started = time.monotonic()
+    security.limiter.check(security.client_id(request, owner))
+    security.allow(request, "upload", owner)
+    if not config.face_compare_enabled():
+        raise HTTPException(404, {"code": "face_compare_disabled",
+                                  "message": "Face comparison is not switched on for this service (FACE_COMPARE)"})
+    page = (await _upload_images(await document.read(config.max_bytes() + 1), document.content_type, first_page_only=True))[0]
+    face = (await _upload_images(await selfie.read(config.max_bytes() + 1), selfie.content_type, first_page_only=True))[0]
+    try:
+        async with _decode_slots():
+            answer = await run_in_threadpool(face_match.compare, page, face)
+    except face_models.Unavailable as exc:
+        raise HTTPException(503, {"code": "face_compare_unavailable", "message": str(exc)}) from None
+    audit.event("face_compared", key=owner, decision=answer["decision"], reasons=",".join(answer["reasons"]))
+    metrics.inc("visa_ocr_face_decisions_total", decision=answer["decision"])
+    metrics.observe("visa_ocr_call_seconds", time.monotonic() - started, call="face_compare")
+    return answer
 
 
 def _own_job(job_id: str, owner: str, any_job: bool = False, request: Request | None = None):

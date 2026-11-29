@@ -49,6 +49,7 @@ def detector(monkeypatch):
     found = {"faces": [FACE], "eyes": [(40, 50, 40, 30), (120, 52, 40, 30)]}
     monkeypatch.setattr(photo, "find_faces", lambda grey: list(found["faces"]))
     monkeypatch.setattr(photo, "find_eyes", lambda face: list(found["eyes"]))
+    monkeypatch.setattr(photo, "_landmarks", lambda rgb, face, measures: None)   # the landmark checks: tests/test_compliance_gaps.py
     return found
 
 

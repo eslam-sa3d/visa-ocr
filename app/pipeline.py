@@ -10,7 +10,7 @@ import re
 import time
 import traceback
 
-from . import acceptance, config, quality, timing
+from . import acceptance, config, passport_viz, quality, timing
 from .uploads import shrink_for_ocr
 from .engines import EngineUnavailable, get_engine_by_name
 from .engines.base import Engine, EngineOutput
@@ -449,6 +449,7 @@ def _read_mrz(job: _Job) -> Outcome:
         result["readers"] = output.fields["readers"]
     result["fields"].pop("readers", None)
     _mark_reader_differences(result)
+    _read_printed_fields(job, result)
     if result.get("needsReview"):
         small = _small_image_note(job.images)
         if small:
@@ -466,6 +467,28 @@ def _read_mrz(job: _Job) -> Outcome:
     else:
         result["fields"].pop("mrzLineBoxes", None)
     return "done", _with_retake(result, job.clarity)
+
+
+def _read_printed_fields(job: _Job, result: dict) -> None:
+    """Issue date, place of issue, Arabic name, visa type and the other fields printed outside the MRZ (app/passport_viz.py).
+    They never accept a document; a required one that is missing sends it to review."""
+    if not config.printed_fields_enabled():
+        return
+    lines = job.text_lines
+    if not lines and config.printed_fields_required() and config.printed_fields_seconds() > 0:
+        # The quick path read only the MRZ. The programme requires printed fields, so the page is read once more for them.
+        try:
+            from .engines.tesseract_text import read_text_lines
+            with timing.step("printedFields"):
+                lines = read_text_lines(job.images, budget_seconds=config.printed_fields_seconds())
+        except Exception as exc:  # noqa: BLE001 - the MRZ reading stands; the missing fields are flagged below
+            log.info("printed fields: the page could not be read again: %s", type(exc).__name__)
+            lines = None
+    printed = passport_viz.read(lines, result.get("document") or {})
+    result["printed"] = {k: v for k, v in printed.items() if k != "flags"}
+    result.setdefault("flags", []).extend(printed["flags"])
+    if any(f.get("severity") == "error" for f in printed["flags"]):
+        result["needsReview"] = True
 
 
 def _mark_reader_differences(result: dict) -> None:

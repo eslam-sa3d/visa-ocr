@@ -26,6 +26,10 @@ jobs:
       - run: python -m bandit -q -r app -ll -c bandit.yaml
       # known vulnerabilities in every pinned package
       - run: python -m pip_audit --strict --progress-spinner off -r requirements.txt
+      # the published API contract (docs/openapi.json) must be the API in this commit
+      - run: python tools/export_openapi.py --check
+      # the face models, checked against their pinned SHA-256, so the landmark and face-comparison tests run on the models
+      - run: python tools/fetch_models.py --face
       - run: python -m pytest -q --cov=app --cov-report=term --cov-fail-under=85
       - run: pip install rapidocr-onnxruntime==1.2.3
       - run: nproc && tesseract --version | head -1

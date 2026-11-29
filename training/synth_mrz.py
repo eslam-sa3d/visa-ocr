@@ -60,15 +60,23 @@ def main() -> None:
     ap.add_argument("--fonts", nargs="*", default=[f for f in DEFAULT_FONTS if Path(f).exists()])
     ap.add_argument("--val-ratio", type=float, default=0.05)
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--formats", default="TD3=2,TD2=1,TD1=1,MRVA=1,MRVB=1",
+                    help="share of each format, by weight. TD1 cards (residence permits, Green Card) are the weakest family: "
+                         "for a card-focused set use TD1=4,TD3=2,TD2=1,MRVA=1,MRVB=1")
     a = ap.parse_args()
     if not a.fonts:
         sys.exit("no usable font: pass --fonts (ideally an OCR-B font)")
     rng = random.Random(a.seed)
     (a.out / "images").mkdir(parents=True, exist_ok=True)
     train, val, n = [], [], 0
-    formats = ["TD3", "TD3", "TD2", "TD1", "MRVA", "MRVB"]
+    weights = {}
+    for part in a.formats.split(","):
+        name, _, w = part.partition("=")
+        if name.strip() not in ("TD1", "TD2", "TD3", "MRVA", "MRVB"):
+            sys.exit(f"unknown format {name!r} in --formats")
+        weights[name.strip()] = float(w or 1)
     while n < a.count:
-        fmt = rng.choice(formats)
+        fmt = rng.choices(list(weights), weights=list(weights.values()))[0]
         lines, _ = A.build(fmt, **A.rnd_case(rng, fmt))
         for line in lines:
             if n >= a.count:

@@ -30,6 +30,8 @@ LABELS: dict[str, list[str]] = {
     "occupation": [r"المهنة", r"المهنه", r"occupation", r"profession"],
     "birthPlace": [r"مكان الميلاد", r"place of birth"],
     "birthDate": [r"تاريخ الميلاد", r"date of birth", r"birth"],
+    "issueDate": [r"تاريخ الاصدار", r"تاريخ اصدار", r"تاريخ الاصدا", r"date of issue", r"issue date", r"issuing date",
+                  r"date of issuance"],
     "expiryDate": [r"تاريخ الانتهاء", r"تاريخ انتهاء", r"انتهاء", r"expiry", r"expiration", r"expires"],
     "issuePlace": [r"مكان الاصد\w*", r"place of issue"],       # OCR often garbles the last letter, so no word end
     "workPlace": [r"مكان العمل", r"place of work", r"work location"],
@@ -602,6 +604,14 @@ def _read_dates(c: _Card, auto_accept: bool) -> None:
                 c.flags.append(Flag("expiry_label_guessed", "error",
                                     "The expiry label could not be read; the date on the other 'date' line was used. Check it."))
                 break
+    issued = _find_value("issueDate", c.lines)
+    issued_date = parse_date(issued[0]) if issued else None
+    if issued_date is None:
+        below = _date_below_label("issueDate", c.lines)
+        if below:
+            issued, issued_date = (below[0][0], below[1]), below[0]
+    if issued and issued_date:
+        dates["issueDate"], c.scores["issueDate"] = issued_date, issued[1].get("score", 1.0)
     for field, (iso, cal) in dates.items():
         c.doc[field], c.doc[field.replace("Date", "Calendar")] = iso, cal
     for field in ("birthDate", "expiryDate"):
@@ -620,6 +630,13 @@ def _check_dates(c: _Card, today: date, auto_accept: bool) -> None:
                 c.flags.append(Flag("document_expired", "error", "The document has expired"))
         else:
             c.flags.append(hijri_expiry_flag(doc, today, auto_accept))
+    if doc.get("issueDate") and doc.get("issueCalendar") == "gregorian":
+        issued = doc["issueDate"]
+        if issued > today.isoformat() or (doc.get("expiryCalendar") == "gregorian" and issued >= doc.get("expiryDate", "9999")):
+            c.flags.append(Flag("issue_date_implausible", "warning",
+                                "The issue date is after today or not before the expiry date: it was probably misread."))
+            for k in ("issueDate", "issueCalendar"):
+                doc.pop(k, None)
     if doc.get("birthDate") and doc.get("birthCalendar") == "gregorian" and date.fromisoformat(doc["birthDate"]) > today:
         c.flags.append(Flag("birth_date_in_future", "error", "Date of birth is in the future"))
     from_number = doc.pop("_numberBirthDate", None)

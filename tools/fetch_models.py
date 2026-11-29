@@ -3,7 +3,10 @@
 models/ and record their SHA-256 in models/manifest.json. After this the service runs fully offline;
 copy the whole models/ folder to the air-gapped server.
 
-    python tools/fetch_models.py
+    python tools/fetch_models.py            # PaddleOCR models and the face models
+    python tools/fetch_models.py --face     # only the face models (YuNet and SFace, into models/face)
+
+The face models are checked against the SHA-256 pinned in app/face_models.py; a download that differs is deleted.
 """
 from __future__ import annotations
 
@@ -21,7 +24,33 @@ NAMES = {"PP-OCRv5_mobile_det": "TextDetection",
          "arabic_PP-OCRv5_mobile_rec": "TextRecognition"}
 
 
+def fetch_face_models() -> None:
+    import hashlib
+    import urllib.request
+    from app import face_models
+    folder = ROOT / "models" / "face"
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, url in face_models.SOURCES.items():
+        dst = folder / name
+        if dst.is_file() and face_models.sha256(dst) == face_models.PINNED[name]:
+            print(f"{name}: already present")
+            continue
+        print(f"downloading {name} ...")
+        tmp = dst.with_suffix(".part")
+        with urllib.request.urlopen(url, timeout=120) as r, open(tmp, "wb") as out:  # noqa: S310 - fixed https URL
+            shutil.copyfileobj(r, out)
+        got = hashlib.sha256(tmp.read_bytes()).hexdigest()
+        if got != face_models.PINNED[name]:
+            tmp.unlink()
+            sys.exit(f"{name}: SHA-256 {got} is not the pinned {face_models.PINNED[name]}; nothing kept")
+        tmp.replace(dst)
+        print(f"  {dst} (SHA-256 checked)")
+
+
 def main() -> None:
+    fetch_face_models()
+    if "--face" in sys.argv[1:]:
+        return
     import paddleocr
     manifest_path = ROOT / "models" / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))

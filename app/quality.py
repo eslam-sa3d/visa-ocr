@@ -165,6 +165,17 @@ def retake_message(reasons: list[str]) -> str:
     return RETAKE + "Take the photo again in good light, with the whole document sharp and flat in the frame."
 
 
+def retake_message_ar(reasons: list[str]) -> str:
+    """The same advice in Arabic (app/messages_ar.py)."""
+    from .messages_ar import DOCUMENT, DOCUMENT_DEFAULT
+    for reason in reasons:
+        if reason in DOCUMENT:
+            return DOCUMENT[reason]
+    return DOCUMENT_DEFAULT
+
+
 def retake(reasons: list[str]) -> dict:
-    """The block a result carries when the applicant should take the photo again."""
-    return {"recommended": True, "reasons": list(reasons), "message": retake_message(reasons)}
+    """The block a result carries when the applicant should take the photo again. "message" is English (as before);
+    "messages" has the same advice in English and Arabic, for the portal to show in the applicant's language."""
+    return {"recommended": True, "reasons": list(reasons), "message": retake_message(reasons),
+            "messages": {"en": retake_message(reasons), "ar": retake_message_ar(reasons)}}
