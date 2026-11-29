@@ -83,8 +83,8 @@ close them.
 
 Every item marked fixed was checked twice: by its own tests (548 pass, PostgreSQL 16 attached) and by probes against a
 running service, started in production mode through `docker-entrypoint.sh` as user 1000770000 in group 0, with keys and
-tenants from a file, AES-256-GCM, a signed manifest, metrics, a stream malware scanner and the audit log on stdout. 47 live
-probes pass. The probes found three gaps, fixed in the same change:
+tenants from a file, AES-256-GCM, a signed manifest, metrics, a stream malware scanner and the audit log on stdout. 51 live
+probes pass, and an API-only pod and a stand-alone worker were run against PostgreSQL. The probes found three gaps, fixed in the same change:
 
 | Gap found | Fix |
 |---|---|
