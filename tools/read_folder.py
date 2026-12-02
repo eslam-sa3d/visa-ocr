@@ -140,6 +140,10 @@ def make_labels(out: Path) -> int:
                 labels[r["file"]] = entry
     (out / "labels.json").write_text(json.dumps(labels, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"{len(labels)} confirmed documents written to {out / 'labels.json'}")
+    if not labels:
+        print("No row of sheet.csv is confirmed yet. Open review.html, confirm each document, click \"Save sheet\", and move "
+              f"the downloaded sheet.csv into {out} (replace the one there), then run this again.")
+        return 1
     return 0
 
 
