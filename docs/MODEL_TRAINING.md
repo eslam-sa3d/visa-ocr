@@ -127,8 +127,12 @@ on live traffic before activation.
 
 ## Card-focused retraining (TD1, compliance review 1.3)
 
-Residence cards with a three-line MRZ (TD1: Green Card, UK and EU permits, Gulf cards with an MRZ) are the weakest family
-on the generated set (69% fully correct, against 90% overall). The fix is more TD1 lines in the MRZ recogniser's training
+Re-measured on 2 Dec 2026 (build 2bd3b93, `E2E_SEED=5000 python tools/e2e_accuracy.py 12`): TD1 cards are now 46 of 48
+fully correct (96%), 0 wrong without review, so this retraining is not needed for generated cards. Keep it for when real
+cards score below 85%.
+
+Residence cards with a three-line MRZ (TD1: Green Card, UK and EU permits, Gulf cards with an MRZ) were the weakest family
+on the generated set (69% fully correct, against 90% overall, before the OCR-B model and the ensemble). The fix is more TD1 lines in the MRZ recogniser's training
 set, made from generated cards only:
 
 1. `python training/synth_mrz.py --out data/synth-td1 --count 20000 --formats TD1=4,TD3=2,TD2=1,MRVA=1,MRVB=1`
