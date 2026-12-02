@@ -1,8 +1,8 @@
 """Arabic texts of the retake messages, by reason code. The English texts are in app/photo.py (personal photo) and
 app/quality.py (document photo); the codes are the same, so the portal can show either language.
 
-These texts must be reviewed by a native speaker from the programme before go-live (docs/USER_MANUAL.md). A test checks
-that every English message has an Arabic one.
+All 43 texts were reviewed and approved by a native speaker on 2 Dec 2026, with no corrections. A changed or new text
+needs the same review before release. A test checks that every English message has an Arabic one.
 """
 from __future__ import annotations
 
