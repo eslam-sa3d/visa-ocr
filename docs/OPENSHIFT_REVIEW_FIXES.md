@@ -75,8 +75,8 @@ close them.
 | Cluster tests: several pods, KEDA, 10× and 20×, spikes, 12–24 h soak, pod and node loss, database failover, rolling deploy | Platform team with the developer | Needs the cluster |
 | Paddle path with real photos on the target CPU; `OCR_DEADLINE_SECONDS` | Developer on the target hardware | Needs the hardware |
 | App factory (A4); splitting the card parsers (`permits._by_layout` 82) and RapidOCR's page stage (50) | Developer, later | No security or decision effect: API pods already start no readers, and these functions read documents rather than decide acceptance |
-| RapidOCR 3.10 on real photos | Eslam, on the Mac | Generated documents do not show the real error rate (`docs/PERFORMANCE_TRIALS.md`) |
-| Second-reader contribution (A6) | Eslam, on the Mac | `tools/reader_contribution.py` on the next real-photo run's `results.jsonl` |
+| RapidOCR 3.10 on real photos | Engineering, on the development Mac | Generated documents do not show the real error rate (`docs/PERFORMANCE_TRIALS.md`) |
+| Second-reader contribution (A6) | Engineering, on the development Mac | `tools/reader_contribution.py` on the next real-photo run's `results.jsonl` |
 | Accuracy sign-off from the pilot; independent code review and penetration test | Business owner, outside party | Independence |
 
 ## Verification, 29 Nov 2026
