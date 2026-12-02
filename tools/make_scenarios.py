@@ -24,16 +24,20 @@ from app.mrz import check_digit, parse_mrz  # noqa: E402
 from app.visual_zone import saudi_id_check  # noqa: E402
 
 OUT = ROOT / "scenarios"
-FONT_DIRS = ["/usr/share/fonts/truetype/dejavu", "/System/Library/Fonts/Supplemental", "/Library/Fonts"]
+FONT_DIRS = ["/usr/share/fonts/truetype/dejavu", "/opt/homebrew/share/fonts", str(Path.home() / "Library/Fonts"),
+             "/Library/Fonts", "/System/Library/Fonts/Supplemental", "/System/Library/Fonts"]
+# when DejaVu is not installed (a Mac out of the box), the nearest fonts every Mac has
+FALLBACK = {"DejaVuSans.ttf": ["Arial.ttf", "Helvetica.ttc"], "DejaVuSansMono.ttf": ["Courier New.ttf", "Menlo.ttc"]}
 rng = random.Random(7)
 
 
 def font(name: str, size: int):
-    for d in FONT_DIRS:
-        p = Path(d) / name
-        if p.exists():
-            return ImageFont.truetype(str(p), size)
-    raise SystemExit(f"font {name} not found; install DejaVu fonts")
+    for candidate in [name] + FALLBACK.get(name, []):
+        for d in FONT_DIRS:
+            p = Path(d) / candidate
+            if p.exists():
+                return ImageFont.truetype(str(p), size)
+    raise SystemExit(f"font {name} not found; install DejaVu fonts (brew install --cask font-dejavu)")
 
 
 MONO, SANS = "DejaVuSansMono.ttf", "DejaVuSans.ttf"
