@@ -122,6 +122,10 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     result = calibrate(measure_folder(a.folder), a.margin, a.min_catch, a.min_good, a.min_bad)
     print("photos per folder: " + ", ".join(f"{k} {v}" for k, v in result["photos"].items()))
+    if not result["photos"].get("good"):
+        print(f"\nNo photos in {a.folder}/good. Put consented photos that meet the rules there (200 or more) and photos with "
+              "each fault in the folder named by its code (30 or more each), then run this again. Nothing was calibrated.")
+        return 1
     for code, e in result["checks"].items():
         rate = "no fault photos" if e["catchRate"] is None else f"catches {e['caught']} of {e['faultPhotos']} ({e['catchRate']:.0%})"
         print(f"{code:14s} {rate:32s} {'REFUSE' if e['refuse'] else 'doubt only'}")

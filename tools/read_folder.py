@@ -225,8 +225,10 @@ def main() -> int:
     a.out.chmod(0o700)
     if a.make_labels:
         return make_labels(a.out)
-    if a.review_page:
+    if a.review_page and (a.out / "sheet.csv").exists():
         return review_page(a.folder, a.out)
+    if a.review_page:
+        print("no sheet.csv yet: reading the folder first, then writing the review page", flush=True)
 
     results, sheet = a.out / "results.jsonl", a.out / "sheet.csv"
     rows: dict[str, dict] = {}
@@ -262,6 +264,8 @@ def main() -> int:
     text = summarise(rows)
     (a.out / "summary.txt").write_text(text, encoding="utf-8")
     print(text)
+    if a.review_page and (a.out / "sheet.csv").exists():
+        return review_page(a.folder, a.out)
     return 0
 
 
