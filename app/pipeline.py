@@ -16,7 +16,7 @@ from .engines import EngineUnavailable, get_engine_by_name
 from .engines.base import Engine, EngineOutput
 from .mrz import MrzError, check_score, parse_mrz, plausible_reading, second_mrz
 from .review import Applicant, apply_mrz_policy, compare_applicant
-from .validation import validate
+from .validation import Flag, validate
 from .permits import FOUND_FIELDS, parse_permit, says_it_is_a_passport
 from .visual_zone import gulf_evidence, hijri_expiry_flag, parse_gcc_id
 
@@ -39,9 +39,16 @@ def analyse_mrz(lines: list[str]) -> dict:
     """Parse and validate MRZ lines that are already text (no OCR involved)."""
     parsed = parse_mrz(lines)
     flags = validate(parsed)
+    conformance = parsed.conformance()
+    broken = [i for i in conformance["issues"] if i["severity"] == "error"]
+    if broken:
+        # A zone that breaks Doc 9303 as read was misread (or the document does not conform): a person checks it.
+        flags.append(Flag("icao9303_nonconformant", "error",
+                          "The MRZ as read breaks ICAO Doc 9303: " + "; ".join(f"{i['message']} ({i['part']})" for i in broken)
+                          + ". It was probably misread. Check the document."))
     # "mrz" carries the lines exactly as they were read (or pasted), so the caller can store or re-check them. When a look-alike
     # character was corrected, the corrected value is in "document" and the change is listed in document.correctedFields.
-    return {"document": parsed.to_dict(), "mrz": {"format": parsed.format, "lines": list(lines)},
+    return {"document": parsed.to_dict(), "mrz": {"format": parsed.format, "lines": list(lines), "icao9303": conformance},
             "flags": [f.to_dict() for f in flags], "needsReview": any(f.severity == "error" for f in flags)}
 
 

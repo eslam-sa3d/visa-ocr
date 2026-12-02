@@ -12,6 +12,7 @@ global baseline for passport extraction.
 """
 from __future__ import annotations
 
+from . import icao9303
 from .countries import country_name
 
 import re
@@ -106,6 +107,10 @@ class MrzResult:
             "repairedFields": self.repaired_fields,
             "valid": self.valid,
         }
+
+    def conformance(self) -> dict:
+        """ICAO Doc 9303 conformance of the zone, on the lines after look-alike characters were put right."""
+        return icao9303.summary(self.format, self.lines)
 
 
 @dataclass
@@ -309,6 +314,8 @@ def _parse_date(yymmdd: str, role: str, today: date) -> str | None:
         # Two-digit year: anything later than the current year is the previous century.
         year = 1900 + yy if yy > today.year % 100 else 2000 + yy
     else:
+        # Doc 9303 gives no century. 20xx is taken, and app/validation.py sends an expiry more than 20 years ahead to review
+        # (expiry_century_check): 99 may be 1999.
         year = 2000 + yy
     try:
         return date(year, mm, dd).isoformat()

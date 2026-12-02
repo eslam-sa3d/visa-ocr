@@ -168,7 +168,7 @@ def test_response_carries_the_mrz_lines_as_read():
     lines = ["P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<", "L898902C36UTO7408122F1204159ZE184226B<<<<<10"]
     from app.pipeline import analyse_mrz
     res = analyse_mrz(lines)
-    assert res["mrz"] == {"format": "TD3", "lines": lines}
+    assert res["mrz"]["format"] == "TD3" and res["mrz"]["lines"] == lines and res["mrz"]["icao9303"]["conforms"]
     from fastapi.testclient import TestClient
     import app.main as main
     body = TestClient(main.app).post("/v1/mrz/parse", json={"lines": lines}).json()
