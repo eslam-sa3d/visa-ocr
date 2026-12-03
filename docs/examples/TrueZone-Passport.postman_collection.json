@@ -1,0 +1,997 @@
+{
+ "info": {
+  "name": "TrueZone - Passport test data",
+  "description": "Passport requests with real responses captured from TrueZone build d6744b7. Fictional holder (SPECIMEN NORA SAMPLE). Set baseUrl and apiKey; upload files come from the test pack (tools/make_test_pack.py). Run each upload, then its result.",
+  "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+ },
+ "variable": [
+  {
+   "key": "baseUrl",
+   "value": "https://visa-ocr.sit.internal"
+  },
+  {
+   "key": "apiKey",
+   "value": ""
+  },
+  {
+   "key": "jobId",
+   "value": ""
+  }
+ ],
+ "item": [
+  {
+   "name": "Passport accepted (form data matches) - upload",
+   "request": {
+    "method": "POST",
+    "header": [
+     {
+      "key": "X-API-Key",
+      "value": "{{apiKey}}"
+     },
+     {
+      "key": "X-Correlation-ID",
+      "value": "APP-2026-000123"
+     },
+     {
+      "key": "Idempotency-Key",
+      "value": "APP-2026-000123-passport-1"
+     }
+    ],
+    "body": {
+     "mode": "formdata",
+     "formdata": [
+      {
+       "key": "files",
+       "type": "file",
+       "src": "test-pack/images/passport_td3.png"
+      },
+      {
+       "key": "expected_surname",
+       "value": "SPECIMEN",
+       "type": "text"
+      },
+      {
+       "key": "expected_given_names",
+       "value": "NORA SAMPLE",
+       "type": "text"
+      },
+      {
+       "key": "expected_nationality",
+       "value": "SAU",
+       "type": "text"
+      },
+      {
+       "key": "expected_document_number",
+       "value": "481937265",
+       "type": "text"
+      },
+      {
+       "key": "expected_birth_date",
+       "value": "1990-03-15",
+       "type": "text"
+      },
+      {
+       "key": "expected_expiry_date",
+       "value": "2031-06-14",
+       "type": "text"
+      }
+     ]
+    },
+    "url": {
+     "raw": "{{baseUrl}}/v1/passports/extract",
+     "host": [
+      "{{baseUrl}}"
+     ],
+     "path": [
+      "v1",
+      "passports",
+      "extract"
+     ]
+    }
+   },
+   "response": [
+    {
+     "name": "Passport accepted (form data matches)",
+     "originalRequest": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "X-API-Key",
+        "value": "{{apiKey}}"
+       },
+       {
+        "key": "X-Correlation-ID",
+        "value": "APP-2026-000123"
+       },
+       {
+        "key": "Idempotency-Key",
+        "value": "APP-2026-000123-passport-1"
+       }
+      ],
+      "body": {
+       "mode": "formdata",
+       "formdata": [
+        {
+         "key": "files",
+         "type": "file",
+         "src": "test-pack/images/passport_td3.png"
+        },
+        {
+         "key": "expected_surname",
+         "value": "SPECIMEN",
+         "type": "text"
+        },
+        {
+         "key": "expected_given_names",
+         "value": "NORA SAMPLE",
+         "type": "text"
+        },
+        {
+         "key": "expected_nationality",
+         "value": "SAU",
+         "type": "text"
+        },
+        {
+         "key": "expected_document_number",
+         "value": "481937265",
+         "type": "text"
+        },
+        {
+         "key": "expected_birth_date",
+         "value": "1990-03-15",
+         "type": "text"
+        },
+        {
+         "key": "expected_expiry_date",
+         "value": "2031-06-14",
+         "type": "text"
+        }
+       ]
+      },
+      "url": {
+       "raw": "{{baseUrl}}/v1/passports/extract",
+       "host": [
+        "{{baseUrl}}"
+       ],
+       "path": [
+        "v1",
+        "passports",
+        "extract"
+       ]
+      }
+     },
+     "status": "202",
+     "code": 202,
+     "_postman_previewlanguage": "json",
+     "header": [
+      {
+       "key": "Content-Type",
+       "value": "application/json"
+      }
+     ],
+     "body": "{\n \"jobId\": \"f13af3310c7643b7a4ec6aaebeb3c625\",\n \"status\": \"processing\",\n \"correlationId\": \"APP-2026-000123\"\n}"
+    }
+   ],
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "if (pm.response.code === 202) { pm.collectionVariables.set('jobId', pm.response.json().jobId); }"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "Passport accepted (form data matches) - result",
+   "request": {
+    "method": "GET",
+    "header": [
+     {
+      "key": "X-API-Key",
+      "value": "{{apiKey}}"
+     },
+     {
+      "key": "X-Correlation-ID",
+      "value": "APP-2026-000123"
+     }
+    ],
+    "url": {
+     "raw": "{{baseUrl}}/v1/jobs/{{jobId}}?wait=20",
+     "host": [
+      "{{baseUrl}}"
+     ],
+     "path": [
+      "v1",
+      "jobs",
+      "{{jobId}}"
+     ],
+     "query": [
+      {
+       "key": "wait",
+       "value": "20"
+      }
+     ]
+    }
+   },
+   "response": [
+    {
+     "name": "Passport accepted (form data matches) - result",
+     "originalRequest": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "X-API-Key",
+        "value": "{{apiKey}}"
+       },
+       {
+        "key": "X-Correlation-ID",
+        "value": "APP-2026-000123"
+       }
+      ],
+      "url": {
+       "raw": "{{baseUrl}}/v1/jobs/{{jobId}}?wait=20",
+       "host": [
+        "{{baseUrl}}"
+       ],
+       "path": [
+        "v1",
+        "jobs",
+        "{{jobId}}"
+       ],
+       "query": [
+        {
+         "key": "wait",
+         "value": "20"
+        }
+       ]
+      }
+     },
+     "status": "200",
+     "code": 200,
+     "_postman_previewlanguage": "json",
+     "header": [
+      {
+       "key": "Content-Type",
+       "value": "application/json"
+      }
+     ],
+     "body": "{\n \"jobId\": \"f13af3310c7643b7a4ec6aaebeb3c625\",\n \"correlationId\": \"APP-2026-000123\",\n \"status\": \"done\",\n \"createdAt\": \"2026-12-03T08:51:55.525141+00:00\",\n \"result\": {\n  \"document\": {\n   \"format\": \"TD3\",\n   \"kind\": \"passport\",\n   \"typeCode\": \"P\",\n   \"issuingState\": \"SAU\",\n   \"issuingStateName\": \"Saudi Arabia\",\n   \"surname\": \"SPECIMEN\",\n   \"givenNames\": \"NORA SAMPLE\",\n   \"documentNumber\": \"481937265\",\n   \"nationality\": \"SAU\",\n   \"nationalityName\": \"Saudi Arabia\",\n   \"birthDate\": \"1990-03-15\",\n   \"sex\": \"F\",\n   \"expiryDate\": \"2031-06-14\",\n   \"optionalData\": \"\",\n   \"optionalData2\": \"\",\n   \"checks\": {\n    \"document_number\": true,\n    \"birth_date\": true,\n    \"expiry_date\": true,\n    \"optional_data\": true,\n    \"composite\": true\n   },\n   \"correctedFields\": [],\n   \"repairedFields\": [],\n   \"valid\": true\n  },\n  \"mrz\": {\n   \"format\": \"TD3\",\n   \"lines\": [\n    \"P<SAUSPECIMEN<<NORA<SAMPLE<<<<<<<<<<<<<<<<<<\",\n    \"4819372659SAU9003152F3106143<<<<<<<<<<<<<<<8\"\n   ],\n   \"icao9303\": {\n    \"edition\": \"Doc 9303, eighth edition (2021)\",\n    \"conforms\": true,\n    \"issues\": []\n   }\n  },\n  \"flags\": [],\n  \"needsReview\": false,\n  \"fieldStatus\": {\n   \"names\": \"confirmed by form\",\n   \"nationality\": \"confirmed by form\",\n   \"sex\": \"both readers agree\",\n   \"issuingState\": \"both readers agree\",\n   \"documentType\": \"both readers agree\"\n  },\n  \"confidence\": {\n   \"mrz\": null\n  },\n  \"engine\": \"ensemble\",\n  \"fields\": {},\n  \"readers\": {\n   \"tesseract\": true,\n   \"rapidocr\": true,\n   \"seconds\": {\n    \"tesseract\": 0.4,\n    \"rapidocr\": 0.43,\n    \"pageText\": 0.73\n   },\n   \"agree\": \"fields: documentNumber, nationality, sex, issuingState, documentType, names\",\n   \"differences\": [\n    {\n     \"line\": 1,\n     \"position\": 17,\n     \"tesseract\": \"0\",\n     \"rapidocr\": \"O\"\n    },\n    {\n     \"line\": 2,\n     \"position\": 16,\n     \"tesseract\": \"O\",\n     \"rapidocr\": \"0\"\n    }\n   ],\n   \"rapidocrLine2Only\": false\n  },\n  \"printed\": {\n   \"fields\": {},\n   \"confidence\": {},\n   \"reviewRequired\": true,\n   \"status\": \"none_found\"\n  },\n  \"timings\": {\n   \"clarityCheck\": 0.03,\n   \"quickLook\": 2.8,\n   \"paddle\": 0.0,\n   \"readers\": 3.96,\n   \"total\": 3.99\n  }\n },\n \"error\": null\n}"
+    }
+   ]
+  },
+  {
+   "name": "Passport sent to review (surname differs) - upload",
+   "request": {
+    "method": "POST",
+    "header": [
+     {
+      "key": "X-API-Key",
+      "value": "{{apiKey}}"
+     },
+     {
+      "key": "X-Correlation-ID",
+      "value": "APP-2026-000123"
+     }
+    ],
+    "body": {
+     "mode": "formdata",
+     "formdata": [
+      {
+       "key": "files",
+       "type": "file",
+       "src": "test-pack/images/passport_td3.png"
+      },
+      {
+       "key": "expected_surname",
+       "value": "SOMEONE",
+       "type": "text"
+      },
+      {
+       "key": "expected_given_names",
+       "value": "NORA SAMPLE",
+       "type": "text"
+      },
+      {
+       "key": "expected_nationality",
+       "value": "SAU",
+       "type": "text"
+      },
+      {
+       "key": "expected_document_number",
+       "value": "481937265",
+       "type": "text"
+      },
+      {
+       "key": "expected_birth_date",
+       "value": "1990-03-15",
+       "type": "text"
+      },
+      {
+       "key": "expected_expiry_date",
+       "value": "2031-06-14",
+       "type": "text"
+      }
+     ]
+    },
+    "url": {
+     "raw": "{{baseUrl}}/v1/passports/extract",
+     "host": [
+      "{{baseUrl}}"
+     ],
+     "path": [
+      "v1",
+      "passports",
+      "extract"
+     ]
+    }
+   },
+   "response": [
+    {
+     "name": "Passport sent to review (surname differs)",
+     "originalRequest": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "X-API-Key",
+        "value": "{{apiKey}}"
+       },
+       {
+        "key": "X-Correlation-ID",
+        "value": "APP-2026-000123"
+       }
+      ],
+      "body": {
+       "mode": "formdata",
+       "formdata": [
+        {
+         "key": "files",
+         "type": "file",
+         "src": "test-pack/images/passport_td3.png"
+        },
+        {
+         "key": "expected_surname",
+         "value": "SOMEONE",
+         "type": "text"
+        },
+        {
+         "key": "expected_given_names",
+         "value": "NORA SAMPLE",
+         "type": "text"
+        },
+        {
+         "key": "expected_nationality",
+         "value": "SAU",
+         "type": "text"
+        },
+        {
+         "key": "expected_document_number",
+         "value": "481937265",
+         "type": "text"
+        },
+        {
+         "key": "expected_birth_date",
+         "value": "1990-03-15",
+         "type": "text"
+        },
+        {
+         "key": "expected_expiry_date",
+         "value": "2031-06-14",
+         "type": "text"
+        }
+       ]
+      },
+      "url": {
+       "raw": "{{baseUrl}}/v1/passports/extract",
+       "host": [
+        "{{baseUrl}}"
+       ],
+       "path": [
+        "v1",
+        "passports",
+        "extract"
+       ]
+      }
+     },
+     "status": "202",
+     "code": 202,
+     "_postman_previewlanguage": "json",
+     "header": [
+      {
+       "key": "Content-Type",
+       "value": "application/json"
+      }
+     ],
+     "body": "{\n \"jobId\": \"fc73adb3295341e896e90dd13ec1af7c\",\n \"status\": \"processing\",\n \"correlationId\": \"APP-2026-000123\"\n}"
+    }
+   ],
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "if (pm.response.code === 202) { pm.collectionVariables.set('jobId', pm.response.json().jobId); }"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "Passport sent to review (surname differs) - result",
+   "request": {
+    "method": "GET",
+    "header": [
+     {
+      "key": "X-API-Key",
+      "value": "{{apiKey}}"
+     },
+     {
+      "key": "X-Correlation-ID",
+      "value": "APP-2026-000123"
+     }
+    ],
+    "url": {
+     "raw": "{{baseUrl}}/v1/jobs/{{jobId}}?wait=20",
+     "host": [
+      "{{baseUrl}}"
+     ],
+     "path": [
+      "v1",
+      "jobs",
+      "{{jobId}}"
+     ],
+     "query": [
+      {
+       "key": "wait",
+       "value": "20"
+      }
+     ]
+    }
+   },
+   "response": [
+    {
+     "name": "Passport sent to review (surname differs) - result",
+     "originalRequest": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "X-API-Key",
+        "value": "{{apiKey}}"
+       },
+       {
+        "key": "X-Correlation-ID",
+        "value": "APP-2026-000123"
+       }
+      ],
+      "url": {
+       "raw": "{{baseUrl}}/v1/jobs/{{jobId}}?wait=20",
+       "host": [
+        "{{baseUrl}}"
+       ],
+       "path": [
+        "v1",
+        "jobs",
+        "{{jobId}}"
+       ],
+       "query": [
+        {
+         "key": "wait",
+         "value": "20"
+        }
+       ]
+      }
+     },
+     "status": "200",
+     "code": 200,
+     "_postman_previewlanguage": "json",
+     "header": [
+      {
+       "key": "Content-Type",
+       "value": "application/json"
+      }
+     ],
+     "body": "{\n \"jobId\": \"fc73adb3295341e896e90dd13ec1af7c\",\n \"correlationId\": \"APP-2026-000123\",\n \"status\": \"done\",\n \"createdAt\": \"2026-12-03T08:51:59.963078+00:00\",\n \"result\": {\n  \"document\": {\n   \"format\": \"TD3\",\n   \"kind\": \"passport\",\n   \"typeCode\": \"P\",\n   \"issuingState\": \"SAU\",\n   \"issuingStateName\": \"Saudi Arabia\",\n   \"surname\": \"SPECIMEN\",\n   \"givenNames\": \"NORA SAMPLE\",\n   \"documentNumber\": \"481937265\",\n   \"nationality\": \"SAU\",\n   \"nationalityName\": \"Saudi Arabia\",\n   \"birthDate\": \"1990-03-15\",\n   \"sex\": \"F\",\n   \"expiryDate\": \"2031-06-14\",\n   \"optionalData\": \"\",\n   \"optionalData2\": \"\",\n   \"checks\": {\n    \"document_number\": true,\n    \"birth_date\": true,\n    \"expiry_date\": true,\n    \"optional_data\": true,\n    \"composite\": true\n   },\n   \"correctedFields\": [],\n   \"repairedFields\": [],\n   \"valid\": true\n  },\n  \"mrz\": {\n   \"format\": \"TD3\",\n   \"lines\": [\n    \"P<SAUSPECIMEN<<NORA<SAMPLE<<<<<<<<<<<<<<<<<<\",\n    \"4819372659SAU9003152F3106143<<<<<<<<<<<<<<<8\"\n   ],\n   \"icao9303\": {\n    \"edition\": \"Doc 9303, eighth edition (2021)\",\n    \"conforms\": true,\n    \"issues\": []\n   }\n  },\n  \"flags\": [\n   {\n    \"code\": \"applicant_name_mismatch\",\n    \"severity\": \"error\",\n    \"message\": \"Form name 'SOMEONE NORA SAMPLE' does not match the document name 'SPECIMEN NORA SAMPLE'\"\n   }\n  ],\n  \"needsReview\": true,\n  \"fieldStatus\": {\n   \"names\": \"both readers agree\",\n   \"nationality\": \"confirmed by form\",\n   \"sex\": \"both readers agree\",\n   \"issuingState\": \"both readers agree\",\n   \"documentType\": \"both readers agree\"\n  },\n  \"confidence\": {\n   \"mrz\": null\n  },\n  \"engine\": \"ensemble\",\n  \"fields\": {},\n  \"readers\": {\n   \"tesseract\": true,\n   \"rapidocr\": true,\n   \"seconds\": {\n    \"rapidocr\": 0.3,\n    \"tesseract\": 0.46\n   },\n   \"agree\": \"fields: documentNumber, nationality, sex, issuingState, documentType, names\",\n   \"differences\": [\n    {\n     \"line\": 1,\n     \"position\": 17,\n     \"tesseract\": \"0\",\n     \"rapidocr\": \"O\"\n    },\n    {\n     \"line\": 2,\n     \"position\": 16,\n     \"tesseract\": \"O\",\n     \"rapidocr\": \"0\"\n    }\n   ],\n   \"rapidocrLine2Only\": false\n  },\n  \"printed\": {\n   \"fields\": {},\n   \"confidence\": {},\n   \"reviewRequired\": true,\n   \"status\": \"not_read\"\n  },\n  \"timings\": {\n   \"clarityCheck\": 0.03,\n   \"quickLook\": 0.52,\n   \"readers\": 0.52,\n   \"total\": 0.54\n  }\n },\n \"error\": null\n}"
+    }
+   ]
+  },
+  {
+   "name": "Blurred passport refused (retake) - upload",
+   "request": {
+    "method": "POST",
+    "header": [
+     {
+      "key": "X-API-Key",
+      "value": "{{apiKey}}"
+     },
+     {
+      "key": "X-Correlation-ID",
+      "value": "APP-2026-000123"
+     }
+    ],
+    "body": {
+     "mode": "formdata",
+     "formdata": [
+      {
+       "key": "files",
+       "type": "file",
+       "src": "test-pack/images/passport_td3_blurred.jpg"
+      },
+      {
+       "key": "expected_surname",
+       "value": "SPECIMEN",
+       "type": "text"
+      },
+      {
+       "key": "expected_given_names",
+       "value": "NORA SAMPLE",
+       "type": "text"
+      },
+      {
+       "key": "expected_nationality",
+       "value": "SAU",
+       "type": "text"
+      },
+      {
+       "key": "expected_document_number",
+       "value": "481937265",
+       "type": "text"
+      },
+      {
+       "key": "expected_birth_date",
+       "value": "1990-03-15",
+       "type": "text"
+      },
+      {
+       "key": "expected_expiry_date",
+       "value": "2031-06-14",
+       "type": "text"
+      }
+     ]
+    },
+    "url": {
+     "raw": "{{baseUrl}}/v1/passports/extract",
+     "host": [
+      "{{baseUrl}}"
+     ],
+     "path": [
+      "v1",
+      "passports",
+      "extract"
+     ]
+    }
+   },
+   "response": [
+    {
+     "name": "Blurred passport refused (retake)",
+     "originalRequest": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "X-API-Key",
+        "value": "{{apiKey}}"
+       },
+       {
+        "key": "X-Correlation-ID",
+        "value": "APP-2026-000123"
+       }
+      ],
+      "body": {
+       "mode": "formdata",
+       "formdata": [
+        {
+         "key": "files",
+         "type": "file",
+         "src": "test-pack/images/passport_td3_blurred.jpg"
+        },
+        {
+         "key": "expected_surname",
+         "value": "SPECIMEN",
+         "type": "text"
+        },
+        {
+         "key": "expected_given_names",
+         "value": "NORA SAMPLE",
+         "type": "text"
+        },
+        {
+         "key": "expected_nationality",
+         "value": "SAU",
+         "type": "text"
+        },
+        {
+         "key": "expected_document_number",
+         "value": "481937265",
+         "type": "text"
+        },
+        {
+         "key": "expected_birth_date",
+         "value": "1990-03-15",
+         "type": "text"
+        },
+        {
+         "key": "expected_expiry_date",
+         "value": "2031-06-14",
+         "type": "text"
+        }
+       ]
+      },
+      "url": {
+       "raw": "{{baseUrl}}/v1/passports/extract",
+       "host": [
+        "{{baseUrl}}"
+       ],
+       "path": [
+        "v1",
+        "passports",
+        "extract"
+       ]
+      }
+     },
+     "status": "422",
+     "code": 422,
+     "_postman_previewlanguage": "json",
+     "header": [
+      {
+       "key": "Content-Type",
+       "value": "application/json"
+      }
+     ],
+     "body": "{\n \"detail\": {\n  \"code\": \"image_unclear\",\n  \"message\": \"The photo is blurred. Hold the phone steady, wait for it to focus on the document, and take the photo again.\",\n  \"retake\": {\n   \"recommended\": true,\n   \"reasons\": [\n    \"blurred\"\n   ],\n   \"message\": \"The photo is blurred. Hold the phone steady, wait for it to focus on the document, and take the photo again.\",\n   \"messages\": {\n    \"en\": \"The photo is blurred. Hold the phone steady, wait for it to focus on the document, and take the photo again.\",\n    \"ar\": \"الصورة غير واضحة. ثبّت الهاتف وانتظر حتى يُركّز على المستند، ثم التقط الصورة مرة أخرى.\"\n   }\n  },\n  \"quality\": {\n   \"clear\": false,\n   \"width\": 2000,\n   \"height\": 1382,\n   \"sharpness\": 0.9,\n   \"brightness\": 224.5,\n   \"contrast\": 16.1,\n   \"glare\": 0.0,\n   \"issues\": [\n    \"blurred\"\n   ],\n   \"doubts\": [\n    \"low_contrast\"\n   ]\n  }\n }\n}"
+    }
+   ],
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "if (pm.response.code === 202) { pm.collectionVariables.set('jobId', pm.response.json().jobId); }"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "Card on the passport route (fails) - upload",
+   "request": {
+    "method": "POST",
+    "header": [
+     {
+      "key": "X-API-Key",
+      "value": "{{apiKey}}"
+     },
+     {
+      "key": "X-Correlation-ID",
+      "value": "APP-2026-000123"
+     }
+    ],
+    "body": {
+     "mode": "formdata",
+     "formdata": [
+      {
+       "key": "files",
+       "type": "file",
+       "src": "test-pack/images/card_td1.png"
+      }
+     ]
+    },
+    "url": {
+     "raw": "{{baseUrl}}/v1/passports/extract",
+     "host": [
+      "{{baseUrl}}"
+     ],
+     "path": [
+      "v1",
+      "passports",
+      "extract"
+     ]
+    }
+   },
+   "response": [
+    {
+     "name": "Card on the passport route (fails)",
+     "originalRequest": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "X-API-Key",
+        "value": "{{apiKey}}"
+       },
+       {
+        "key": "X-Correlation-ID",
+        "value": "APP-2026-000123"
+       }
+      ],
+      "body": {
+       "mode": "formdata",
+       "formdata": [
+        {
+         "key": "files",
+         "type": "file",
+         "src": "test-pack/images/card_td1.png"
+        }
+       ]
+      },
+      "url": {
+       "raw": "{{baseUrl}}/v1/passports/extract",
+       "host": [
+        "{{baseUrl}}"
+       ],
+       "path": [
+        "v1",
+        "passports",
+        "extract"
+       ]
+      }
+     },
+     "status": "202",
+     "code": 202,
+     "_postman_previewlanguage": "json",
+     "header": [
+      {
+       "key": "Content-Type",
+       "value": "application/json"
+      }
+     ],
+     "body": "{\n \"jobId\": \"694ed2c7c4df44aab0d50843bd34885e\",\n \"status\": \"processing\",\n \"correlationId\": \"APP-2026-000123\"\n}"
+    }
+   ],
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "if (pm.response.code === 202) { pm.collectionVariables.set('jobId', pm.response.json().jobId); }"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "Card on the passport route (fails) - result",
+   "request": {
+    "method": "GET",
+    "header": [
+     {
+      "key": "X-API-Key",
+      "value": "{{apiKey}}"
+     },
+     {
+      "key": "X-Correlation-ID",
+      "value": "APP-2026-000123"
+     }
+    ],
+    "url": {
+     "raw": "{{baseUrl}}/v1/jobs/{{jobId}}?wait=20",
+     "host": [
+      "{{baseUrl}}"
+     ],
+     "path": [
+      "v1",
+      "jobs",
+      "{{jobId}}"
+     ],
+     "query": [
+      {
+       "key": "wait",
+       "value": "20"
+      }
+     ]
+    }
+   },
+   "response": [
+    {
+     "name": "Card on the passport route (fails) - result",
+     "originalRequest": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "X-API-Key",
+        "value": "{{apiKey}}"
+       },
+       {
+        "key": "X-Correlation-ID",
+        "value": "APP-2026-000123"
+       }
+      ],
+      "url": {
+       "raw": "{{baseUrl}}/v1/jobs/{{jobId}}?wait=20",
+       "host": [
+        "{{baseUrl}}"
+       ],
+       "path": [
+        "v1",
+        "jobs",
+        "{{jobId}}"
+       ],
+       "query": [
+        {
+         "key": "wait",
+         "value": "20"
+        }
+       ]
+      }
+     },
+     "status": "200",
+     "code": 200,
+     "_postman_previewlanguage": "json",
+     "header": [
+      {
+       "key": "Content-Type",
+       "value": "application/json"
+      }
+     ],
+     "body": "{\n \"jobId\": \"694ed2c7c4df44aab0d50843bd34885e\",\n \"correlationId\": \"APP-2026-000123\",\n \"status\": \"failed\",\n \"createdAt\": \"2026-12-03T08:52:01.065864+00:00\",\n \"result\": null,\n \"error\": {\n  \"code\": \"not_a_passport\",\n  \"message\": \"This is not the photo page of a passport. Take a photo of the passport page that shows your photo and has two long lines of letters and '<' at the bottom.\",\n  \"retake\": {\n   \"recommended\": true,\n   \"reasons\": [\n    \"not_a_passport\"\n   ],\n   \"message\": \"This is not the photo page of a passport. Take a photo of the passport page that shows your photo and has two long lines of letters and '<' at the bottom.\",\n   \"messages\": {\n    \"en\": \"This is not the photo page of a passport. Take a photo of the passport page that shows your photo and has two long lines of letters and '<' at the bottom.\",\n    \"ar\": \"هذه ليست صفحة البيانات في جواز السفر. التقط صورة لصفحة الجواز التي تحمل صورتك وفي أسفلها سطران طويلان من الحروف وعلامات '<'.\"\n   }\n  }\n }\n}"
+    }
+   ]
+  },
+  {
+   "name": "MRZ parse - valid passport zone",
+   "request": {
+    "method": "POST",
+    "header": [
+     {
+      "key": "X-API-Key",
+      "value": "{{apiKey}}"
+     },
+     {
+      "key": "X-Correlation-ID",
+      "value": "APP-2026-000123"
+     },
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     }
+    ],
+    "body": {
+     "mode": "raw",
+     "raw": "{\n \"lines\": [\n  \"P<SAUSPECIMEN<<NORA<SAMPLE<<<<<<<<<<<<<<<<<<\",\n  \"4819372659SAU9003152F3106143<<<<<<<<<<<<<<<8\"\n ],\n \"expected_surname\": \"SPECIMEN\",\n \"expected_given_names\": \"NORA SAMPLE\",\n \"expected_nationality\": \"SAU\",\n \"expected_document_number\": \"481937265\",\n \"expected_birth_date\": \"1990-03-15\",\n \"expected_expiry_date\": \"2031-06-14\"\n}"
+    },
+    "url": {
+     "raw": "{{baseUrl}}/v1/mrz/parse",
+     "host": [
+      "{{baseUrl}}"
+     ],
+     "path": [
+      "v1",
+      "mrz",
+      "parse"
+     ]
+    }
+   },
+   "response": [
+    {
+     "name": "MRZ parse - valid passport zone",
+     "originalRequest": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "X-API-Key",
+        "value": "{{apiKey}}"
+       },
+       {
+        "key": "X-Correlation-ID",
+        "value": "APP-2026-000123"
+       },
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\n \"lines\": [\n  \"P<SAUSPECIMEN<<NORA<SAMPLE<<<<<<<<<<<<<<<<<<\",\n  \"4819372659SAU9003152F3106143<<<<<<<<<<<<<<<8\"\n ],\n \"expected_surname\": \"SPECIMEN\",\n \"expected_given_names\": \"NORA SAMPLE\",\n \"expected_nationality\": \"SAU\",\n \"expected_document_number\": \"481937265\",\n \"expected_birth_date\": \"1990-03-15\",\n \"expected_expiry_date\": \"2031-06-14\"\n}"
+      },
+      "url": {
+       "raw": "{{baseUrl}}/v1/mrz/parse",
+       "host": [
+        "{{baseUrl}}"
+       ],
+       "path": [
+        "v1",
+        "mrz",
+        "parse"
+       ]
+      }
+     },
+     "status": "200",
+     "code": 200,
+     "_postman_previewlanguage": "json",
+     "header": [
+      {
+       "key": "Content-Type",
+       "value": "application/json"
+      }
+     ],
+     "body": "{\n \"document\": {\n  \"format\": \"TD3\",\n  \"kind\": \"passport\",\n  \"typeCode\": \"P\",\n  \"issuingState\": \"SAU\",\n  \"issuingStateName\": \"Saudi Arabia\",\n  \"surname\": \"SPECIMEN\",\n  \"givenNames\": \"NORA SAMPLE\",\n  \"documentNumber\": \"481937265\",\n  \"nationality\": \"SAU\",\n  \"nationalityName\": \"Saudi Arabia\",\n  \"birthDate\": \"1990-03-15\",\n  \"sex\": \"F\",\n  \"expiryDate\": \"2031-06-14\",\n  \"optionalData\": \"\",\n  \"optionalData2\": \"\",\n  \"checks\": {\n   \"document_number\": true,\n   \"birth_date\": true,\n   \"expiry_date\": true,\n   \"optional_data\": true,\n   \"composite\": true\n  },\n  \"correctedFields\": [],\n  \"repairedFields\": [],\n  \"valid\": true\n },\n \"mrz\": {\n  \"format\": \"TD3\",\n  \"lines\": [\n   \"P<SAUSPECIMEN<<NORA<SAMPLE<<<<<<<<<<<<<<<<<<\",\n   \"4819372659SAU9003152F3106143<<<<<<<<<<<<<<<8\"\n  ],\n  \"icao9303\": {\n   \"edition\": \"Doc 9303, eighth edition (2021)\",\n   \"conforms\": true,\n   \"issues\": []\n  }\n },\n \"flags\": [],\n \"needsReview\": false\n}"
+    }
+   ]
+  },
+  {
+   "name": "MRZ parse - check digit fails",
+   "request": {
+    "method": "POST",
+    "header": [
+     {
+      "key": "X-API-Key",
+      "value": "{{apiKey}}"
+     },
+     {
+      "key": "X-Correlation-ID",
+      "value": "APP-2026-000123"
+     },
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     }
+    ],
+    "body": {
+     "mode": "raw",
+     "raw": "{\n \"lines\": [\n  \"P<SAUSPECIMEN<<NORA<SAMPLE<<<<<<<<<<<<<<<<<<\",\n  \"5819372659SAU9003152F3106143<<<<<<<<<<<<<<<8\"\n ]\n}"
+    },
+    "url": {
+     "raw": "{{baseUrl}}/v1/mrz/parse",
+     "host": [
+      "{{baseUrl}}"
+     ],
+     "path": [
+      "v1",
+      "mrz",
+      "parse"
+     ]
+    }
+   },
+   "response": [
+    {
+     "name": "MRZ parse - check digit fails",
+     "originalRequest": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "X-API-Key",
+        "value": "{{apiKey}}"
+       },
+       {
+        "key": "X-Correlation-ID",
+        "value": "APP-2026-000123"
+       },
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\n \"lines\": [\n  \"P<SAUSPECIMEN<<NORA<SAMPLE<<<<<<<<<<<<<<<<<<\",\n  \"5819372659SAU9003152F3106143<<<<<<<<<<<<<<<8\"\n ]\n}"
+      },
+      "url": {
+       "raw": "{{baseUrl}}/v1/mrz/parse",
+       "host": [
+        "{{baseUrl}}"
+       ],
+       "path": [
+        "v1",
+        "mrz",
+        "parse"
+       ]
+      }
+     },
+     "status": "200",
+     "code": 200,
+     "_postman_previewlanguage": "json",
+     "header": [
+      {
+       "key": "Content-Type",
+       "value": "application/json"
+      }
+     ],
+     "body": "{\n \"document\": {\n  \"format\": \"TD3\",\n  \"kind\": \"passport\",\n  \"typeCode\": \"P\",\n  \"issuingState\": \"SAU\",\n  \"issuingStateName\": \"Saudi Arabia\",\n  \"surname\": \"SPECIMEN\",\n  \"givenNames\": \"NORA SAMPLE\",\n  \"documentNumber\": \"58193726S\",\n  \"nationality\": \"SAU\",\n  \"nationalityName\": \"Saudi Arabia\",\n  \"birthDate\": \"1990-03-15\",\n  \"sex\": \"F\",\n  \"expiryDate\": \"2031-06-14\",\n  \"optionalData\": \"\",\n  \"optionalData2\": \"\",\n  \"checks\": {\n   \"document_number\": false,\n   \"birth_date\": true,\n   \"expiry_date\": true,\n   \"optional_data\": true,\n   \"composite\": true\n  },\n  \"correctedFields\": [],\n  \"repairedFields\": [\n   \"documentNumber:581937265->58193726S\"\n  ],\n  \"valid\": false\n },\n \"mrz\": {\n  \"format\": \"TD3\",\n  \"lines\": [\n   \"P<SAUSPECIMEN<<NORA<SAMPLE<<<<<<<<<<<<<<<<<<\",\n   \"5819372659SAU9003152F3106143<<<<<<<<<<<<<<<8\"\n  ],\n  \"icao9303\": {\n   \"edition\": \"Doc 9303, eighth edition (2021)\",\n   \"conforms\": true,\n   \"issues\": []\n  }\n },\n \"flags\": [\n  {\n   \"code\": \"mrz_checksum_failed\",\n   \"severity\": \"error\",\n   \"message\": \"Check digit failed: document_number\"\n  },\n  {\n   \"code\": \"mrz_field_repaired\",\n   \"severity\": \"error\",\n   \"message\": \"The check digit failed and the field was repaired by swapping look-alike characters (documentNumber:581937265->58193726S). A person must confirm it against the document.\"\n  }\n ],\n \"needsReview\": true\n}"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,515 @@
+{
+ "1_accepted_with_form_data": {
+  "request": {
+   "method": "POST",
+   "path": "/v1/passports/extract",
+   "headers": {
+    "X-Correlation-ID": "APP-2026-000123",
+    "Idempotency-Key": "APP-2026-000123-passport-1"
+   },
+   "form": {
+    "expected_surname": "SPECIMEN",
+    "expected_given_names": "NORA SAMPLE",
+    "expected_nationality": "SAU",
+    "expected_document_number": "481937265",
+    "expected_birth_date": "1990-03-15",
+    "expected_expiry_date": "2031-06-14"
+   },
+   "file": "passport_td3.png"
+  },
+  "response": {
+   "status": 202,
+   "body": {
+    "jobId": "f13af3310c7643b7a4ec6aaebeb3c625",
+    "status": "processing",
+    "correlationId": "APP-2026-000123"
+   }
+  },
+  "result": {
+   "request": {
+    "method": "GET",
+    "path": "/v1/jobs/{jobId}?wait=20"
+   },
+   "response": {
+    "status": 200,
+    "body": {
+     "jobId": "f13af3310c7643b7a4ec6aaebeb3c625",
+     "correlationId": "APP-2026-000123",
+     "status": "done",
+     "createdAt": "2026-12-03T08:51:55.525141+00:00",
+     "result": {
+      "document": {
+       "format": "TD3",
+       "kind": "passport",
+       "typeCode": "P",
+       "issuingState": "SAU",
+       "issuingStateName": "Saudi Arabia",
+       "surname": "SPECIMEN",
+       "givenNames": "NORA SAMPLE",
+       "documentNumber": "481937265",
+       "nationality": "SAU",
+       "nationalityName": "Saudi Arabia",
+       "birthDate": "1990-03-15",
+       "sex": "F",
+       "expiryDate": "2031-06-14",
+       "optionalData": "",
+       "optionalData2": "",
+       "checks": {
+        "document_number": true,
+        "birth_date": true,
+        "expiry_date": true,
+        "optional_data": true,
+        "composite": true
+       },
+       "correctedFields": [],
+       "repairedFields": [],
+       "valid": true
+      },
+      "mrz": {
+       "format": "TD3",
+       "lines": [
+        "P<SAUSPECIMEN<<NORA<SAMPLE<<<<<<<<<<<<<<<<<<",
+        "4819372659SAU9003152F3106143<<<<<<<<<<<<<<<8"
+       ],
+       "icao9303": {
+        "edition": "Doc 9303, eighth edition (2021)",
+        "conforms": true,
+        "issues": []
+       }
+      },
+      "flags": [],
+      "needsReview": false,
+      "fieldStatus": {
+       "names": "confirmed by form",
+       "nationality": "confirmed by form",
+       "sex": "both readers agree",
+       "issuingState": "both readers agree",
+       "documentType": "both readers agree"
+      },
+      "confidence": {
+       "mrz": null
+      },
+      "engine": "ensemble",
+      "fields": {},
+      "readers": {
+       "tesseract": true,
+       "rapidocr": true,
+       "seconds": {
+        "tesseract": 0.4,
+        "rapidocr": 0.43,
+        "pageText": 0.73
+       },
+       "agree": "fields: documentNumber, nationality, sex, issuingState, documentType, names",
+       "differences": [
+        {
+         "line": 1,
+         "position": 17,
+         "tesseract": "0",
+         "rapidocr": "O"
+        },
+        {
+         "line": 2,
+         "position": 16,
+         "tesseract": "O",
+         "rapidocr": "0"
+        }
+       ],
+       "rapidocrLine2Only": false
+      },
+      "printed": {
+       "fields": {},
+       "confidence": {},
+       "reviewRequired": true,
+       "status": "none_found"
+      },
+      "timings": {
+       "clarityCheck": 0.03,
+       "quickLook": 2.8,
+       "paddle": 0.0,
+       "readers": 3.96,
+       "total": 3.99
+      }
+     },
+     "error": null
+    }
+   }
+  }
+ },
+ "2_name_mismatch_review": {
+  "request": {
+   "method": "POST",
+   "path": "/v1/passports/extract",
+   "headers": {
+    "X-Correlation-ID": "APP-2026-000123"
+   },
+   "form": {
+    "expected_surname": "SOMEONE",
+    "expected_given_names": "NORA SAMPLE",
+    "expected_nationality": "SAU",
+    "expected_document_number": "481937265",
+    "expected_birth_date": "1990-03-15",
+    "expected_expiry_date": "2031-06-14"
+   },
+   "file": "passport_td3.png"
+  },
+  "response": {
+   "status": 202,
+   "body": {
+    "jobId": "fc73adb3295341e896e90dd13ec1af7c",
+    "status": "processing",
+    "correlationId": "APP-2026-000123"
+   }
+  },
+  "result": {
+   "request": {
+    "method": "GET",
+    "path": "/v1/jobs/{jobId}?wait=20"
+   },
+   "response": {
+    "status": 200,
+    "body": {
+     "jobId": "fc73adb3295341e896e90dd13ec1af7c",
+     "correlationId": "APP-2026-000123",
+     "status": "done",
+     "createdAt": "2026-12-03T08:51:59.963078+00:00",
+     "result": {
+      "document": {
+       "format": "TD3",
+       "kind": "passport",
+       "typeCode": "P",
+       "issuingState": "SAU",
+       "issuingStateName": "Saudi Arabia",
+       "surname": "SPECIMEN",
+       "givenNames": "NORA SAMPLE",
+       "documentNumber": "481937265",
+       "nationality": "SAU",
+       "nationalityName": "Saudi Arabia",
+       "birthDate": "1990-03-15",
+       "sex": "F",
+       "expiryDate": "2031-06-14",
+       "optionalData": "",
+       "optionalData2": "",
+       "checks": {
+        "document_number": true,
+        "birth_date": true,
+        "expiry_date": true,
+        "optional_data": true,
+        "composite": true
+       },
+       "correctedFields": [],
+       "repairedFields": [],
+       "valid": true
+      },
+      "mrz": {
+       "format": "TD3",
+       "lines": [
+        "P<SAUSPECIMEN<<NORA<SAMPLE<<<<<<<<<<<<<<<<<<",
+        "4819372659SAU9003152F3106143<<<<<<<<<<<<<<<8"
+       ],
+       "icao9303": {
+        "edition": "Doc 9303, eighth edition (2021)",
+        "conforms": true,
+        "issues": []
+       }
+      },
+      "flags": [
+       {
+        "code": "applicant_name_mismatch",
+        "severity": "error",
+        "message": "Form name 'SOMEONE NORA SAMPLE' does not match the document name 'SPECIMEN NORA SAMPLE'"
+       }
+      ],
+      "needsReview": true,
+      "fieldStatus": {
+       "names": "both readers agree",
+       "nationality": "confirmed by form",
+       "sex": "both readers agree",
+       "issuingState": "both readers agree",
+       "documentType": "both readers agree"
+      },
+      "confidence": {
+       "mrz": null
+      },
+      "engine": "ensemble",
+      "fields": {},
+      "readers": {
+       "tesseract": true,
+       "rapidocr": true,
+       "seconds": {
+        "rapidocr": 0.3,
+        "tesseract": 0.46
+       },
+       "agree": "fields: documentNumber, nationality, sex, issuingState, documentType, names",
+       "differences": [
+        {
+         "line": 1,
+         "position": 17,
+         "tesseract": "0",
+         "rapidocr": "O"
+        },
+        {
+         "line": 2,
+         "position": 16,
+         "tesseract": "O",
+         "rapidocr": "0"
+        }
+       ],
+       "rapidocrLine2Only": false
+      },
+      "printed": {
+       "fields": {},
+       "confidence": {},
+       "reviewRequired": true,
+       "status": "not_read"
+      },
+      "timings": {
+       "clarityCheck": 0.03,
+       "quickLook": 0.52,
+       "readers": 0.52,
+       "total": 0.54
+      }
+     },
+     "error": null
+    }
+   }
+  }
+ },
+ "3_blurred_retake": {
+  "request": {
+   "method": "POST",
+   "path": "/v1/passports/extract",
+   "headers": {
+    "X-Correlation-ID": "APP-2026-000123"
+   },
+   "form": {
+    "expected_surname": "SPECIMEN",
+    "expected_given_names": "NORA SAMPLE",
+    "expected_nationality": "SAU",
+    "expected_document_number": "481937265",
+    "expected_birth_date": "1990-03-15",
+    "expected_expiry_date": "2031-06-14"
+   },
+   "file": "passport_td3_blurred.jpg"
+  },
+  "response": {
+   "status": 422,
+   "body": {
+    "detail": {
+     "code": "image_unclear",
+     "message": "The photo is blurred. Hold the phone steady, wait for it to focus on the document, and take the photo again.",
+     "retake": {
+      "recommended": true,
+      "reasons": [
+       "blurred"
+      ],
+      "message": "The photo is blurred. Hold the phone steady, wait for it to focus on the document, and take the photo again.",
+      "messages": {
+       "en": "The photo is blurred. Hold the phone steady, wait for it to focus on the document, and take the photo again.",
+       "ar": "الصورة غير واضحة. ثبّت الهاتف وانتظر حتى يُركّز على المستند، ثم التقط الصورة مرة أخرى."
+      }
+     },
+     "quality": {
+      "clear": false,
+      "width": 2000,
+      "height": 1382,
+      "sharpness": 0.9,
+      "brightness": 224.5,
+      "contrast": 16.1,
+      "glare": 0.0,
+      "issues": [
+       "blurred"
+      ],
+      "doubts": [
+       "low_contrast"
+      ]
+     }
+    }
+   }
+  }
+ },
+ "4_card_on_passport_route": {
+  "request": {
+   "method": "POST",
+   "path": "/v1/passports/extract",
+   "headers": {
+    "X-Correlation-ID": "APP-2026-000123"
+   },
+   "form": {},
+   "file": "card_td1.png"
+  },
+  "response": {
+   "status": 202,
+   "body": {
+    "jobId": "694ed2c7c4df44aab0d50843bd34885e",
+    "status": "processing",
+    "correlationId": "APP-2026-000123"
+   }
+  },
+  "result": {
+   "request": {
+    "method": "GET",
+    "path": "/v1/jobs/{jobId}?wait=20"
+   },
+   "response": {
+    "status": 200,
+    "body": {
+     "jobId": "694ed2c7c4df44aab0d50843bd34885e",
+     "correlationId": "APP-2026-000123",
+     "status": "failed",
+     "createdAt": "2026-12-03T08:52:01.065864+00:00",
+     "result": null,
+     "error": {
+      "code": "not_a_passport",
+      "message": "This is not the photo page of a passport. Take a photo of the passport page that shows your photo and has two long lines of letters and '<' at the bottom.",
+      "retake": {
+       "recommended": true,
+       "reasons": [
+        "not_a_passport"
+       ],
+       "message": "This is not the photo page of a passport. Take a photo of the passport page that shows your photo and has two long lines of letters and '<' at the bottom.",
+       "messages": {
+        "en": "This is not the photo page of a passport. Take a photo of the passport page that shows your photo and has two long lines of letters and '<' at the bottom.",
+        "ar": "هذه ليست صفحة البيانات في جواز السفر. التقط صورة لصفحة الجواز التي تحمل صورتك وفي أسفلها سطران طويلان من الحروف وعلامات '<'."
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "5_mrz_parse_valid_td3": {
+  "request": {
+   "method": "POST",
+   "path": "/v1/mrz/parse",
+   "json": {
+    "lines": [
+     "P<SAUSPECIMEN<<NORA<SAMPLE<<<<<<<<<<<<<<<<<<",
+     "4819372659SAU9003152F3106143<<<<<<<<<<<<<<<8"
+    ],
+    "expected_surname": "SPECIMEN",
+    "expected_given_names": "NORA SAMPLE",
+    "expected_nationality": "SAU",
+    "expected_document_number": "481937265",
+    "expected_birth_date": "1990-03-15",
+    "expected_expiry_date": "2031-06-14"
+   }
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "document": {
+     "format": "TD3",
+     "kind": "passport",
+     "typeCode": "P",
+     "issuingState": "SAU",
+     "issuingStateName": "Saudi Arabia",
+     "surname": "SPECIMEN",
+     "givenNames": "NORA SAMPLE",
+     "documentNumber": "481937265",
+     "nationality": "SAU",
+     "nationalityName": "Saudi Arabia",
+     "birthDate": "1990-03-15",
+     "sex": "F",
+     "expiryDate": "2031-06-14",
+     "optionalData": "",
+     "optionalData2": "",
+     "checks": {
+      "document_number": true,
+      "birth_date": true,
+      "expiry_date": true,
+      "optional_data": true,
+      "composite": true
+     },
+     "correctedFields": [],
+     "repairedFields": [],
+     "valid": true
+    },
+    "mrz": {
+     "format": "TD3",
+     "lines": [
+      "P<SAUSPECIMEN<<NORA<SAMPLE<<<<<<<<<<<<<<<<<<",
+      "4819372659SAU9003152F3106143<<<<<<<<<<<<<<<8"
+     ],
+     "icao9303": {
+      "edition": "Doc 9303, eighth edition (2021)",
+      "conforms": true,
+      "issues": []
+     }
+    },
+    "flags": [],
+    "needsReview": false
+   }
+  }
+ },
+ "5_mrz_parse_check_digit_fails": {
+  "request": {
+   "method": "POST",
+   "path": "/v1/mrz/parse",
+   "json": {
+    "lines": [
+     "P<SAUSPECIMEN<<NORA<SAMPLE<<<<<<<<<<<<<<<<<<",
+     "5819372659SAU9003152F3106143<<<<<<<<<<<<<<<8"
+    ]
+   }
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "document": {
+     "format": "TD3",
+     "kind": "passport",
+     "typeCode": "P",
+     "issuingState": "SAU",
+     "issuingStateName": "Saudi Arabia",
+     "surname": "SPECIMEN",
+     "givenNames": "NORA SAMPLE",
+     "documentNumber": "58193726S",
+     "nationality": "SAU",
+     "nationalityName": "Saudi Arabia",
+     "birthDate": "1990-03-15",
+     "sex": "F",
+     "expiryDate": "2031-06-14",
+     "optionalData": "",
+     "optionalData2": "",
+     "checks": {
+      "document_number": false,
+      "birth_date": true,
+      "expiry_date": true,
+      "optional_data": true,
+      "composite": true
+     },
+     "correctedFields": [],
+     "repairedFields": [
+      "documentNumber:581937265->58193726S"
+     ],
+     "valid": false
+    },
+    "mrz": {
+     "format": "TD3",
+     "lines": [
+      "P<SAUSPECIMEN<<NORA<SAMPLE<<<<<<<<<<<<<<<<<<",
+      "5819372659SAU9003152F3106143<<<<<<<<<<<<<<<8"
+     ],
+     "icao9303": {
+      "edition": "Doc 9303, eighth edition (2021)",
+      "conforms": true,
+      "issues": []
+     }
+    },
+    "flags": [
+     {
+      "code": "mrz_checksum_failed",
+      "severity": "error",
+      "message": "Check digit failed: document_number"
+     },
+     {
+      "code": "mrz_field_repaired",
+      "severity": "error",
+      "message": "The check digit failed and the field was repaired by swapping look-alike characters (documentNumber:581937265->58193726S). A person must confirm it against the document."
+     }
+    ],
+    "needsReview": true
+   }
+  }
+ }
+}
