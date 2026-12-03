@@ -14,3 +14,4 @@ models/*
 !models/tessdata/
 !models/tessdata/ocrb_int.traineddata
 !models/tessdata/SHA256SUMS
+test-pack/
