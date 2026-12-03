@@ -47,6 +47,7 @@ by a separate route (`~/visa-ocr-release-records.txt` on the build host).
 | dc61aba | `sha256:a47bb445…` (full value in the build host's record) | `5a2fe387…` | offline PASS, production PASS |
 | a5bb10d | `sha256:4b23341dd2b5f3d9c55195b0039096b42c49ce807feeb7add65b71819043761b` | `59846edb2a5e1de91d9290524e0acd31d865fc1fe4d3b227ad8bdedfbd3c493e` | offline PASS, production PASS (with a PDF upload) |
 | 2bd3b93 | `sha256:8a669a2270ef7810a09ed4898470031bd59e9b462ca21613af28faa8e0335c8b` | `cb23f96d792bee3164abd2a8f5ea10cc111cf2dc5db2f6ecbb470f05d13c52fb` | offline PASS, production PASS (2 Dec 2026, linux/amd64 built on the Apple-silicon build Mac; PDF upload, photo check, retake message, encrypted storage, audit, uid 1000770000, HSTS, Idempotency-Key, signed models). New release signing key; public key `rECgT7RywAS9zwrO5kPmCYKbsh1KhE+VjdR3q1RzDls=`, SHA-256 of `release-signing.pub` `4d1bb005a1038cff6e6cf361a7e93d9f5dc49af06a72a6e7b1e04c5175b64514` |
+| d6744b7 | `sha256:ba43abe137532bbd24c0f58c7fda16c8a4a3e1f12a71b4ade1f997b7cff8c493` | `8b90ab2d88eb5fbe1bcb173d47e6f4654a47d9a1f7dc756148d43f1634a2898f` | offline PASS, production PASS (3 Dec 2026; same signing key as 2bd3b93). Handover package `TrueZone-1.0.0-d6744b7-handover.zip`, SHA-256 `f22761f29f8b73e2ef57e887236043d990f4b65f339590fab10639d7d038daec` |
 
 From the build after the OpenShift verification, the production proof also runs the image as an arbitrary user id in
 group 0 on port 8443, and checks HSTS, validation errors without the sent value, Idempotency-Key, and signed models.
