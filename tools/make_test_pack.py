@@ -108,6 +108,9 @@ def main(out: Path) -> int:
         "refused/  files the upload checks must refuse (security cases)\n"
         "mrz/      JSON bodies for POST /v1/mrz/parse\n"
         "expected_passport_td3.json   the values to send as expected_* with images/passport_td3.png\n\n"
+        "Every upload answers in the same call (HTTP 200) with correlationId, status, result and error: no job id and\n"
+        "nothing to call afterwards. A reading longer than 85 s answers 504 timed_out: send it again with the same\n"
+        "Idempotency-Key. Expected answers are in the TrueZone Test Guide and Passport Test Data.\n\n"
         "Personal photos for the photo check and face comparison are not included: use consented photos.\n",
         encoding="utf-8")
     print(f"test pack written to {out}")

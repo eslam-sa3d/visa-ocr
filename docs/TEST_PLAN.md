@@ -21,9 +21,9 @@ Three layers. Run them in this order.
 | S8 | Wrong line counts, truncated lines, extra or missing `<` | Rejected, or repaired and then judged by check digits |
 | S9 | Name in MRZ differs from the name printed on the page, truncated names | `name_differs_from_visual_zone`, but no flag for a cut name |
 | S10 | Iqama / GCC ID: labelled fields, Arabic and English labels, Arabic-Indic digits, Hijri dates, value on next line, misread digit | Fields extracted, check digit warning |
-| S11 | API: wrong file type (415), more than 8 files (422), over 10 MB (413), unknown job (404), no files (422) | Correct status and error code |
-| S12 | Engine crash or blank image | Clean `failed` job, no internal details leaked |
-| S13 | Training data: consent missing, store disabled, purge by age | 409 or removed, nothing stored without consent |
+| S11 | API: wrong file type (415), more than 8 files (422), over 10 MB (413), no files (422); the answer has exactly `correlationId`, `status`, `result`, `error` and no job id; a reading longer than `EXTRACT_WAIT_SECONDS` answers 504 `timed_out`; `/v1/jobs/...` answers 404 | Correct status, error code and answer shape |
+| S12 | Engine crash or blank image | Clean `failed` answer (HTTP 200), no internal details leaked |
+| S13 | Training data: no upload is kept for training (2.0.0); data saved by earlier versions is purged by age | Nothing stored from uploads; old data removed |
 
 ## Layer 2: image scenarios (111 generated images)
 `python tools/make_scenarios.py` renders fictional documents; `python tools/run_scenarios.py` scores them.

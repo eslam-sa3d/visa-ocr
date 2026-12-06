@@ -8,7 +8,7 @@ time of each call the compliance matrix asks about (5.3 OCR, 5.4 MRZ, 5.5 photo 
       --image page.png --photo me.jpg --expect-surname ERIKSSON -n 1000 -c 64 --json load.json
 
 Calls:
-  ocr       POST /v1/documents/extract, then the job is followed with long poll (?wait=) until it is done
+  ocr       POST /v1/documents/extract; the call answers with the result (or 504 timed_out)
   passport  POST /v1/passports/extract (MRZ only), followed the same way
   mrz       POST /v1/mrz/parse with the MRZ lines of --mrz-file (text only, no image)
   photo     POST /v1/photos/check with --photo

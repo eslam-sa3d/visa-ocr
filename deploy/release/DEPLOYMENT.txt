@@ -2,7 +2,7 @@ visa-ocr @VERSION@ (build @TAG@) - deployment notes for the server team
 ======================================================================
 
 WHAT THIS IS
-  An OCR service for passports, visas and ID cards. The portal sends an image, gets a job id, and polls for the result.
+  An OCR service for passports, visas and ID cards. The portal sends an image and the same call answers with the result.
   It runs fully offline. One container, one HTTPS port. No database is required (it keeps jobs in a small encrypted file
   on its data volume); PostgreSQL is optional for several servers sharing one queue.
 

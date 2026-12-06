@@ -35,7 +35,7 @@ images, values not yet checked by a person). The personal-photo check has been t
 Found and fixed while preparing this record:
 - The container refused to start when keys came only from `API_KEYS_FILE` (the production set-up).
 - An upload of two images was turned back when one of them was blank.
-- PaddleOCR did not report where the MRZ lines are, which the correction panel needs.
+- PaddleOCR did not report where the MRZ lines are, which the correction panel needed (the panel was removed in 2.0.0).
 
 ## Release builds
 
@@ -64,12 +64,12 @@ below (items 11 to 15).
 | 1 | Tests with PostgreSQL attached (`TEST_DATABASE_URL`) | Server team | Only if PostgreSQL will be used; one container needs none |
 | 2 | Time limit and capacity: `tools/suggest_deadline.py` and `tools/capacity_test.py` on the production servers with real photos (`DEPLOYMENT.txt`, step 6); set `OCR_DEADLINE_SECONDS`; size the servers from the measured documents a minute | Server team | Every timing so far is from a laptop or a 2-core test machine; real photos read at about half the speed of generated ones |
 | 3 | Accuracy against answers a person confirmed (`review.html`, then `tools/accuracy_real.py --with-form`); fill `docs/ACCEPTANCE_SIGNOFF.md` | Business owner | The answers so far are the service's own readings |
-| 4 | Portal shows `retake.message` to the applicant: on the upload call (HTTP 422, `image_unclear`), for failed jobs (`image_unclear`, `mrz_not_found`, `multiple_documents`, `not_a_passport`, `not_a_card`, `card_not_found`), and `result.retake` on a reading (failing check digit, or passport page cut off) | Portal team | Portal change |
+| 4 | Portal shows `retake.message` to the applicant: on the upload call (HTTP 422, `image_unclear`), for failed readings (HTTP 200, status `failed`: `image_unclear`, `mrz_not_found`, `multiple_documents`, `not_a_passport`, `not_a_card`, `card_not_found`), and `result.retake` on a reading (failing check digit, or passport page cut off) | Portal team | Portal change |
 | 5 | Organisation certificate mounted; keys made with `deploy/production/make_keys.py` and stored in the key management system; `data.key` on a different volume from the data | Server team | Site secrets |
 | 6 | Audit log arriving in the SIEM; a malware scanner chosen (`UPLOAD_SCAN_COMMAND`) or a written exception | Cybersecurity | Site systems |
 | 7 | Second-person code review against `docs/SECURE_CODING.md`: date ______ by ______ | Someone other than the author | Independence |
 | 8 | Penetration test of the portal including this service: date ______ by ______; findings closed | Outside party | Independence |
-| 9 | Data owner approves keeping consented document images for training (30 days, encrypted), and the portal asks the applicant for that consent | Data owner, portal team | Policy decision |
+| 9 | ~~Data owner approves keeping consented images for training~~ Not needed since 2.0.0: the API keeps no upload for training | n/a | Closed by 2.0.0 |
 | 10 | Pilot on real traffic with every result reviewed, then the acceptance numbers signed | Business owner | `docs/GO_LIVE_PLAN.md` |
 | 11 | Who may call the API: only the portal backend, or clients through a gateway with Red Hat SSO (OIDC) and mTLS (verification S1) | Security team, programme | A decision |
 | 12 | OpenShift POC: internal registry build, approved base image by digest, PaddleOCR models mirrored internally, PostgreSQL primary and standby, KEDA, monitoring, `deploy/openshift/visa-ocr.yaml` validated on the cluster | Platform team | Cluster services |
@@ -77,10 +77,10 @@ below (items 11 to 15).
 | 14 | Cluster tests: several pods, KEDA, 10× and 20× peak, spikes, 12–24 h soak, pod and node loss, database failover, rolling deploy | Platform team | Needs the cluster |
 | 15 | Gateway quotas and spike arrest in front of the Route; `/healthz`, `/readyz`, `/metrics` not reachable from outside | Platform team | Outside the service |
 
-Training-data collection is ON in the production settings (`TRAINING_STORE_DIR=/data/training`): consented uploads and
-reviewers' corrections are stored encrypted for 30 days. No model changes by itself: retraining runs on the training
-machine, a correction needs a second person's approval, and a candidate replaces the model in use only when it beats it
-on a golden set that a person has confirmed. Until that golden set exists, candidates are built but never activated.
-The data owner's approval for keeping consented images is needed before go-live (item below).
+Since 2.0.0 the API keeps no upload for training (no `consent_training`, no corrections call); `/data/training` holds
+only what an earlier version saved, deleted after 30 days. No model changes by itself: retraining runs on the training
+machine from labelled lines prepared there, and a candidate replaces the model in use only when it beats it on a golden
+set that a person has confirmed. Until that golden set exists, candidates are built but never activated.
+The portal reads every result from the upload's own answer (HTTP 200), or sends the document again after a 504 `timed_out`.
 
 Approved by (system owner): ____________   Cybersecurity: ____________   Date: ____________

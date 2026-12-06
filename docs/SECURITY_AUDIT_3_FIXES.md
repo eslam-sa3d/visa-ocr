@@ -40,7 +40,7 @@ servers is still to be done by their owners (listed at the end).
 | Finding | Fix |
 | --- | --- |
 | Unbounded lines from callers without a key; silent loss on write failure | Throttled callers are written once a minute per client; an unwritable file makes `/readyz` fail and the event goes to the log and stderr (`app/audit.py`, `app/security.py`) |
-| Reads of another key's job not recorded | `job_read` for every cross-owner read, `job_read_refused` for every refused one (`app/main.py`) |
+| Reads of another key's job not recorded (job reads removed in 2.0.0) | `job_read` for every cross-owner read, `job_read_refused` for every refused one (`app/main.py`) |
 | Tool and model events missing or unattributed | Every event names the OS account; without a file events go to stderr; approvals name approver, file and digest; purges, metrics changes and model switches in a running server are recorded; the retraining unit has its own `AUDIT_LOG_FILE` |
 
 ## Training data and approval
@@ -51,7 +51,7 @@ servers is still to be done by their owners (listed at the end).
 | Approver shown only box numbers | `--show` writes each line's crop and its digest; only crops whose pixels were approved become training data |
 | Stored text could change what the approver sees | Control, formatting and direction characters are refused at the API and shown as escapes by the tool |
 | Calibration counted unapproved corrections | Only approved corrections count; checked fields are only fields the result holds |
-| No bound on corrections | 10 per job, 30 a minute per client (always on), and no training writes below 2 GB free (`MAX_CORRECTIONS_PER_JOB`, `CORRECTIONS_PER_MIN`, `TRAINING_MIN_FREE_BYTES`); box and image values are bounded |
+| No bound on corrections (corrections call removed in 2.0.0) | 10 per job, 30 a minute per client (always on), and no training writes below 2 GB free (`MAX_CORRECTIONS_PER_JOB`, `CORRECTIONS_PER_MIN`, `TRAINING_MIN_FREE_BYTES`); box and image values are bounded |
 
 ## Leads: code hardened, server check still open
 

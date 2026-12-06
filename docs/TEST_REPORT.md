@@ -3,6 +3,8 @@
 Date: 11 Nov 2026. Code: the commit that adds this file. Tester: black-box over HTTP against a running service, plus
 load and security tools. Rerun with `tools/system_test.py` and `tools/perf_test.py`.
 
+Note (2.0.0, 6 Dec 2026): uploads now answer with the result in the same call. The job id, `GET /v1/jobs/{id}`, the corrections call and `consent_training` were removed (CHANGELOG.md). The rows below that mention polling, job lookup, corrections or consent describe the 1.x API as tested on 11 Nov; `tools/system_test.py` now checks the direct answer instead.
+
 Limits of this test: generated documents only (ICAO test data, synthetic fonts), one 2-core 8 GB machine, API, worker and
 PostgreSQL on that same machine, Tesseract + RapidOCR readers (no PaddleOCR), no Docker, no real proxy. It does not
 replace the real-specimen accuracy test or a load test on the production servers.
@@ -37,7 +39,7 @@ Run against one container (SQLite) and against API + separate worker + PostgreSQ
 | Cycle | Checked |
 |---|---|
 | Service pages | `/healthz`, `/readyz`, `/`, `/ui`, `/v1/models` |
-| Passport, visa MRV-A, visa MRV-B, ID card TD1, ID card TD2 | Upload, poll, every field equal to the source data, every check digit passes |
+| Passport, visa MRV-A, visa MRV-B, ID card TD1, ID card TD2 | Upload, poll (1.x; since 2.0.0 the upload answers with the result), every field equal to the source data, every check digit passes |
 | Tilted, blurred, noisy passport | Read; never accepted with a wrong field |
 | Form data | Matching data confirms names and nationality; differing data raises one flag per field and forces review |
 | Expired document | Flagged, sent to review |
@@ -46,8 +48,8 @@ Run against one container (SQLite) and against API + separate worker + PostgreSQ
 | Blank page | `mrz_not_found` with a usable message |
 | `/v1/mrz/parse` | Valid lines, a changed digit, nonsense |
 | 10 upload errors | No file, 5 files, text, GIF, PDF, broken JPEG, too small, too narrow, over 10 MB, long form field: right status and code |
-| Job lookup | Unknown id 404; result can be read again; correlation id kept |
-| Training cycle | Consent, correction saved owner-only, no-consent refused, control characters refused, purge removes data, later correction refused |
+| Job lookup (removed in 2.0.0) | Unknown id 404; result can be read again; correlation id kept |
+| Training cycle (removed in 2.0.0) | Consent, correction saved owner-only, no-consent refused, control characters refused, purge removes data, later correction refused |
 | Worker killed mid-job (PostgreSQL) | Job picked up by another worker after 33 s, correct result, attempt 2 |
 | Overload | With the cap at 32, 80 uploads at once: 32 accepted and all correct, 48 answered 503; `/healthz` stayed under 0.25 s |
 
@@ -56,7 +58,7 @@ Run against one container (SQLite) and against API + separate worker + PostgreSQ
 | Check | Result |
 |---|---|
 | No key, wrong key on all five `/v1` routes | 401. Valid key works as header and Bearer |
-| Job of key A read or corrected with key B | 404, identical to a missing job |
+| Job of key A read or corrected with key B (calls removed in 2.0.0) | 404, identical to a missing job |
 | Job ids | 128-bit random |
 | Headers | `nosniff`, `DENY`, `no-referrer` everywhere; `no-store` on `/v1`; content policy on `/ui`; no CORS header |
 | Oversized body | 413 for a declared 60 MB and for a streamed 50 MB upload |

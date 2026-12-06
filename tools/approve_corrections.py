@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Second-person approval of reviewer corrections, run ON THE SERVER by someone other than the reviewer.
 
-A correction posted to /v1/jobs/{id}/corrections is only "pending". It becomes training data when a different person
+A correction saved by a version before 2.0.0 (the API no longer takes corrections) is only "pending". It becomes training data when a different person
 approves it here; the dataset builder ignores everything else. This is the control against a wrong or planted label.
 
     python tools/approve_corrections.py --store-dir "$TRAINING_STORE_DIR" --list
