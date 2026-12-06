@@ -287,9 +287,9 @@ def handover_seconds() -> float:
 
 def work_max_side() -> int:
     """Longest side, in pixels, that images are reduced to before reading (0 = never reduce). Lower is faster and uses less
-    memory; too low loses small print. 1600 keeps a passport page readable: measured on 30 passports, as many MRZs read and
-    accepted as at 2000, more Arabic found, 0.8 s faster."""
-    return max(0, _int("WORK_MAX_SIDE", 1600))
+    memory; too low loses small print. 2000 keeps a passport page readable. 1600 was tried: on the 28 passports where it
+    mattered, 18 MRZs read instead of 22 and 6 accepted instead of 11, so it stays 2000."""
+    return max(0, _int("WORK_MAX_SIDE", 2000))
 
 
 # Image clarity (app/quality.py). "reject" values stop an image before it is read; "doubt" values give the reason when a

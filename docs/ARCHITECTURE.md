@@ -42,7 +42,7 @@ flowchart LR
    drawn page by page in a separate process with its own memory, CPU and time limits (`app/pdf.py`); only the page images
    go further, and the PDF itself is never queued or stored. The API checks the key, the rate limit,
    size, type (by content, not by label), pixel count and shape.
-2. **Reduce.** A photo larger than `WORK_MAX_SIDE` (1600 pixels) is turned upright and reduced. A 12-megapixel phone
+2. **Reduce.** A photo larger than `WORK_MAX_SIDE` (2000 pixels) is turned upright and reduced. A 12-megapixel phone
    photo otherwise takes about five times longer and four times the memory.
 3. **Queue.** The reading goes into the internal queue and the upload call waits for it (up to `EXTRACT_WAIT_SECONDS`,
    85 s; then `504 timed_out`). The queue entry is never shown to the caller. With PostgreSQL the images sit in
@@ -69,7 +69,7 @@ flowchart LR
 
 | Setting | Default | Effect |
 |---|---|---|
-| `WORK_MAX_SIDE` | 1600 | Longest image side used for reading |
+| `WORK_MAX_SIDE` | 2000 | Longest image side used for reading |
 | `OCR_DEADLINE_SECONDS` | 0 (off) | Hard limit per read; readers return the best reading in hand. Use 1.7 for a 2-second total |
 | `OCR_SEARCH_SECONDS` | 8 | Tesseract search budget when there is no hard limit |
 | `OCR_SECOND_READER_SECONDS` | 1.5 | RapidOCR stops improving a reading after this |

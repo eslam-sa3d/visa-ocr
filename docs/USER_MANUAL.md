@@ -163,7 +163,7 @@ Examples of each are in `docs/API_EXAMPLES.md`.
 | `API_KEYS` | none | Comma-separated keys. Sent as `X-API-Key` |
 | `OCR_ENGINE` | `auto` | `ensemble` (Tesseract + RapidOCR), `paddle-ocr`, or `auto` |
 | `OCR_DEADLINE_SECONDS` | 0 | Hard limit per read. 1.7 keeps a read within about 2 seconds |
-| `WORK_MAX_SIDE` | 1600 | Photos are reduced to this many pixels on the long side |
+| `WORK_MAX_SIDE` | 2000 | Photos are reduced to this many pixels on the long side |
 | `DATABASE_URL` | none | PostgreSQL queue for several machines |
 | `JOB_DB_PATH` | none | SQLite file for one machine (Docker sets `/data/jobs.db`) |
 | `MAX_PENDING_JOBS` | 32 | Uploads are refused with "busy" beyond this |
