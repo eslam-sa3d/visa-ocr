@@ -48,11 +48,23 @@ def _same_box(a: list, b: list) -> bool:
     return dist <= 0.4 * h
 
 
+def _arabic_letters(text: str) -> int:
+    return sum(1 for c in str(text) if "\u0621" <= c <= "\u064a")
+
+
 def dedupe_overlapping(lines: list[dict]) -> list[dict]:
-    """When several recognisers read the same box, keep only the highest-scoring reading (original order kept)."""
+    """When several recognisers read the same box, keep only the highest-scoring reading (original order kept).
+
+    One exception: a box printed in two scripts ("TUNIS/تونس") or in Arabic only is read by the Latin recogniser as Latin
+    text and by the Arabic one as Arabic. The Arabic reading is then kept beside the Latin one, marked "alsoRead", instead
+    of being dropped for a higher score: otherwise the Arabic on most bilingual data pages is lost."""
     kept: list[dict] = []
     for ln in sorted(lines, key=lambda l: -float(l.get("score") or 0)):
-        if not any(_same_box(ln.get("box") or [], k.get("box") or []) for k in kept):
+        same = [k for k in kept if _same_box(ln.get("box") or [], k.get("box") or [])]
+        if not same:
+            kept.append(ln)
+        elif (_arabic_letters(ln.get("text", "")) >= 2 and all(_arabic_letters(k.get("text", "")) == 0 for k in same)):
+            ln["alsoRead"] = True
             kept.append(ln)
     return [l for l in lines if any(l is k for k in kept)]
 

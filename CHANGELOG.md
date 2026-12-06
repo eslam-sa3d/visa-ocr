@@ -44,6 +44,9 @@ Breaking change to the upload answer, made before any portal was integrated. The
   Labels of the passports of every Arab state (English or French beside Arabic), tested on the layouts of 12 states; new
   printed fields `fatherName` / `fatherNameArabic`, `surnameArabic`, `militaryStatusArabic` (Egypt) and `nationalNumber`
   (national, civil or personal number); "Issuing Office" is the issuing authority.
+- The Arabic reading of a box printed in two scripts ("TUNIS/تونس") or in Arabic is kept beside the Latin reading of
+  the same box (marked `alsoRead`) instead of being dropped for a higher score. Found on Tunisian passports, where most
+  Arabic values were lost this way.
 - Test page (`/ui`) in the TrueZone look; its result has three parts: from the MRZ, Arabic information, and printed on the page (English).
 - A printed name with the same words in another order (given names first, as on many Arab passports) confirms the MRZ
   name instead of raising `name_differs_from_visual_zone`. A word with letters missing is still flagged.

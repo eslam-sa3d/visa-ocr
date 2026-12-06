@@ -103,3 +103,19 @@ def test_scoring_reads_arabic_as_a_person_would():
     import read_folder
     assert {"placeOfBirthArabic", "motherNameArabic", "professionArabic"} <= set(read_folder.SHEET_FIELDS)
     assert 'inp.dir="auto"' in read_folder.REVIEW_PAGE                    # Arabic typed right to left on the review page
+
+
+def test_the_arabic_reading_of_a_bilingual_box_is_kept_beside_the_latin_one():
+    from app.textutil import dedupe_overlapping
+    box = [[500, 900], [700, 900], [700, 925], [500, 925]]
+    en = {"text": "TUNIS/", "box": box, "score": 0.99, "lang": "en"}
+    ar = {"text": "تونس", "box": [[502, 901], [699, 901], [699, 924], [502, 924]], "score": 0.71, "lang": "ar"}
+    en2 = {"text": "SFAX", "box": [[500, 950], [600, 950], [600, 975], [500, 975]], "score": 0.98, "lang": "en"}
+    ar2 = {"text": "SFAX", "box": [[500, 950], [600, 950], [600, 975], [500, 975]], "score": 0.60, "lang": "ar"}
+    kept = dedupe_overlapping([en, ar, en2, ar2])
+    assert [l["text"] for l in kept] == ["TUNIS/", "تونس", "SFAX"] and kept[1]["alsoRead"] is True
+    # and the place of birth then comes in both scripts
+    page = [{"text": "Place of birth / مكان الولادة", "box": [[500, 870], [800, 870], [800, 892], [500, 892]], "score": 0.9},
+            *kept[:2]]
+    out = passport_viz.read(page, {**DOC, "issuingState": "TUN"}, today=date(2026, 12, 6))
+    assert out["fields"]["placeOfBirth"] == "TUNIS" and out["fields"]["placeOfBirthArabic"] == "تونس"
