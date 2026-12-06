@@ -458,6 +458,7 @@ def _read_mrz(job: _Job) -> Outcome:
     if (output.fields or {}).get("readers"):
         result["readers"] = output.fields["readers"]
     result["fields"].pop("readers", None)
+    result["fields"].pop("mrzOnly", None)
     _mark_reader_differences(result)
     _read_printed_fields(job, result)
     if result.get("needsReview"):

@@ -190,6 +190,9 @@ Examples of each are in `docs/API_EXAMPLES.md`.
 | `TESSERACT_LANG`, `TESSERACT_DATA_DIR` | auto | Tesseract model for the MRZ. An OCR-B model is used automatically when `models/tessdata/ocrb_int.traineddata` (or `ocrb.traineddata`) exists; it reads MRZ print much better than the stock English model |
 | `OPTIONAL_DATA_REVIEW` | off | Set to 1 to force review when the two readers differ only inside a passport's optional data (personal number) |
 | `BAD_KEY_LIMIT_PER_MIN` | 10 | Wrong-key attempts per client. Applies even when `RATE_LIMIT_PER_MIN` is 0 |
+| `QUICK_LOOK_PARALLEL` | on with 4+ cores per reader | PaddleOCR reads at the same time as the quick look instead of after it. |
+| `MRZ_ONLY_NON_ARAB` | 1 | A document of a state that is not an Arab one is answered from the MRZ alone when two readers agree on it in full; its page is not read and no printed fields are returned for it. `0`: always read the page. |
+| `ARABIC_ONLY_WHEN_NEEDED` | 1 | The Arabic recogniser is not run once the MRZ shows a state that is not an Arab one. |
 | `ARABIC_PRINTED_FIELDS` | 1 | Passports of Arab states: read the page in Arabic too when the readers gave no Arabic text, so `printed.fields` carries the Arabic values (`placeOfBirthArabic`, `motherNameArabic`, ...). `0` turns it off |
 | `TRAINING_STORE_DIR` | none | The training store. Since 2.0.0 the API adds nothing to it; it is kept for purging data saved by earlier versions |
 | `TRAINING_RETENTION_DAYS` | 30 | How long training data is kept |

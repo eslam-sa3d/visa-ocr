@@ -139,6 +139,9 @@ def paddle_cpu_threads() -> int:
 # Read each text box in one language where that is enough: English first, the other languages only for the boxes English
 # scored under PADDLE_ONE_LANGUAGE_SCORE. 0 = read every box in every language, as before.
 def paddle_one_language() -> bool: return _flag("PADDLE_ONE_LANGUAGE", True)
+# Read Arabic only where it can be printed: once English has read a complete MRZ of a state that is not an Arab one, the
+# Arabic recogniser is not run on that page (ARABIC_ONLY_WHEN_NEEDED=0: always run it).
+def arabic_only_when_needed() -> bool: return _flag("ARABIC_ONLY_WHEN_NEEDED", True)
 def paddle_one_language_score() -> float: return min(1.0, max(0.0, _float("PADDLE_ONE_LANGUAGE_SCORE", 0.95)))
 # A passport photo with less page above the MRZ than this many times the height of the MRZ itself is taken as cut off
 # (a whole page has about six times). 0 = no check.
@@ -247,6 +250,13 @@ def quick_look(seconds: float):
 
 def strip_only() -> bool:
     return _strip_only.get()
+
+
+def mrz_only_non_arab() -> bool:
+    """Documents of states that are not Arab ones are answered from the MRZ alone when two readers agree on it in full
+    (PaddleOCR reading the MRZ strip, and the quick look's readers): the printed page is not read, so no printed fields are
+    returned for them. Arab states always have their page read (their Arabic details). MRZ_ONLY_NON_ARAB=0: always read."""
+    return _flag("MRZ_ONLY_NON_ARAB", True)
 
 
 def quick_look_parallel() -> bool:

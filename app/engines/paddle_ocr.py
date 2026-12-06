@@ -182,9 +182,12 @@ class SharedReader:
         could not read well, which is what Arabic print looks like to it, go to the other recognisers. A passport page is
         then read about once instead of twice, and a card about one and a half times."""
         first = read("en", self.recognisers["en"])
+        out = {"en": first}
+        if config.arabic_only_when_needed() and _mrz_of_another_state(first):
+            # The MRZ is read and its state is not an Arab one: nothing on the page needs the Arabic recogniser.
+            return out
         floor = config.paddle_one_language_score()
         again = [i for i, res in enumerate(first) if _score_of(res) < floor or _lost_a_script(res, crops[i])]
-        out = {"en": first}
         for lang, rec in self.recognisers.items():
             if lang == "en":
                 continue
@@ -217,6 +220,23 @@ class SharedReader:
                               "script": script_of(text), "score": round(float(score), 4) if score is not None else None,
                               "box": [[int(x), int(y)] for x, y in (poly.tolist() if hasattr(poly, "tolist") else poly)]})
         return lines
+
+
+def _mrz_of_another_state(results) -> bool:
+    """English found a complete MRZ, with every check digit passing, of a state that is not an Arab one."""
+    from ..countries import is_arab_state
+    texts = []
+    for res in results:
+        d = _result_dict(res)
+        text = d.get("rec_text", "")
+        texts.append(str(text[0] if isinstance(text, (list, tuple)) and text else text))
+    mrz = find_mrz_lines(texts)
+    if not mrz or not check_score(mrz)[1]:
+        return False
+    states = {str(mrz[0])[2:5]}
+    if len(mrz) > 1:
+        states.add(str(mrz[1])[10:13])                       # nationality on a passport line 2
+    return not any(is_arab_state(st) for st in states)
 
 
 def _lost_a_script(res, crop) -> bool:
@@ -497,6 +517,25 @@ class PaddleOcrEngine:
 
         with self._infer:
             return self._extract(images, np, Image, ImageOps, deep)
+
+    def mrz_strip(self, images: list[bytes]) -> tuple[list[str] | None, float | None]:
+        """Only the MRZ: find its strip by its shape and read that strip alone, enlarged. About a second instead of reading
+        the whole page; used when the MRZ is all the answer needs. (None, None) when no strip is found or read."""
+        from PIL import Image  # noqa: WPS433
+        from .mrz_band import find_bands
+        for raw in images:
+            try:
+                bands = find_bands(Image.open(io.BytesIO(raw)).convert("L"), limit=1)
+            except Exception:  # noqa: BLE001 - no strip found: the whole page is read instead
+                continue
+            if not bands or bands[0].quarter:
+                continue
+            got = self.read_region(raw, list(bands[0].box), enlarge=2.0)
+            texts, scores = [t for t, _ in got], [sc for _, sc in got]
+            found = find_mrz_lines(texts)
+            if found:
+                return found, _mrz_score(found, texts, scores)
+        return None, None
 
     def read_region(self, image: bytes, box: list[float], enlarge: float = 3.0) -> list[tuple[str, float]]:
         """Read one small part of a page again, enlarged. A single printed letter (the sex on a card) is often too small for

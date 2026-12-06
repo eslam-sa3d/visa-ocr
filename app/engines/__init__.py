@@ -28,6 +28,37 @@ _INSTANCES_LOCK = threading.Lock()
 _early: "object | None" = None
 
 
+def _strip_first(paddle, images):
+    """MRZ_ONLY_NON_ARAB: PaddleOCR reads the MRZ strip alone first. Kept (marked mrzOnly) only when every check digit
+    passes and the document is not of an Arab state; the caller then still needs a second reader to agree."""
+    from .. import config
+    from ..mrz import check_score
+    if not config.mrz_only_non_arab() or not hasattr(paddle, "mrz_strip"):
+        return None
+    try:
+        with timing.step("paddle.mrzStrip"):
+            lines, conf = paddle.mrz_strip(images)
+    except Exception:  # noqa: BLE001 - the whole page is read instead
+        return None
+    if not lines or not check_score(lines)[1] or _arab_mrz(lines):
+        return None
+    return EngineOutput(engine=PaddleOcrEngine.name, mrz_lines=lines, mrz_confidence=conf, fields={"mrzOnly": True})
+
+
+def _agrees_with_quick_look(strip, seen):
+    """The strip read by PaddleOCR is the answer only when the quick look's readers read exactly the same lines: two
+    independent readers agreeing on the whole MRZ, every check digit passing. The printed page is then not read (no
+    printed fields for a document of a state that is not an Arab one). Anything less: None, and the page is read."""
+    from .. import config
+    from .ensemble import _ALL_FIELDS
+    if seen is None or not seen.mrz_lines or seen.mrz_lines != strip.mrz_lines:
+        return None
+    strip.mrz_confidence = max(strip.mrz_confidence or 0.0, config.agreement_confidence())
+    strip.fields = {"mrzOnly": True, "agreedFields": list(_ALL_FIELDS), "readers": ["paddle-ocr", seen.engine]}
+    strip.mrz_searched = True
+    return strip
+
+
 def _arab_mrz(lines) -> bool:
     """The MRZ's issuing state (or, on a card, its first line's state) is an Arab state."""
     from ..countries import is_arab_state
@@ -72,6 +103,9 @@ class AutoEngine:
                 import contextvars
 
                 def first_read():
+                    strip = _strip_first(paddle_early, images)
+                    if strip is not None:
+                        return strip
                     with timing.step("paddle"):
                         if hasattr(paddle_early, "mrz_retries"):
                             return paddle_early.extract(images, doc_type_hint, deep=False)
@@ -103,6 +137,12 @@ class AutoEngine:
             if early is not None:
                 with timing.step("paddleWait"):
                     out = early.result()
+                if (out.fields or {}).get("mrzOnly"):
+                    agreed = _agrees_with_quick_look(out, seen[0] if seen else None)
+                    if agreed is not None:
+                        return agreed
+                    with timing.step("paddle"):        # the strip alone did not settle it: the whole page after all
+                        out = paddle.extract(images, doc_type_hint, deep=False) if shallow else paddle.extract(images, doc_type_hint)
             else:
                 with timing.step("paddle"):
                     out = paddle.extract(images, doc_type_hint, deep=False) if shallow else paddle.extract(images, doc_type_hint)

@@ -83,3 +83,90 @@ def test_an_arab_passport_answered_by_the_quick_look_takes_the_page_text_paddle_
     monkeypatch.setenv("OCR_FAST_FIRST_SECONDS", "3")
     out = AutoEngine().extract([b""], None)
     assert out.engine == "ensemble" and out.fields["textLines"] == [{"text": "عمان"}]
+
+
+def test_the_arabic_recogniser_is_not_run_for_a_document_of_another_state(monkeypatch):
+    import numpy as np
+    from app.engines import paddle_ocr
+
+    class Rec:
+        def __init__(self, texts):
+            self.texts, self.calls = texts, 0
+
+        def predict(self, crops):
+            self.calls += 1
+            return [{"rec_text": t, "rec_score": s} for t, s in self.texts[:len(crops)]]
+    crops = [np.zeros((20, 400, 3))] * 3
+    utopia = TD3                                     # UTO: not an Arab state
+    en = Rec([(utopia[0], 0.99), (utopia[1], 0.99), ("شيء", 0.3)])
+    ar = Rec([("x", 0.9)] * 3)
+    reader = paddle_ocr.SharedReader.__new__(paddle_ocr.SharedReader)
+    reader.recognisers = {"en": en, "ar": ar}
+    out = reader._read_once(crops, lambda lang, rec: list(rec.predict(crops)))
+    assert ar.calls == 0 and list(out) == ["en"]
+    monkeypatch.setenv("ARABIC_ONLY_WHEN_NEEDED", "0")
+    reader._read_once(crops, lambda lang, rec: list(rec.predict(crops)))
+    assert ar.calls == 1
+    # a Jordanian MRZ: Arabic is read
+    jor = ["P<JORSAMPLE<<NORA<TEST<<<<<<<<<<<<<<<<<<<<<<", "A1234567<6JOR9003152F3106143<<<<<<<<<<<<<<04"]
+    monkeypatch.delenv("ARABIC_ONLY_WHEN_NEEDED")
+    en.texts = [(jor[0], 0.99), (jor[1], 0.99), ("شيء", 0.3)]
+    reader._read_once(crops, lambda lang, rec: list(rec.predict(crops)))
+    assert ar.calls == 2
+
+
+class StripPaddle(SlowPaddle):
+    def __init__(self, strip):
+        super().__init__()
+        self.strip, self.pages = strip, 0
+
+    def mrz_strip(self, images):
+        return self.strip, 0.7
+
+    def extract(self, images, hint, deep=True):
+        self.pages += 1
+        return super().extract(images, hint, deep)
+
+
+class PartPair:
+    """The quick look's pair read the lines, but its two readers did not agree in full."""
+    name = "ensemble"
+
+    def __init__(self, lines):
+        self.lines = lines
+
+    def extract(self, images, hint):
+        return EngineOutput(engine="ensemble", mrz_lines=self.lines, fields={"agreedFields": ["documentNumber"]})
+
+
+def _setup(monkeypatch, paddle, pair):
+    import app.engines as engines
+    monkeypatch.setattr(engines, "get_engine_by_name", lambda n: {"paddle-ocr": paddle, "ensemble": pair}[n])
+    monkeypatch.setenv("QUICK_LOOK_PARALLEL", "1")
+    monkeypatch.setenv("OCR_FAST_FIRST_SECONDS", "3")
+
+
+def test_a_document_of_another_state_is_answered_from_the_mrz_when_two_readers_agree(monkeypatch):
+    paddle = StripPaddle(TD3)
+    _setup(monkeypatch, paddle, PartPair(TD3))
+    out = AutoEngine().extract([b""], None)
+    assert out.mrz_lines == TD3 and out.fields["mrzOnly"] is True and paddle.pages == 0     # the page was not read
+    assert "names" in out.fields["agreedFields"]
+
+
+def test_the_page_is_read_when_the_readers_differ_or_the_state_is_arab_or_it_is_switched_off(monkeypatch):
+    other = TD3[:1] + ["L898902C36UTO7408122F1204159ZE184226B<<<<<11"]       # the pair read a different line 2
+    paddle = StripPaddle(TD3)
+    _setup(monkeypatch, paddle, PartPair(other))
+    out = AutoEngine().extract([b""], None)
+    assert paddle.pages == 1 and not out.fields.get("mrzOnly")
+    jor = ["P<JORSAMPLE<<NORA<TEST<<<<<<<<<<<<<<<<<<<<<<", "A1234567<6JOR9003152F3106143<<<<<<<<<<<<<<04"]
+    paddle = StripPaddle(jor)
+    _setup(monkeypatch, paddle, PartPair(jor))
+    AutoEngine().extract([b""], None)
+    assert paddle.pages == 1                                            # an Arab state: its page is read
+    paddle = StripPaddle(TD3)
+    _setup(monkeypatch, paddle, PartPair(TD3))
+    monkeypatch.setenv("MRZ_ONLY_NON_ARAB", "0")
+    AutoEngine().extract([b""], None)
+    assert paddle.pages == 1

@@ -53,6 +53,11 @@ Breaking change to the upload answer, made before any portal was integrated. The
   (`QUICK_LOOK_PARALLEL`, on by default with 4 or more cores per reader), which saves the quick look's 1 to 3 seconds on
   every photo it cannot answer. A passport of an Arab state answered by the quick look takes its Arabic text from that
   PaddleOCR reading instead of reading the page a third time (about 6 seconds saved).
+- Faster answers for documents of states that are not Arab ones (`MRZ_ONLY_NON_ARAB`, on by default): PaddleOCR reads
+  the MRZ strip alone first (about a second); when the quick look's readers read exactly the same lines, with every check
+  digit passing, that agreement of two readers is the answer and the page is not read, so no printed fields are returned
+  for such a document. Anything less, and every Arab state, has its whole page read as before. And once PaddleOCR has read
+  an MRZ of a state that is not an Arab one, its Arabic recogniser is not run on that page (`ARABIC_ONLY_WHEN_NEEDED`).
 - `tools/speed_check.py`: seconds per document under several settings on the same sample, with the reading results
   beside them, to pick the fastest setting that reads as well.
 - Test page (`/ui`) in the TrueZone look; its result has three parts: from the MRZ, Arabic information, and printed on the page (English).
