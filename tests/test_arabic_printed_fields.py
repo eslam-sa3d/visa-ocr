@@ -99,3 +99,12 @@ def test_other_passports_are_not_read_again(monkeypatch):
             return EngineOutput(engine="stub", mrz_lines=mrz, fields={"textLines": [_line("Surname", 10, 10)]})
     pipeline.run([b""], None, Applicant(), Engine())
     assert calls == []
+
+
+def test_printed_name_in_another_order_is_not_a_mismatch():
+    from app.validation import visual_name_status
+    line = lambda t: [{"text": t}]                                      # noqa: E731
+    assert visual_name_status("SAMPLE", "NORA TEST", line("NORA TEST SAMPLE"))[0] == "match"
+    assert visual_name_status("SAMPLE", "NORA TEST", line("NORA TEST SAMPL"))[0] != "match"      # letters lost: never a match
+    assert visual_name_status("SAMPLE", "NORA TEST", line("SAMPLE NORA TSET"))[0] == "mismatch"  # a real misread stays
+    assert visual_name_status("SAMPLE", "NORA TEST", line("NORA TEST SAMPLEX"))[0] != "match"

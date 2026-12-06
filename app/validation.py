@@ -156,6 +156,12 @@ def visual_name_status(surname: str, given: str, text_lines: list[dict], name_fi
     mrz_name = letters(surname + given)
     if len(mrz_name) < 4:
         return "none", ""
+    mrz_words = sorted(w for w in (letters(x) for x in f"{surname} {given}".split()) if w)
+
+    def same_words(text: str) -> bool:
+        """The same words in another order: many Arab passports print the given names before the surname. A word with
+        letters missing is never accepted (a misread and a word cut at the line's edge look the same)."""
+        return sorted(w for w in (letters(x) for x in text.split()) if w) == mrz_words
     best, best_text, cut_text = 0.0, "", ""
     for ln in text_lines or []:
         text = str(ln.get("text", ""))
@@ -164,7 +170,7 @@ def visual_name_status(surname: str, given: str, text_lines: list[dict], name_fi
         v = letters(text)
         if len(v) < 4:
             continue
-        if v == mrz_name:
+        if v == mrz_name or same_words(text):
             return "match", text.strip()
         if name_field_full and v.startswith(mrz_name):      # only the MRZ side is ever cut to fit
             cut_text = cut_text or text.strip()

@@ -56,7 +56,7 @@ def test_extract_job_lifecycle_with_blank_image():
 
 def test_ui_page_is_served_without_external_assets():
     r = client.get("/ui")
-    assert r.status_code == 200 and "Visa OCR test page" in r.text
+    assert r.status_code == 200 and "<title>TrueZone</title>" in r.text
     assert "http://" not in r.text.replace("http://www.w3.org", "") and "https://" not in r.text
 
 

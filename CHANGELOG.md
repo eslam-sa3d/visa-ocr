@@ -33,6 +33,9 @@ Breaking change to the upload answer, made before any portal was integrated. The
 - `document.issuingStateNameAr` and `document.nationalityNameAr`: the country in Arabic, from the MRZ code (cards:
   `nationalityNameAr`).
 - `tools/diagnose_image.py`: why one image failed, offline, without printing personal values.
+- Test page (`/ui`) in the TrueZone look; it shows the Arabic country names and the printed fields (Latin and Arabic).
+- A printed name with the same words in another order (given names first, as on many Arab passports) confirms the MRZ
+  name instead of raising `name_differs_from_visual_zone`. A word with letters missing is still flagged.
 
 ### Other changes
 - OpenShift Route timeout raised to 120 s (above the 85 s wait).

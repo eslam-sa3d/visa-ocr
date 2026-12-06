@@ -3,48 +3,76 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Visa OCR test page</title>
+<title>TrueZone</title>
 <style>
-  :root { --g:#0b6b3a; --bg:#f6f8f7; --line:#d5e0d9; --bad:#b3261e; --warn:#8a5a00; }
+  /* TrueZone look: the blue, ink and greys of the TrueZone documents and API page. No external assets (works offline). */
+  :root { --accent:#0f4c81; --accent-2:#0b3a63; --ink:#1f2937; --muted:#6b7280; --soft:#e8eef5; --rule:#c9d3df;
+          --bg:#f4f6f8; --card:#ffffff; --bad:#b3261e; --bad-bg:#fdecea; --good:#14532d; --good-bg:#e6f4ea;
+          --warn:#8a5a00; --warn-bg:#fff4d6; --code:#f4f6f8; }
   * { box-sizing: border-box; }
-  body { margin:0; font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:#1f2933; }
-  header { background:var(--g); color:#fff; padding:14px 24px; }
-  header h1 { margin:0; font-size:18px; }
-  header p { margin:2px 0 0; font-size:13px; opacity:.85; }
+  body { margin:0; font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans Arabic",sans-serif;
+         background:var(--bg); color:var(--ink); }
+  header { background:var(--accent); color:#fff; padding:14px max(16px, calc((100% - 900px) / 2)); display:flex;
+           align-items:center; gap:12px; flex-wrap:wrap; }
+  .brand { display:flex; align-items:center; gap:10px; }
+  .brand svg { width:30px; height:30px; flex:none; }
+  .brand b { font-size:20px; letter-spacing:.02em; }
+  header .tag { color:#c9d7e6; font-size:13px; }
+  header .ver { margin-left:auto; font-size:12px; color:#c9d7e6; border:1px solid rgba(255,255,255,.35); border-radius:999px;
+                padding:2px 10px; }
+  .local { background:var(--soft); color:var(--accent-2); font-size:13px; padding:8px max(16px, calc((100% - 900px) / 2)); }
   main { max-width:900px; margin:20px auto; padding:0 16px; display:grid; gap:16px; }
-  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px; }
-  h2 { margin:0 0 10px; font-size:16px; color:var(--g); }
-  #drop { border:2px dashed var(--line); border-radius:10px; padding:26px; text-align:center; color:#52606d; cursor:pointer; }
-  #drop.over { border-color:var(--g); background:#eef6f1; }
+  .card { background:var(--card); border:1px solid var(--rule); border-radius:12px; padding:18px; }
+  h2 { margin:0 0 12px; font-size:16px; color:var(--accent); }
+  #drop { border:2px dashed var(--rule); border-radius:12px; padding:28px 16px; text-align:center; color:var(--muted);
+          cursor:pointer; background:#fafbfc; }
+  #drop:hover, #drop.over { border-color:var(--accent); background:var(--soft); color:var(--accent-2); }
   #thumbs { display:flex; gap:10px; flex-wrap:wrap; margin-top:12px; }
-  #thumbs img { height:90px; border:1px solid var(--line); border-radius:6px; }
-  #thumbs .pdfname { height:90px; display:flex; align-items:center; padding:0 14px; border:1px solid var(--line); border-radius:6px; }
+  #thumbs img { height:90px; border:1px solid var(--rule); border-radius:8px; }
+  #thumbs .pdfname { height:90px; display:flex; align-items:center; padding:0 14px; border:1px solid var(--rule); border-radius:8px; }
   .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:12px; }
-  select, button, textarea { font:inherit; }
-  button { background:var(--g); color:#fff; border:0; border-radius:8px; padding:9px 16px; cursor:pointer; }
-  button:disabled { opacity:.5; cursor:default; }
-  button.secondary { background:#fff; color:var(--g); border:1px solid var(--g); }
-  select { padding:8px; border-radius:8px; border:1px solid var(--line); }
-  textarea { width:100%; height:80px; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:13px; padding:8px; border:1px solid var(--line); border-radius:8px; }
-  .banner { padding:10px 12px; border-radius:8px; margin-bottom:10px; font-weight:600; }
-  .ok { background:#e6f4ea; color:#14532d; }
-  .review { background:#fdecea; color:var(--bad); }
-  .note { background:#fff4d6; color:var(--warn); }
+  label { color:var(--muted); font-size:14px; }
+  select, button, textarea, input { font:inherit; }
+  input[type=text], input[type=password], input[type=date], input:not([type]) { padding:7px 9px; border:1px solid var(--rule);
+          border-radius:8px; color:var(--ink); }
+  input:focus, select:focus, textarea:focus { outline:2px solid var(--accent); outline-offset:1px; }
+  button { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:9px 18px; cursor:pointer; font-weight:600; }
+  button:hover:not(:disabled) { background:var(--accent-2); }
+  button:disabled { opacity:.45; cursor:default; }
+  button.secondary { background:#fff; color:var(--accent); border:1px solid var(--accent); }
+  button.secondary:hover { background:var(--soft); }
+  select { padding:8px; border-radius:8px; border:1px solid var(--rule); background:#fff; color:var(--ink); }
+  textarea { width:100%; height:80px; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:13px; padding:8px;
+             border:1px solid var(--rule); border-radius:8px; }
+  .banner { padding:11px 14px; border-radius:10px; margin-bottom:10px; font-weight:600; }
+  .ok { background:var(--good-bg); color:var(--good); }
+  .review { background:var(--bad-bg); color:var(--bad); }
+  .note { background:var(--warn-bg); color:var(--warn); }
   table { border-collapse:collapse; width:100%; }
-  td { padding:5px 8px; border-bottom:1px solid #eef2ef; vertical-align:top; }
-  td:first-child { width:38%; color:#52606d; }
+  td { padding:7px 10px; border-bottom:1px solid var(--soft); vertical-align:top; }
+  td:first-child { width:38%; color:var(--muted); }
+  td[dir=auto] { font-weight:500; text-align:left; }
   ul { margin:6px 0; padding-left:20px; }
-  .pass { color:#14532d; } .fail { color:var(--bad); }
+  .pass { color:var(--good); } .fail { color:var(--bad); }
   details { margin-top:10px; }
-  pre { background:#f2f5f3; padding:10px; border-radius:8px; overflow:auto; font-size:12px; }
-  .muted { color:#52606d; font-size:13px; }
+  summary { cursor:pointer; color:var(--accent); }
+  pre { background:var(--code); padding:10px; border-radius:8px; overflow:auto; font-size:12px; }
+  .muted { color:var(--muted); font-size:13px; }
+  footer { max-width:900px; margin:0 auto 28px; padding:0 16px; color:var(--muted); font-size:12px; }
 </style>
 </head>
 <body>
 <header>
-  <h1>Visa OCR test page</h1>
-  <p>Runs entirely on this machine. Images are sent only to this local service.</p>
+  <div class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="5" width="28" height="22" rx="4" fill="none" stroke="#fff" stroke-width="2.2"/>
+      <rect x="6" y="19" width="20" height="2.4" rx="1.2" fill="#fff"/><rect x="6" y="23" width="14" height="2.4" rx="1.2" fill="#9fc2e4"/>
+      <circle cx="11" cy="12" r="3.2" fill="#9fc2e4"/><rect x="17" y="10" width="9" height="2.2" rx="1.1" fill="#fff"/></svg>
+    <b>TrueZone</b>
+  </div>
+  <span class="tag">Document reader &middot; test page</span>
+  <span class="ver" id="ver" hidden></span>
 </header>
+<div class="local">Runs only on this machine: images go to this local service and nowhere else.</div>
 <main>
   <section class="card">
     <h2>1. Upload a document image</h2>
@@ -101,6 +129,7 @@
     <div id="out"></div>
   </section>
 </main>
+<footer>TrueZone &middot; offline travel-document reader. Printed fields are checked by a person and never used to accept a document.</footer>
 
 <script>
 const $ = (s) => document.querySelector(s);
@@ -108,6 +137,7 @@ const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag)
 let files = [];
 const hdr = (extra = {}) => { const k = $("#key").value.trim(); return k ? { ...extra, "X-API-Key": k } : extra; };
 try { $("#key").value = sessionStorage.getItem("visaocr_key") || ""; } catch (e) { /* storage blocked */ }
+fetch("/").then((r) => r.ok ? r.json() : null).then((j) => { if (j && j.version) { $("#ver").textContent = "Version " + j.version; $("#ver").hidden = false; } }).catch(() => {});
 $("#key").addEventListener("change", () => { try { sessionStorage.setItem("visaocr_key", $("#key").value); } catch (e) { /* ignore */ } });
 const FIELD_STATUS = { names: "Names", nationality: "Nationality", sex: "Sex", issuingState: "Issuing state" };
 const REASONS = {
@@ -119,13 +149,22 @@ const REASONS = {
 };
 
 const LABELS = [
-  ["kind", "Document kind"], ["format", "MRZ format"], ["typeCode", "Type code"], ["issuingState", "Issuing state"], ["issuingStateName", "Issuing country"],
+  ["kind", "Document kind"], ["format", "MRZ format"], ["typeCode", "Type code"], ["issuingState", "Issuing state"], ["issuingStateName", "Issuing country"], ["issuingStateNameAr", "Issuing country (Arabic)"],
   ["surname", "Surname"], ["givenNames", "Given names"], ["documentNumber", "Document number"],
-  ["nationality", "Nationality (as printed)"], ["nationalityCode", "Nationality code"], ["nationalityName", "Nationality"], ["birthDate", "Date of birth"], ["sex", "Sex"], ["expiryDate", "Expiry date"],
+  ["nationality", "Nationality (as printed)"], ["nationalityCode", "Nationality code"], ["nationalityName", "Nationality"], ["nationalityNameAr", "Nationality (Arabic)"], ["birthDate", "Date of birth"], ["sex", "Sex"], ["expiryDate", "Expiry date"],
   ["optionalData", "Optional data"], ["idNumber", "ID number"], ["nameAr", "Name (Arabic)"], ["nameEn", "Name (English)"],
   ["occupation", "Occupation"], ["religion", "Religion"], ["birthPlace", "Place of birth"], ["issuePlace", "Place of issue"],
   ["workPlace", "Work location"], ["employer", "Employer"], ["employerId", "Employer ID"], ["birthCalendar", "Birth date calendar"], ["expiryCalendar", "Expiry date calendar"],
 ];
+const PRINTED = [
+  ["nameArabic", "Name (Arabic)"], ["placeOfBirth", "Place of birth"], ["placeOfBirthArabic", "Place of birth (Arabic)"],
+  ["motherName", "Mother's name"], ["motherNameArabic", "Mother's name (Arabic)"], ["issueDate", "Date of issue"],
+  ["placeOfIssue", "Place of issue"], ["placeOfIssueArabic", "Place of issue (Arabic)"], ["authority", "Issuing authority"],
+  ["authorityArabic", "Issuing authority (Arabic)"], ["address", "Address"], ["addressArabic", "Address (Arabic)"],
+  ["profession", "Profession"], ["professionArabic", "Profession (Arabic)"], ["printedExpiryDate", "Expiry date (printed)"],
+  ["validFrom", "Valid from"], ["visaType", "Visa type"], ["entries", "Entries"], ["durationOfStay", "Duration of stay (days)"],
+];
+const PRINTED_STATUS = { read: "", none_found: "nothing found outside the MRZ on this page", not_read: "the page text was not read" };
 const CHECKS = { document_number: "Document number", birth_date: "Date of birth", expiry_date: "Expiry date", optional_data: "Optional data", composite: "Whole-line check", id_number: "ID number check digit" };
 
 function setFiles(list) {
@@ -181,6 +220,17 @@ function showAnalysis(res) {
   const table = el("table");
   LABELS.forEach(([key, label]) => { if (doc[key] !== undefined && doc[key] !== "") table.append(el("tr", {}, el("td", {}, label), el("td", { dir: "auto" }, String(doc[key])))); });
   out.append(table);
+  if (res.printed) {
+    const pf = res.printed.fields || {};
+    out.append(el("h2", { style: "margin-top:14px" }, "Printed on the page (checked by a person, never used to accept)"));
+    const shown = PRINTED.filter(([key]) => pf[key]);
+    Object.keys(pf).filter((k) => !PRINTED.some(([key]) => key === k)).forEach((k) => shown.push([k, k]));
+    if (shown.length) {
+      const pt = el("table");
+      shown.forEach(([key, label]) => pt.append(el("tr", {}, el("td", {}, label), el("td", { dir: "auto" }, String(pf[key])))));
+      out.append(pt);
+    } else out.append(el("p", { className: "muted" }, PRINTED_STATUS[res.printed.status] || res.printed.status || "nothing found"));
+  }
   if (res.mrz && res.mrz.lines) {
     out.append(el("h2", { style: "margin-top:14px" }, "MRZ as read"));
     out.append(el("pre", { style: "font-family:ui-monospace,Menlo,Consolas,monospace;letter-spacing:.06em;overflow-x:auto" }, res.mrz.lines.join("\n")));
