@@ -52,6 +52,7 @@
   td { padding:7px 10px; border-bottom:1px solid var(--soft); vertical-align:top; }
   td:first-child { width:38%; color:var(--muted); }
   td[dir=auto] { font-weight:500; text-align:left; }
+  td.ar { font-weight:500; text-align:right; font-size:16px; }
   ul { margin:6px 0; padding-left:20px; }
   .pass { color:var(--good); } .fail { color:var(--bad); }
   details { margin-top:10px; }
@@ -149,20 +150,25 @@ const REASONS = {
 };
 
 const LABELS = [
-  ["kind", "Document kind"], ["format", "MRZ format"], ["typeCode", "Type code"], ["issuingState", "Issuing state"], ["issuingStateName", "Issuing country"], ["issuingStateNameAr", "Issuing country (Arabic)"],
+  ["kind", "Document kind"], ["format", "MRZ format"], ["typeCode", "Type code"], ["issuingState", "Issuing state"], ["issuingStateName", "Issuing country"],
   ["surname", "Surname"], ["givenNames", "Given names"], ["documentNumber", "Document number"],
-  ["nationality", "Nationality (as printed)"], ["nationalityCode", "Nationality code"], ["nationalityName", "Nationality"], ["nationalityNameAr", "Nationality (Arabic)"], ["birthDate", "Date of birth"], ["sex", "Sex"], ["expiryDate", "Expiry date"],
+  ["nationality", "Nationality (as printed)"], ["nationalityCode", "Nationality code"], ["nationalityName", "Nationality"], ["birthDate", "Date of birth"], ["sex", "Sex"], ["expiryDate", "Expiry date"],
   ["optionalData", "Optional data"], ["idNumber", "ID number"], ["nameAr", "Name (Arabic)"], ["nameEn", "Name (English)"],
   ["occupation", "Occupation"], ["religion", "Religion"], ["birthPlace", "Place of birth"], ["issuePlace", "Place of issue"],
   ["workPlace", "Work location"], ["employer", "Employer"], ["employerId", "Employer ID"], ["birthCalendar", "Birth date calendar"], ["expiryCalendar", "Expiry date calendar"],
 ];
-const PRINTED = [
-  ["nameArabic", "Name (Arabic)"], ["placeOfBirth", "Place of birth"], ["placeOfBirthArabic", "Place of birth (Arabic)"],
-  ["motherName", "Mother's name"], ["motherNameArabic", "Mother's name (Arabic)"], ["issueDate", "Date of issue"],
-  ["placeOfIssue", "Place of issue"], ["placeOfIssueArabic", "Place of issue (Arabic)"], ["authority", "Issuing authority"],
-  ["authorityArabic", "Issuing authority (Arabic)"], ["address", "Address"], ["addressArabic", "Address (Arabic)"],
-  ["profession", "Profession"], ["professionArabic", "Profession (Arabic)"], ["printedExpiryDate", "Expiry date (printed)"],
-  ["validFrom", "Valid from"], ["visaType", "Visa type"], ["entries", "Entries"], ["durationOfStay", "Duration of stay (days)"],
+// Printed on the page, outside the MRZ: Arabic values in one table, English (Latin) values in another
+const PRINTED_AR = [
+  ["nameArabic", "Name", "الاسم"], ["placeOfBirthArabic", "Place of birth", "مكان الولادة"], ["motherNameArabic", "Mother's name", "اسم الأم"],
+  ["placeOfIssueArabic", "Place of issue", "مكان الإصدار"], ["authorityArabic", "Issuing authority", "جهة الإصدار"],
+  ["addressArabic", "Address", "العنوان"], ["professionArabic", "Profession", "المهنة"],
+  ["militaryStatusArabic", "Military status", "الموقف التجنيدي"],
+];
+const PRINTED_EN = [
+  ["issueDate", "Date of issue"], ["printedExpiryDate", "Expiry date (printed)"], ["placeOfBirth", "Place of birth"],
+  ["motherName", "Mother's name"], ["placeOfIssue", "Place of issue"], ["authority", "Issuing authority"], ["address", "Address"],
+  ["profession", "Profession"], ["nationalNumber", "National number"], ["validFrom", "Valid from"], ["visaType", "Visa type"], ["entries", "Entries"],
+  ["durationOfStay", "Duration of stay (days)"],
 ];
 const PRINTED_STATUS = { read: "", none_found: "nothing found outside the MRZ on this page", not_read: "the page text was not read" };
 const CHECKS = { document_number: "Document number", birth_date: "Date of birth", expiry_date: "Expiry date", optional_data: "Optional data", composite: "Whole-line check", id_number: "ID number check digit" };
@@ -217,19 +223,32 @@ function showAnalysis(res) {
     res.flags.filter((f) => f.severity === "error").forEach((f) => why.append(el("li", { className: "fail" }, (f.code === "low_confidence_fields" ? "Read with low confidence, check: " + f.message.split(": ").pop() : REASONS[f.code] || f.message))));
     if (why.children.length) out.append(el("p", { style: "margin:0" }, el("b", {}, "Why review is needed:")), why);
   }
+  out.append(el("h2", { style: "margin-top:16px" }, "From the MRZ (checked by its check digits)"));
   const table = el("table");
   LABELS.forEach(([key, label]) => { if (doc[key] !== undefined && doc[key] !== "") table.append(el("tr", {}, el("td", {}, label), el("td", { dir: "auto" }, String(doc[key])))); });
   out.append(table);
+  // Arabic: country names (from the checked MRZ code) and the Arabic values printed on the page
+  const pf = (res.printed && res.printed.fields) || {};
+  const arRows = [];
+  if (doc.issuingStateNameAr) arRows.push(["Issuing country (from the MRZ code)", "الدولة المصدرة", doc.issuingStateNameAr]);
+  if (doc.nationalityNameAr) arRows.push(["Nationality (from the MRZ code)", "الجنسية", doc.nationalityNameAr]);
+  PRINTED_AR.forEach(([key, label, ar]) => { if (pf[key]) arRows.push([label, ar, pf[key]]); });
+  out.append(el("h2", { style: "margin-top:16px" }, "Arabic information"));
+  if (arRows.length) {
+    const at = el("table");
+    arRows.forEach(([label, ar, value]) => at.append(el("tr", {}, el("td", {}, label + " · " + ar), el("td", { dir: "rtl", className: "ar" }, String(value)))));
+    out.append(at);
+  } else out.append(el("p", { className: "muted" }, "No Arabic text found on this page."));
   if (res.printed) {
-    const pf = res.printed.fields || {};
-    out.append(el("h2", { style: "margin-top:14px" }, "Printed on the page (checked by a person, never used to accept)"));
-    const shown = PRINTED.filter(([key]) => pf[key]);
-    Object.keys(pf).filter((k) => !PRINTED.some(([key]) => key === k)).forEach((k) => shown.push([k, k]));
+    out.append(el("h2", { style: "margin-top:16px" }, "Printed on the page (English)"));
+    const shown = PRINTED_EN.filter(([key]) => pf[key]);
+    Object.keys(pf).filter((k) => !PRINTED_EN.some(([key]) => key === k) && !PRINTED_AR.some(([key]) => key === k)).forEach((k) => shown.push([k, k]));
     if (shown.length) {
       const pt = el("table");
       shown.forEach(([key, label]) => pt.append(el("tr", {}, el("td", {}, label), el("td", { dir: "auto" }, String(pf[key])))));
       out.append(pt);
     } else out.append(el("p", { className: "muted" }, PRINTED_STATUS[res.printed.status] || res.printed.status || "nothing found"));
+    out.append(el("p", { className: "muted" }, "Printed values have no check digit: a person confirms them, and they are never used to accept the document."));
   }
   if (res.mrz && res.mrz.lines) {
     out.append(el("h2", { style: "margin-top:14px" }, "MRZ as read"));

@@ -108,3 +108,42 @@ def test_printed_name_in_another_order_is_not_a_mismatch():
     assert visual_name_status("SAMPLE", "NORA TEST", line("NORA TEST SAMPL"))[0] != "match"      # letters lost: never a match
     assert visual_name_status("SAMPLE", "NORA TEST", line("SAMPLE NORA TSET"))[0] == "mismatch"  # a real misread stays
     assert visual_name_status("SAMPLE", "NORA TEST", line("NORA TEST SAMPLEX"))[0] != "match"
+
+
+EGY_DOC = {"kind": "passport", "format": "TD3", "issuingState": "EGY", "nationality": "EGY", "surname": "NOUR",
+           "givenNames": "SAMI TAMER KAMAL", "birthDate": "1992-02-08", "expiryDate": "2032-07-13"}
+
+
+def _egypt_like_page():
+    # An Egyptian data page as a reader returns it, with the mistakes seen on a real one: the state's name on a stamp read
+    # badly, a label misread ("العيلاد"), a label of the issuing office split, date and place joined on one line, and the
+    # military status line under the profession. All values are fictional.
+    return [_line("Type / النوع Country Code / رمز البلد Passport No / رقم الجواز", 340, 670, 560),
+            _line("الإسم", 850, 700, 50), _line("سامي تامر كمال نور", 600, 700, 230),
+            _line("Full Name", 340, 740, 90), _line("SAMI TAMER KAMAL NOUR", 340, 765, 400),
+            _line("Date Of Birth Place Of Birth", 340, 820, 280), _line("مكان العيلاد", 640, 820, 110),
+            _line("تاريخ الميلاد", 790, 820, 100),
+            _line("08/02/1992 GIZA", 340, 845, 200), _line("الجيزة", 640, 845, 80), _line("١٩٩٢/٠٢/٠٨", 790, 845, 110),
+            _line("مكان الميلاد", 640, 820, 110),
+            _line("Date of Issue Date of Expiry", 340, 900, 280), _line("14/07/2025 13/07/2032", 340, 922, 280),
+            _line("Issuing Office", 340, 945, 120), _line("جهة إصدار الجواز", 760, 945, 140), _line("72", 340, 970, 30),
+            _line("الرقم القومي: ٢٩٢٠٢٠٨٢١٠١٦٩٢", 600, 995, 300),
+            _line("الوظيفة/المهنة: مساعد تجربة بالخارج", 520, 1015, 380),
+            _line("Profession:ASSISTANT TEST ABROAD", 340, 1040, 420),
+            _line("الموقف التجنيدى: غير مطلوب", 600, 1060, 300),
+            _line("العنوان: ٤ ش التجربة - الهرم", 560, 1080, 340),
+            _line("جمهوالقم مص لقبً", 60, 980, 200)]
+
+
+def test_egyptian_layout_picks_the_right_arabic_values():
+    out = passport_viz.read(_egypt_like_page(), EGY_DOC, today=date(2026, 12, 6))
+    f = out["fields"]
+    assert f["nameArabic"] == "سامي تامر كمال نور"                       # beside the Latin name, not the stamp
+    assert f["placeOfBirth"] == "GIZA"                                    # the date joined to it is left out
+    assert f["professionArabic"] == "مساعد تجربة بالخارج" and f["profession"] == "ASSISTANT TEST ABROAD"
+    assert f["militaryStatusArabic"] == "غير مطلوب"                       # its own field, not the profession
+    assert f["nationalNumber"] == "29202082101692"
+    assert f["addressArabic"] == "ش التجربة الهرم"
+    assert "placeOfIssueArabic" not in f and f.get("authorityArabic") is None   # the office label is never a value
+    assert f["placeOfBirthArabic"] == "الجيزة"
+    assert f["issueDate"] == "2025-07-14" and f["printedExpiryDate"] == "2032-07-13"   # two dates on one row, in label order

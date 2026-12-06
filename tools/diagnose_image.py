@@ -5,6 +5,7 @@ error code, flag codes).
 
   .venv/bin/python tools/diagnose_image.py path/to/photo.jpg [passport|documents|cards]
   .venv/bin/python tools/diagnose_image.py        (on a Mac: a window opens to choose the image)
+  .venv/bin/python tools/diagnose_image.py --arabic   (also: how the Arabic on the page was read, as shapes)
 
 Paste the output when reporting a problem: it holds no name, number or date from the document.
 """
@@ -62,7 +63,65 @@ def _long_lines(out) -> list[str]:
     return [t for t in texts if len(t.replace(" ", "")) >= 20 or "<" in t]
 
 
-def main(path: str, route: str = "passport") -> int:
+# Words printed on every data page of Arab passports (titles and labels, never a holder's detail), letter forms unified
+_TEMPLATE = set("""جمهوريه مصر العربيه جواز جوازات سفر الاسم اللقب تاريخ الميلاد الولاده محل مكان الاصدار الانتهاء المهنه
+الجنسيه الجنس النوع ذكر انثى المملكه الاردنيه الهاشميه السعوديه جهه سلطه العنوان اسم الام رقم الدوله الرمز وزاره الداخليه
+الخارجيه مصري مصريه دوله الامارات المتحده الكويت قطر البحرين سلطنه عمان اليمن العراق سوريا لبنان فلسطين الاردن""".split())
+
+
+def _plain_ar(word: str) -> str:
+    from app.textutil import normalize_arabic
+    return normalize_arabic(word).replace("ة", "ه").replace("ى", "ي")
+
+
+def _arabic_shape(text: str) -> str:
+    """An Arabic line with only the printed template words shown; any other Arabic word becomes one ع per letter, Latin
+    letters A and digits 9. A template word that comes out backwards is shown as <REVERSED:word>."""
+    out = []
+    for w in text.split():
+        p = _plain_ar(w)
+        if any("\u0600" <= c <= "\u06ff" for c in w):
+            if p in _TEMPLATE:
+                out.append(w)
+            elif p[::-1] in _TEMPLATE:
+                out.append(f"<REVERSED:{w[::-1]}>")
+            else:
+                out.append("ع" * sum(1 for c in w if "\u0600" <= c <= "\u06ff"))
+        else:
+            out.append(_mask(w))
+    return " ".join(out)
+
+
+def arabic_report(work: bytes) -> None:
+    """How each reader reads the Arabic on the page, and which printed fields the service took, as shapes only."""
+    from app.textutil import has_arabic
+    print("\n== Arabic text as each reader saw it (template words shown, personal words as ع per letter)")
+    readers = []
+    try:
+        readers.append(("paddle-ocr", lambda: (get_engine_by_name("paddle-ocr").extract([work], "passport").fields or {})
+                        .get("textLines") or []))
+    except EngineUnavailable:
+        pass
+    try:
+        from app.engines.tesseract_text import read_text_lines
+        readers.append(("tesseract ara+eng", lambda: read_text_lines([work], budget_seconds=20)))
+    except Exception:  # noqa: BLE001
+        pass
+    for name, read in readers:
+        try:
+            lines = [l for l in read() if isinstance(l, dict) and has_arabic(str(l.get("text", "")))]
+        except Exception as exc:  # noqa: BLE001
+            print(f"{name}: error {type(exc).__name__}")
+            continue
+        words = [_plain_ar(w) for l in lines for w in str(l.get("text", "")).split()]
+        right = sum(w in _TEMPLATE for w in words)
+        backwards = sum(w[::-1] in _TEMPLATE and w not in _TEMPLATE for w in words)
+        print(f"{name}: {len(lines)} Arabic lines; template words read the right way: {right}, backwards: {backwards}")
+        for l in lines[:40]:
+            print(f"    score {float(l.get('score') or 0):.2f}: {_arabic_shape(str(l.get('text', '')))}")
+
+
+def main(path: str, route: str = "passport", arabic: bool = False) -> int:
     raw = Path(path).read_bytes()
     with Image.open(io.BytesIO(raw)) as im:
         print(f"file: {im.format}, {im.size[0]}x{im.size[1]} px, {len(raw) // 1024} KB")
@@ -109,6 +168,9 @@ def main(path: str, route: str = "passport") -> int:
         except Exception as exc:  # noqa: BLE001
             print(f"paddle-ocr on the MRZ band: error {type(exc).__name__}")
 
+    if arabic:
+        arabic_report(work)
+
     from fastapi.testclient import TestClient
     import app.main as m
     r = TestClient(m.app).post(ROUTES[route], files=[("files", (Path(path).name, raw, "application/octet-stream"))])
@@ -118,6 +180,11 @@ def main(path: str, route: str = "passport") -> int:
     print(f"service ({ROUTES[route]}): HTTP {r.status_code}, status {j.get('status')}, error {err.get('code')}, "
           f"retake reasons {(err.get('retake') or {}).get('reasons')}, needsReview {res.get('needsReview')}, "
           f"flags {[f['code'] for f in res.get('flags', [])]}")
+    printed = (res.get("printed") or {})
+    if printed:
+        print(f"printed fields (status {printed.get('status')}), as shapes:")
+        for k, v in (printed.get("fields") or {}).items():
+            print(f"    {k}: {_arabic_shape(str(v)) if any(chr(0x600) <= c <= chr(0x6ff) for c in str(v)) else _mask(str(v))}")
     return 0
 
 
@@ -135,10 +202,12 @@ def _choose_on_mac() -> str | None:
 
 
 if __name__ == "__main__":
-    chosen = sys.argv[1] if len(sys.argv) > 1 else _choose_on_mac()
+    args = [a for a in sys.argv[1:] if a != "--arabic"]
+    want_arabic = "--arabic" in sys.argv[1:]
+    chosen = args[0] if args else _choose_on_mac()
     if not chosen:
         sys.exit(__doc__)
     if not Path(chosen).is_file():
         sys.exit(f"No file at {chosen}. Drag the image into the Terminal window after the command, or run it with no path "
                  "to choose the image in a window.")
-    raise SystemExit(main(chosen, sys.argv[2] if len(sys.argv) > 2 else "passport"))
+    raise SystemExit(main(chosen, args[1] if len(args) > 1 else "passport", want_arabic))

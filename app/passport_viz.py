@@ -1,7 +1,7 @@
 """Fields printed on a passport data page or a visa sticker that the MRZ does not carry (compliance matrix 1.1 and 1.2):
 
     passport   issue date, place of issue, issuing authority, place of birth, mother's name, address, profession, the
-               holder's name in Arabic, the printed expiry date. A value printed in English and Arabic is split into the
+               holder's name in Arabic, military status (Arabic), national number, the printed expiry date. A value printed in English and Arabic is split into the
                field (Latin script) and the same field with "Arabic" at the end (placeOfBirth, placeOfBirthArabic)
     visa       issue date, place of issue, valid from, visa type, number of entries, duration of stay
 
@@ -22,7 +22,7 @@ from datetime import date
 
 from . import config
 from .permits import _Page, _plain, parse_date
-from .textutil import has_arabic, normalize_arabic
+from .textutil import has_arabic, normalize_arabic, to_ascii_digits
 
 # Labels, matched on lower-case text with accents removed and Arabic letter forms unified (permits._plain).
 LABELS = {
@@ -30,8 +30,8 @@ LABELS = {
                  r"|fecha de emision|data de emissao|data di rilascio|ausstellungsdatum|datum van afgifte|data wydania"
                  r"|datum vydani|verilis tarihi|تاريخ الاصدار|تاريخ اصدار|تاريخ الاصدا|date issued",
     "placeOfIssue": r"place of issue|lieu de delivrance|lugar de expedicion|local de emissao|luogo di rilascio"
-                    r"|ausstellungsort|مكان الاصدار|محل الاصدار|issued in|delivre a|issuing post|issuing office",
-    "authority": r"\bauthority\b|autorite|autoridad|behorde|issuing authority|جهه الاصدار|جهة الاصدار|سلطه الاصدار|مصدر الجواز",
+                    r"|ausstellungsort|مكان الاصدار|محل الاصدار|issued in|delivre a|issuing post",
+    "authority": r"\bauthority\b|autorite|autoridad|behorde|issuing authority|issuing office|جهه الاصدار|جهة الاصدار|سلطه الاصدار|جهه اصدار|اصدار الجواز|مصدر الجواز",
     "expiryDate": r"date of expiry|expiry date|expiration date|date d.?expiration|fecha de caducidad|fecha de vencimiento"
                   r"|gultig bis|data di scadenza|تاريخ الانتهاء|تاريخ انتهاء|valid until|until|jusqu.?au",
     "validFrom": r"valid from|valable a partir|valido desde|\bfrom\b|\bdu\b",
@@ -42,7 +42,9 @@ LABELS = {
     "placeOfBirth": r"place of birth|lieu de naissance|lugar de nacimiento|مكان الولاده|مكان الميلاد|محل الولاده|محل الميلاد",
     "motherName": r"mother.?s name|name of mother|nom de la mere|اسم الام",
     "address": r"\baddress\b|\badresse\b|العنوان|محل الاقامه",
-    "profession": r"\bprofession\b|\boccupation\b|المهنه",
+    "profession": r"\bprofession\b|\boccupation\b|المهنه|الوظيفه",
+    "militaryStatus": r"الموقف التجنيدي|الموقف التجنيدى|الموقف من التجنيد|military status",
+    "nationalNumber": r"الرقم القومي|الرقم القومى|الرقم الوطني|national (?:id|no|number)|personal (?:no|number)",
     "issuedOn": r"^(?:on|le)\s*(?:/\s*(?:on|le))?\s*:?$",   # Schengen: "ISSUED IN <place>" then "ON / LE <date>"
 }
 _ANY = re.compile("|".join(f"(?:{p})" for p in LABELS.values()) + r"|surname|given name|nationality|date of birth|sex\b"
@@ -62,17 +64,26 @@ class _VizPage(_Page):
     def label(self, field: str) -> list[dict]:
         return [l for l in self.lines if re.search(LABELS[field], l["_p"])]
 
-    def value(self, field: str, accept):
-        """The label's own line first (text after the label: "Date of issue 12 JAN 2020"), then text below or beside it."""
+    def value(self, field: str, accept, single_lines: bool = False):
+        """The label's own line first (text after the label: "Date of issue 12 JAN 2020"), then text below or beside it.
+        single_lines: never a row joined from several pieces (Arabic reads right to left, the join goes left to right)."""
         for label in self.label(field):
             m = re.search(LABELS[field], label["_p"])
             rest = label["_p"][m.end():] if m else ""
             rest = re.sub(r"^[\s:/.\-|]+", "", rest)
             if rest:
+                # the same text as printed (the matching text has its letter forms unified)
+                orig = str(label["text"])
+                for i in range(len(orig)):
+                    if re.sub(r"^[\s:/.\-|]+", "", _plain(orig[i:])) == rest:
+                        rest = re.sub(r"^[\s:/.\-|]+", "", orig[i:])
+                        break
                 got = accept(rest)
                 if got:
                     return got, label
             for text, line in self.near(label):
+                if single_lines and line is not label and text != str(line["text"]):
+                    continue
                 got = accept(text)
                 if got:
                     return got, line
@@ -89,9 +100,32 @@ def _text_value(text: str) -> str | None:
 _ARABIC_WORD = re.compile(r"[\u0621-\u065f\u0670-\u06d3]+")
 
 
+# Label and title words of Arab data pages (letter forms unified). A value whose word is one of these, or a misread of one
+# ("العيلاد" for "الميلاد"), is a label read as a value and is dropped.
+_LABEL_WORDS = set("""جواز الجواز سفر الاسم اسم اللقب تاريخ الميلاد الولاده محل مكان الاصدار اصدار الانتهاء المهنه الوظيفه
+الجنسيه الجنس النوع جهه سلطه العنوان الام رقم الرقم القومي الوطني الدوله الرمز الموقف التجنيدي التجنيد جمهوريه المملكه
+الاردنيه الهاشميه العربيه البلد""".split())
+
+
+def _ar_plain(word: str) -> str:
+    return normalize_arabic(word).replace("ة", "ه").replace("ى", "ي").replace("إ", "ا").replace("أ", "ا")
+
+
+def _is_label_word(word: str) -> bool:
+    from difflib import SequenceMatcher
+    w = _ar_plain(word)
+    if w in _LABEL_WORDS:
+        return True
+    # a misread label differs by one letter in a long word; short words are too alike to compare ("الهرم", "الرقم")
+    return len(w) >= 6 and any(len(l) >= 6 and abs(len(l) - len(w)) <= 1 and SequenceMatcher(None, w, l).ratio() >= 0.85
+                               for l in _LABEL_WORDS)
+
+
 def _latin_part(text: str) -> str | None:
-    """The Latin-script part of a value printed in two scripts ("JERUSALEM القدس" -> "JERUSALEM")."""
+    """The Latin-script part of a value printed in two scripts ("JERUSALEM القدس" -> "JERUSALEM"). Dates and numbers that
+    a reader joined from the next column ("08/02/1992 GIZA") are left out."""
     t = re.sub(r"[\u0600-\u06ff\u0750-\u077f\ufb50-\ufdff\ufe70-\ufeff]+", " ", str(text))
+    t = " ".join(w for w in t.split() if not re.search(r"\d", w))
     t = re.sub(r"\s+", " ", t).strip(" :/-|.,")
     if not re.search(r"[A-Za-z]{2}", t):
         return None
@@ -102,9 +136,15 @@ def _arabic_part(text: str) -> str | None:
     """The Arabic part of a value printed in two scripts ("JERUSALEM القدس" -> "القدس"); never a label."""
     t = " ".join(_ARABIC_WORD.findall(str(text))).strip()           # as printed; normalised only to compare
     plain = normalize_arabic(t).replace("ة", "ه")
-    if not t or len(t) > 60 or _ANY.search(_plain(t)) or _NOT_A_VALUE.search(plain):
+    if not t or len(t) > 60 or _ANY.search(_plain(t)) or _NOT_A_VALUE.search(plain) or any(_is_label_word(w) for w in t.split()):
         return None
     return t
+
+
+def _digits(text: str) -> str | None:
+    """A number such as the Egyptian national number (14 digits), Arabic-Indic digits included."""
+    m = re.fullmatch(r"\s*:?\s*(\d{6,20})\s*", to_ascii_digits(str(text)).replace(" ", ""))
+    return m[1] if m else None
 
 
 # Arabic words that are labels or titles on a data page, never a value of their own
@@ -125,13 +165,29 @@ def _days(text: str) -> str | None:
     return m[1] if m else None
 
 
-def _arabic_name(page: _VizPage) -> tuple[str, dict] | None:
-    """The holder's name in Arabic: the value of an Arabic name label, else the line of two or more Arabic words that is
-    not a title and is nearest the top of the personal details."""
-    labelled = page.value("nameArabic", lambda t: t.strip() if has_arabic(t) and _is_arabic_name(t) else None)
+def _arabic_name(page: _VizPage, document: dict | None = None) -> tuple[str, dict] | None:
+    """The holder's name in Arabic. When the page prints the Latin name (the MRZ name's words), the Arabic name is the
+    name-like Arabic line nearest to it, above it first: that is where every Arab data page prints it, and it keeps away
+    from the state's name on a stamp or a cover. Otherwise the value of an Arabic name label, else the name-like line
+    nearest the top of the personal details."""
+    candidates = [l for l in page.lines if _is_arabic_name(str(l["text"])) and l not in page.labels]
+    words = set(re.findall(r"[A-Z]+", f"{(document or {}).get('surname', '')} {(document or {}).get('givenNames', '')}".upper()))
+    latin = [l for l in page.lines if len(words) >= 2
+             and len(words & set(re.findall(r"[A-Z]+", str(l["text"]).upper()))) >= min(2, len(words))]
+    if latin and candidates:
+        anchor = latin[0]["_b"]
+        h = max(anchor[3] - anchor[1], page.h)
+
+        def distance(l):
+            y = l["_b"][1]
+            return (anchor[1] - y) if y <= anchor[1] else 1.5 * (y - anchor[1])     # above the Latin name first
+        near = [l for l in candidates if distance(l) <= 4 * h]
+        if near:
+            best = min(near, key=distance)
+            return str(best["text"]).strip(), best
+    labelled = page.value("nameArabic", lambda t: t.strip() if has_arabic(t) and _is_arabic_name(t) else None, single_lines=True)
     if labelled:
         return labelled
-    candidates = [l for l in page.lines if _is_arabic_name(str(l["text"])) and l not in page.labels]
     if not candidates:
         return None
     best = min(candidates, key=lambda l: l["_b"][1])
@@ -142,7 +198,7 @@ def _is_arabic_name(text: str) -> bool:
     t = normalize_arabic(str(text)).replace("ة", "ه").strip(" :")
     words = t.split()
     return (2 <= len(words) <= 7 and all(re.fullmatch(r"[\u0621-\u064a]+", w) for w in words)
-            and not _NOT_A_NAME.search(t))
+            and not _NOT_A_NAME.search(t) and not any(_is_label_word(w) for w in words))
 
 
 def _years_apart(a: str, b: str) -> float:
@@ -186,8 +242,12 @@ def read(text_lines: list[dict] | None, document: dict, today: date | None = Non
         conf.pop("placeOfIssue", None)
         for field in ("placeOfIssue", "authority", "placeOfBirth", "motherName", "address", "profession"):
             put(field, page.value(field, _latin_part))
-            put(field + "Arabic", page.value(field, _arabic_part))
-        put("nameArabic", _arabic_name(page))
+            put(field + "Arabic", page.value(field, _arabic_part, single_lines=True))
+        put("militaryStatusArabic", page.value("militaryStatus", _arabic_part, single_lines=True))
+        put("nationalNumber", page.value("nationalNumber", _digits))
+        put("nameArabic", _arabic_name(page, document))
+    if kind != "visa":
+        _dates_on_one_row(page, fields, conf)
     _check(out, document, today)
     _required(out, required)
     found = [k for k in fields if k != "printedExpiryDate"]
@@ -197,6 +257,27 @@ def read(text_lines: list[dict] | None, document: dict, today: date | None = Non
                              "message": "Fields outside the MRZ (" + ", ".join(sorted(found)) + ") come from the printed page and "
                                         "have no check digit: a person confirms them."})
     return out
+
+
+_DATE = re.compile(r"\d{1,2}\s*[/.\-]\s*\d{1,2}\s*[/.\-]\s*\d{2,4}|\d{1,2}\s+[A-Za-z]{3,9}\.?\s+\d{2,4}")
+
+
+def _dates_on_one_row(page: _VizPage, fields: dict, conf: dict) -> None:
+    """Many pages print "Date of issue   Date of expiry" as one row of labels over one row of two dates; a reader returns
+    each row as one line. The dates then go to the labels in the order the labels are printed."""
+    for label in page.lines:
+        mi, me = re.search(LABELS["issueDate"], label["_p"]), re.search(LABELS["expiryDate"], label["_p"])
+        if not (mi and me):
+            continue
+        for text, line in page.near(label):
+            found = [parse_date(d) for d in _DATE.findall(to_ascii_digits(text))]
+            found = [d for d in found if d]
+            if len(found) == 2:
+                issue, expiry = found if mi.start() < me.start() else found[::-1]
+                fields["issueDate"], fields["printedExpiryDate"] = issue, expiry
+                score = round(float(line.get("score") or 0.0), 3)
+                conf["issueDate"] = conf["printedExpiryDate"] = score
+                return
 
 
 def _check(out: dict, document: dict, today: date) -> None:
