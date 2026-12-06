@@ -119,3 +119,24 @@ def test_the_arabic_reading_of_a_bilingual_box_is_kept_beside_the_latin_one():
             *kept[:2]]
     out = passport_viz.read(page, {**DOC, "issuingState": "TUN"}, today=date(2026, 12, 6))
     assert out["fields"]["placeOfBirth"] == "TUNIS" and out["fields"]["placeOfBirthArabic"] == "تونس"
+
+
+def test_one_language_reading_still_reads_the_arabic_half_of_a_bilingual_box():
+    import numpy as np
+    from app.engines import paddle_ocr
+
+    class Rec:
+        def __init__(self, texts):
+            self.texts, self.calls = texts, []
+
+        def predict(self, crops):
+            self.calls.append(len(crops))
+            return [{"rec_text": self.texts.get(c.shape[1], "x"), "rec_score": 0.99} for c in crops]
+    crops = [np.zeros((20, 60, 3)), np.zeros((20, 200, 3)), np.zeros((20, 100, 3))]
+    en = Rec({60: "SFAX", 200: "TUNIS", 100: "TUNIS/"})       # 200 wide for 5 letters: the rest of the box is Arabic
+    ar = Rec({200: "تونس", 100: "تونس"})
+    reader = paddle_ocr.SharedReader.__new__(paddle_ocr.SharedReader)
+    reader.recognisers = {"en": en, "ar": ar}
+    out = reader._read_once(crops, lambda lang, rec: list(rec.predict(crops)))
+    assert out["ar"][0] is None and out["ar"][1] is not None and out["ar"][2] is not None    # SFAX alone is not read again
+    assert ar.calls == [2]

@@ -183,7 +183,7 @@ class SharedReader:
         then read about once instead of twice, and a card about one and a half times."""
         first = read("en", self.recognisers["en"])
         floor = config.paddle_one_language_score()
-        again = [i for i, res in enumerate(first) if _score_of(res) < floor]
+        again = [i for i, res in enumerate(first) if _score_of(res) < floor or _lost_a_script(res, crops[i])]
         out = {"en": first}
         for lang, rec in self.recognisers.items():
             if lang == "en":
@@ -217,6 +217,24 @@ class SharedReader:
                               "script": script_of(text), "score": round(float(score), 4) if score is not None else None,
                               "box": [[int(x), int(y)] for x, y in (poly.tolist() if hasattr(poly, "tolist") else poly)]})
         return lines
+
+
+def _lost_a_script(res, crop) -> bool:
+    """A box English read well but only in part: a value printed in two scripts ("TUNIS/تونس") comes back as "TUNIS/",
+    with the Arabic after the slash missing, or as Latin text far narrower than its box. Such a box is read in Arabic too."""
+    d = _result_dict(res)
+    text = d.get("rec_text", "")
+    text = str(text[0] if isinstance(text, (list, tuple)) and text else text).strip()
+    if not text:
+        return False
+    if text[-1] in "/|\\":
+        return True
+    try:
+        h, w = crop.shape[0], crop.shape[1]
+    except (AttributeError, IndexError):
+        return False
+    # Latin print is about 0.55 of its height wide per character; three times that leaves room for a second script
+    return len(text) >= 3 and h > 0 and w / (h * len(text)) > 1.6
 
 
 def _score_of(res) -> float:

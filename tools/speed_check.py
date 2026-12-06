@@ -1,0 +1,106 @@
+"""Which settings give the fastest answer per request on this machine, without reading worse.
+
+Reads the same sample of documents once per setting, each setting in a fresh process, and prints for each: seconds per
+document (mean, median, 90th percentile), and the reading results that must not get worse: MRZ read with every check digit
+passing, accepted without review, and Arabic fields found. Counts only: no value from any document is printed.
+
+  .venv/bin/python tools/speed_check.py ~/Development/visa-ocr-testdata/Passports [--sample 30] [--only current,cores]
+
+The first document of each run is read once before timing (models loading). Pick the fastest setting whose results are
+the same as "current", and set it in the deployment (deploy/production/visa-ocr.env).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import statistics
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+IMAGE_TYPES = (".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp", ".pdf")
+CORES = os.cpu_count() or 4
+
+# name: (environment, what it tries)
+SETTINGS = {
+    "current": ({}, "the settings as shipped"),
+    "cores": ({"PADDLE_CPU_THREADS": str(CORES)}, f"PaddleOCR uses all {CORES} cores"),
+    "no-quick-look": ({"OCR_FAST_FIRST_SECONDS": "0"}, "PaddleOCR reads first, no quick look by the pair"),
+    "quick-look-2s": ({"OCR_FAST_FIRST_SECONDS": "2"}, "a shorter quick look (2 s instead of 3 s)"),
+    "printed-4s": ({"PRINTED_FIELDS_SECONDS": "4"}, "the page read again for printed fields within 4 s instead of 8 s"),
+    "second-opinion-6s": ({"OCR_HANDOVER_SECONDS": "6"}, "the second opinion limited to 6 s instead of 12 s"),
+    "both-languages": ({"PADDLE_ONE_LANGUAGE": "0"}, "every box read in English and Arabic (slower; for comparison)"),
+}
+
+
+def child(files: list[str]) -> None:
+    """One run: read each file, print one JSON line per file (no values)."""
+    import time
+    os.environ.setdefault("READER_PROCESSES", "1")
+    os.environ.setdefault("WARM_UP", "0")
+    sys.path.insert(0, str(ROOT))
+    from app import pipeline
+    from app.engines import get_engine
+    from app.review import Applicant
+    from app.uploads import shrink_for_ocr
+    engine = get_engine()
+    for i, name in enumerate(files):
+        data = shrink_for_ocr(Path(name).read_bytes())
+        if i == 0:
+            pipeline.run([data], None, Applicant(), engine)          # models load: not timed
+        t = time.monotonic()
+        try:
+            status, res = pipeline.run([data], None, Applicant(), engine)
+        except Exception as exc:  # noqa: BLE001
+            status, res = "crash", {"code": type(exc).__name__}
+        sec = time.monotonic() - t
+        doc = res.get("document") or {}
+        checks = doc.get("checks") or {}
+        printed = ((res.get("printed") or {}).get("fields") or {}) if status == "done" else {}
+        print(json.dumps({"seconds": round(sec, 2), "status": status,
+                          "checksPass": bool(checks) and all(checks.values()),
+                          "accepted": status == "done" and res.get("needsReview") is False,
+                          "arabic": sum(1 for k in printed if k.endswith("Arabic"))}), flush=True)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("folder", type=Path)
+    ap.add_argument("--sample", type=int, default=30, help="documents to read per setting (default 30)")
+    ap.add_argument("--only", help="comma-separated settings: " + ", ".join(SETTINGS))
+    ap.add_argument("--child", nargs="*", help=argparse.SUPPRESS)
+    a = ap.parse_args()
+    if a.child is not None:
+        child(a.child)
+        return 0
+    files = sorted(str(p) for p in a.folder.rglob("*") if p.suffix.lower() in IMAGE_TYPES)
+    if not files:
+        sys.exit(f"no images in {a.folder}")
+    step = max(1, len(files) // a.sample)
+    sample = files[::step][:a.sample]
+    names = [n.strip() for n in a.only.split(",")] if a.only else list(SETTINGS)
+    print(f"{len(sample)} documents, {CORES} cores. Each setting is read in a fresh process.\n")
+    head = f"{'setting':<18} {'mean s':>7} {'median':>7} {'p90':>7}  {'MRZ ok':>6} {'accepted':>8} {'arabic':>6}  what it tries"
+    print(head)
+    print("-" * len(head))
+    for name in names:
+        env_add, what = SETTINGS[name]
+        env = {**os.environ, **env_add}
+        cmd = [sys.executable, str(Path(__file__).resolve()), str(a.folder), "--child", *sample]
+        out = subprocess.run(cmd, env=env, capture_output=True, text=True, cwd=ROOT)       # noqa: S603
+        rows = [json.loads(x) for x in out.stdout.splitlines() if x.startswith("{\"seconds\"")]
+        if not rows:
+            print(f"{name:<18} failed: {out.stderr.strip().splitlines()[-1] if out.stderr.strip() else 'no output'}")
+            continue
+        secs = sorted(r["seconds"] for r in rows)
+        p90 = secs[min(len(secs) - 1, int(0.9 * len(secs)))]
+        print(f"{name:<18} {statistics.mean(secs):>7.2f} {statistics.median(secs):>7.2f} {p90:>7.2f}  "
+              f"{sum(r['checksPass'] for r in rows):>6} {sum(r['accepted'] for r in rows):>8} "
+              f"{sum(r['arabic'] for r in rows):>6}  {what}", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
