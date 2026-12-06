@@ -11,19 +11,17 @@ their own jobs. For separate duties list the keys in a JSON file and set API_KEY
      {"name": "review-ui", "sha256": "<hex digest>",            "role": "reviewer"},
      {"name": "ops",       "sha256": "<hex digest>",            "role": "admin", "expires": "2027-01-31"}]
 
-    uploader   upload documents, read its own jobs, parse MRZ text
-    reviewer   read any job and submit corrections (it cannot upload)
-    admin      list models and their status, read any job
+    uploader   upload documents (the answer holds the result), parse MRZ text
+    reviewer   no call of its own since 2.0.0 (corrections were removed); kept so existing key files still load
+    admin      list models and their status
     full       everything above on its own jobs (the single-key set-up)
 
 A key past its "expires" date (inclusive, UTC) is refused. Make a digest with:  printf %s "$KEY" | sha256sum
 
 Optional per key in the file:
     "tenant": "portal-a"            the tenant its uploads belong to (default "default")
-    "tenants": ["portal-a"]         reviewer and admin keys: the tenants whose jobs it may open (default: its own tenant;
-                                    ["*"] for every tenant). Opening another tenant's job is refused and recorded.
     "max_pending": 50               uploads this key may have waiting or being read (overrides MAX_PENDING_PER_KEY)
-The key's "name" is the identity recorded with its corrections and in the security log.
+The key's "name" is the identity recorded in the security log.
 """
 from __future__ import annotations
 
@@ -269,7 +267,6 @@ _ROUTE_PERMISSION = (
     (re.compile(r"/v1/(documents|passports|cards)/extract"), "upload"),
     (re.compile(r"/v1/(documents|photos)/check"), "upload"),
     (re.compile(r"/v1/mrz/parse"), "parse"),
-    (re.compile(r"/v1/jobs/[^/]+/corrections"), "correct"),
 )
 
 

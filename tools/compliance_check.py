@@ -138,7 +138,7 @@ def probes() -> dict[str, list[tuple[str, bool]]]:
     spec = json.loads((ROOT / "docs/openapi.json").read_text(encoding="utf-8"))
     add("6.5", "docs/openapi.json lists the extract, passport, card, photo, face and MRZ calls",
         all(p in spec["paths"] for p in ("/v1/documents/extract", "/v1/passports/extract", "/v1/photos/check",
-                                         "/v1/faces/compare", "/v1/mrz/parse", "/v1/jobs/{job_id}")))
+                                         "/v1/faces/compare", "/v1/mrz/parse", "/v1/cards/extract")))
     add("6.5", f"the running service answers /openapi.json only when API_DOCS is on (got {paths})", paths in (200, 404))
     add("A.3", "the demonstration page answers", client.get("/ui").status_code == 200)
     sizing = (ROOT / "docs/SERVER_SIZING.md").read_text(encoding="utf-8")

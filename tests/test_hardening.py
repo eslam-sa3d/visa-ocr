@@ -37,8 +37,8 @@ class EngineWith:
 def job_for(client, monkeypatch, engine, data=None, headers=None):
     monkeypatch.setattr(main, "get_engine", lambda: engine)
     r = client.post("/v1/documents/extract", files=[("files", ("a.png", img(), "image/png"))], data=data or {}, headers=headers or {})
-    assert r.status_code == 202, r.text
-    return client.get(f"/v1/jobs/{r.json()['jobId']}", headers=headers or {}).json()
+    assert r.status_code == 200, r.text
+    return r.json()
 
 
 # ---------------------------------------------------------------- 1. unprotected fields (names, nationality, sex)
@@ -143,15 +143,6 @@ def test_sha256_keys_supported(monkeypatch):
     assert c.get("/v1/models", headers={"X-API-Key": "abd"}).status_code == 401
 
 
-def test_jobs_are_private_to_their_owner(monkeypatch):
-    monkeypatch.setenv("API_KEYS", "key-a,key-b")
-    c = TestClient(main.app)
-    job = job_for(c, monkeypatch, EngineWith(0.99), headers={"X-API-Key": "key-a"})
-    jid = job["jobId"]
-    assert c.get(f"/v1/jobs/{jid}", headers={"X-API-Key": "key-a"}).status_code == 200
-    assert c.get(f"/v1/jobs/{jid}", headers={"X-API-Key": "key-b"}).status_code == 404   # same answer as "unknown"
-
-
 def test_rate_limit(monkeypatch):
     monkeypatch.setenv("RATE_LIMIT_PER_MIN", "3")
     security.limiter._hits.clear()
@@ -235,7 +226,7 @@ def test_bad_uploads_get_specific_errors(data, ctype, status, code):
 
 
 def test_jpeg_labelled_as_png_is_accepted_by_its_real_bytes():
-    assert post_file(img("JPEG"), "image/png").status_code == 202
+    assert post_file(img("JPEG"), "image/png").status_code == 200
 
 
 def test_pixel_cap_stops_decompression_bombs(monkeypatch):

@@ -109,45 +109,34 @@ What you see:
 
 Tips for a good photo: flat, sharp, well lit, no glare, the whole page in frame with the lines of `<<<` fully visible.
 
-### Saving corrections (to improve the reader)
-
-1. Tick **Applicant consented to training use** before reading. Tick it only when the applicant agreed.
-2. After the result, the **Corrections for training** panel shows each line the reader located.
-3. Fix any wrong character so the line matches the document exactly. Leave correct lines alone.
-4. Enter your name or staff ID and click **Save corrections**.
-
-The panel appears only when the server has `TRAINING_STORE_DIR` set and the line positions are known (level pages).
-
 ## 5. Use the API
 
 ```bash
-# 1. Upload. The answer comes at once with a job id.
+# Upload. The call waits for the reading and answers with the result: no job id, nothing to call afterwards.
 curl -k -H "X-API-Key: $KEY" -F files=@passport.jpg -F doc_type_hint=passport \
   -F expected_nationality=EGY https://server/v1/documents/extract
-# {"jobId":"...","status":"queued","correlationId":"..."}
-
-# 2. Ask for the result (repeat every half second until status is done or failed)
-curl -k -H "X-API-Key: $KEY" https://server/v1/jobs/<jobId>
+# 200 {"correlationId":"...","status":"done","result":{...},"error":null}
+# 504 {"detail":{"code":"timed_out",...}} when the reading took longer than EXTRACT_WAIT_SECONDS: send it again
 ```
 
-Main parts of a finished job:
+Main parts of the answer:
 
 | Field | Meaning |
 |---|---|
-| `status` | `queued`, `processing`, `done` or `failed` |
+| `status` | `done` or `failed` |
 | `result.document` | The fields: `documentNumber`, `surname`, `givenNames`, `nationality`, `birthDate`, `expiryDate`, `sex`, `issuingState`, `checks` |
 | `result.mrz` | The MRZ exactly as read: `format` (TD1, TD2, TD3, MRVA, MRVB) and `lines` (2 or 3 strings). Absent for cards without an MRZ |
 | `result.needsReview` | `true` when a person must check it |
 | `result.flags` | Each problem found: `code`, `severity` (`error` forces review), `message` |
 | `result.fieldStatus` | How each unprotected field was verified |
 | `result.engine` | Which reader produced the result |
-| `error.code`, `error.message` | Why a failed job failed |
+| `error.code`, `error.message` | Why a reading failed |
 
 Form fields for upload: `files` (1 to 4), `doc_type_hint` (`passport`, `visa`, `id_card`, `iqama`, `gcc_id`),
 `expected_nationality`, `expected_surname`, `expected_given_names`, `expected_document_number`,
-`expected_birth_date`, `expected_expiry_date` (dates as `YYYY-MM-DD`), `consent_training`.
+`expected_birth_date`, `expected_expiry_date` (dates as `YYYY-MM-DD`).
 
-Other endpoints: `POST /v1/mrz/parse` (check MRZ text you already have), `POST /v1/jobs/{id}/corrections`,
+Other endpoints: `POST /v1/mrz/parse` (check MRZ text you already have),
 `GET /v1/models`, `GET /healthz`, `GET /readyz`. Full request and response samples are in `API_EXAMPLES.md`.
 
 To test an installation end to end: `read -rs VISA_OCR_API_KEY; export VISA_OCR_API_KEY; python tools/system_test.py --url https://server` (functional and
@@ -201,7 +190,7 @@ Examples of each are in `docs/API_EXAMPLES.md`.
 | `TESSERACT_LANG`, `TESSERACT_DATA_DIR` | auto | Tesseract model for the MRZ. An OCR-B model is used automatically when `models/tessdata/ocrb_int.traineddata` (or `ocrb.traineddata`) exists; it reads MRZ print much better than the stock English model |
 | `OPTIONAL_DATA_REVIEW` | off | Set to 1 to force review when the two readers differ only inside a passport's optional data (personal number) |
 | `BAD_KEY_LIMIT_PER_MIN` | 10 | Wrong-key attempts per client. Applies even when `RATE_LIMIT_PER_MIN` is 0 |
-| `TRAINING_STORE_DIR` | none | Turns on saving consented images and corrections |
+| `TRAINING_STORE_DIR` | none | The training store. Since 2.0.0 the API adds nothing to it; it is kept for purging data saved by earlier versions |
 | `TRAINING_RETENTION_DAYS` | 30 | How long training data is kept |
 | `MODELS_DIR` | `./models` | PaddleOCR models and `manifest.json` |
 | `TLS_CERT`, `TLS_KEY` | `/data/tls/server.crt`, `.key` | Certificate paths in Docker |
@@ -209,7 +198,7 @@ Examples of each are in `docs/API_EXAMPLES.md`.
 ## 7. Self-training
 
 Set up once on the training server (GPU): `sudo sh deploy/install_autotrain.sh`, then edit
-`/etc/visa-ocr/autotrain.env`. Every Sunday at 02:00 it retrains if at least 500 new corrected lines exist, and keeps
+`/etc/visa-ocr/autotrain.env`. Every Sunday at 02:00 it retrains if at least 500 new labelled lines exist, and keeps
 the new model only if it scores better on real validation lines. Details and the approval step are in
 `MODEL_TRAINING.md`. Workers pick up a new model without a restart. This needs the full image.
 
@@ -228,7 +217,7 @@ Line crops and label files made for a training run are deleted when the run ends
 | `413 too_large` | Image over 10 MB | Reduce it or raise `MAX_UPLOAD_BYTES` |
 | `503 busy` | Too many jobs waiting | With PostgreSQL: add workers or raise `MAX_PENDING_JOBS`. One container: give it more cores and memory (it starts more readers), or raise `MAX_PENDING_JOBS` (default: 32 for each reader) |
 | Service does not start: `contains no usable key` | `API_KEYS` holds only commas or spaces | Set a real key. A blank value no longer turns authentication off |
-| Correction refused with `409` | The training data for that job was purged | Nothing to do: purged data is not written back |
+| `504 timed_out` on an upload | The reading took longer than `EXTRACT_WAIT_SECONDS` (85 s) | Send the document again with the same `Idempotency-Key`; if it keeps happening, add readers or workers |
 | `429 rate_limited` | More than `RATE_LIMIT_PER_MIN` requests from one client | Raise the limit or set it to 0 behind the portal |
 | `mrz_not_found` | No MRZ visible, or blurred, cut off or sideways | Retake the photo; for cards without an MRZ choose "Iqama / GCC ID" |
 | `image_unclear` | The photo is blurred, too dark, washed out, too small or blank | Show `error.retake.message` to the applicant and ask for another photo. Thresholds: `QUALITY_<NAME>` (see `app/config.py`); `IMAGE_QUALITY_CHECK=0` turns the check off. A plainly unusable photo is refused on the upload call itself with HTTP 422 and the same code and `retake` block (in `detail`); `UPLOAD_CLARITY_CHECK=0` goes back to a job that fails |
@@ -254,7 +243,6 @@ Line crops and label files made for a training run are deleted when the run ends
 | `PADDLE_SHARED_DETECTION` | on | PaddleOCR engine: the text boxes are found once and each language model reads them, instead of once per language. Measured with the real models on 7 documents: the same text, in half the time. Any error falls back to one pipeline per language and is logged; set to 0 to always use that. |
 | `DATA_AT_REST_ENCRYPTED` | off | Set to 1 once the job database and training store are on encrypted volumes; removes the `/readyz` warning. |
 
-- A correction is answered with `"status": "pending"`. It is used for training only after approval (docs/MODEL_TRAINING.md).
 - `OCR_CONCURRENCY` no longer has an effect: PaddleOCR reads one document at a time per process. The service starts one reader process for each core by itself (`READER_PROCESSES`).
 - If one of the two readers fails on a document, the other one's reading is used and the result lists the failed reader under `readers.failed`; it goes to review like any single reading.
 - When the two readers differ only in the optional data (for example 6 or G) and the printed page shows the value as one of them read it, that value is used and nothing is left unconfirmed.
@@ -278,8 +266,6 @@ Line crops and label files made for a training run are deleted when the run ends
 | `DATA_CIPHER` | Fernet | `aes256gcm` encrypts new data with AES-256-GCM. |
 | `DATA_ALLOW_PLAINTEXT_READ` | off | With a data key, stored data that is not encrypted is refused. `1` accepts it while data written before the key was set still exists. Refused in production. |
 | `DATA_ALLOW_UNBOUND_READ` | off | Stored job values are sealed for their own job, column and owner. `1` also reads values written by 1.0.0 and earlier: set it for one `JOB_TTL_MINUTES` after the upgrade, then remove it. |
-| `CORRECTIONS_PER_MIN` | 30 | Corrections one client may post per minute; always on, also with `RATE_LIMIT_PER_MIN=0`. |
-| `MAX_CORRECTIONS_PER_JOB` | 10 | Corrections kept for one job. |
 | `TRAINING_MIN_FREE_BYTES` | 2 GB | Training writes stop while the store's volume has less free space than this; reading goes on. |
 | `MANIFEST_STATE_FILE` | unset | With `MANIFEST_HMAC_KEY`: where the highest manifest serial accepted is kept, so an older signed manifest put back is refused after a restart too. Put it on the data volume. |
 | `TLS_CIPHERS` | forward-secret AEAD suites | Cipher list for the built-in HTTPS; TLS 1.0 and 1.1 are never accepted. |
@@ -295,10 +281,9 @@ New answers a caller can receive: `403 forbidden` (the key's role does not allow
 | `SINGLE_HOST` | off | With `PRODUCTION=1`, jobs kept in SQLite or memory are refused unless this says exactly one instance runs. Several instances or OpenShift: `DATABASE_URL`. |
 | `DATABASE_URL_FILE` | unset | File holding the PostgreSQL address (a mounted secret), so the password is not in the environment. Production requires `sslmode=verify-full` in it. |
 | `MAX_PENDING_PER_KEY` | half the queue with several uploading keys | Uploads one key may have waiting or being read; beyond it `429 key_busy`. `0`: no limit of its own. A key's `max_pending` in `API_KEYS_FILE` overrides it. |
-| `tenant`, `tenants` in `API_KEYS_FILE` | `default` | The tenant a key's uploads belong to; for reviewer and admin keys, the tenants whose jobs they may open (`["*"]` for all). |
-| `Idempotency-Key` header | none | On an upload: a retry with the same value from the same key returns the same job (`"reused": true`) instead of reading the document again. Kept for `IDEMPOTENCY_SECONDS` (24 h, at most the job's life). |
-| `EXTRACT_WAIT_SECONDS`, or `?wait=N` on the upload | 45 | The upload waits for its own reading and answers 200 with the result. A reading that takes longer is answered 202 `processing`; read it with `GET /v1/jobs/{id}`. `0` answers 202 at once (the old behaviour). The Route timeout (90 s) must stay above it. |
-| `JOB_READ_WAIT_SECONDS`, or `GET /v1/jobs/{id}?wait=N` | 30 | Reading a job that is still running waits for its result, at most N seconds (and at most `LONG_POLL_MAX_SECONDS`, 30). `?wait=0` answers at once. |
+| `tenant` in `API_KEYS_FILE` | `default` | The tenant a key's uploads belong to. |
+| `Idempotency-Key` header | none | On an upload: a retry with the same value from the same key gets the same answer instead of reading the document again (after a `504`, the retry waits for the first reading). Kept for `IDEMPOTENCY_SECONDS` (24 h, at most `JOB_TTL_MINUTES`). |
+| `EXTRACT_WAIT_SECONDS` | 85 | How long an upload waits for its reading (5 to 110). It answers 200 with the result, or `504 timed_out` when the reading takes longer. The Route timeout (120 s) must stay above it. |
 | `METRICS_ENABLED`, `METRICS_TOKEN` / `METRICS_TOKEN_FILE` | off | Prometheus metrics at `/metrics` (API) and on the worker's health port. Production requires the token. Labels hold no document data. |
 | `WORKER_HEALTH_PORT` | 8081 | Stand-alone worker (`python -m app.worker`): `/healthz`, `/readyz` and `/metrics` for probes. `0` turns it off. |
 | `WORKER_LIVENESS_SECONDS` | 120 | The worker's `/healthz` fails when its loop has not turned for this long. |

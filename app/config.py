@@ -86,17 +86,10 @@ def text_read_seconds() -> float: return max(1.0, _float("OCR_TEXT_SECONDS", 20.
 def max_text_lines() -> int: return max(20, _int("MAX_TEXT_LINES", 250))    # OCR lines parsed per card job
 def job_max_seconds() -> int: return max(30, _int("JOB_MAX_SECONDS", 600))  # a job still running after this is marked failed
 def idempotency_seconds() -> int: return max(0, _int("IDEMPOTENCY_SECONDS", 24 * 3600))   # an Idempotency-Key is remembered this long (at most the job's life)
-def long_poll_max_seconds() -> float: return min(60.0, max(0.0, _float("LONG_POLL_MAX_SECONDS", 30.0)))   # GET /v1/jobs/{id}?wait=
 def extract_wait_seconds() -> float:
-    """How long an upload waits for its own reading before it answers (POST .../extract?wait=). The answer then carries the
-    result at once (200); a reading that takes longer is answered 202 "processing" and read with GET /v1/jobs/{id}.
-    EXTRACT_WAIT_SECONDS=0 keeps the old behaviour: every upload answers 202 at once. The router's timeout must exceed it
-    (the OpenShift Route sets 90 s)."""
-    return min(60.0, max(0.0, _float("EXTRACT_WAIT_SECONDS", 45.0)))
-def job_read_wait_seconds() -> float:
-    """How long GET /v1/jobs/{id} waits for a running job when the caller sends no ?wait=, so it answers with the result
-    rather than "processing". JOB_READ_WAIT_SECONDS=0 answers at once, as before."""
-    return min(long_poll_max_seconds(), max(0.0, _float("JOB_READ_WAIT_SECONDS", 30.0)))
+    """How long an upload waits for its own reading. The upload answers with the result; a reading that takes longer is
+    answered 504 timed_out. The router's timeout must exceed it (the OpenShift Route sets 120 s)."""
+    return min(110.0, max(5.0, _float("EXTRACT_WAIT_SECONDS", 85.0)))
 def single_host() -> bool: return _flag("SINGLE_HOST")      # operator confirms one host: SQLite or memory jobs allowed in production
 def model_hot_swap() -> bool:
     """Running readers switch to a newly activated model when the manifest changes. Off in production by default: there a new
@@ -291,11 +284,6 @@ def refuse_unclear_at_upload() -> bool: return quality_check() and os.environ.ge
 def quality_thresholds() -> dict:
     """QUALITY_<NAME>=value overrides one threshold, e.g. QUALITY_SHARPNESS_REJECT=20."""
     return {k: _float("QUALITY_" + k.upper(), v) for k, v in _QUALITY_DEFAULTS.items()}
-
-
-def corrections_per_minute() -> int:
-    """Corrections one client may post per minute. Always on, also when RATE_LIMIT_PER_MIN=0."""
-    return max(1, _int("CORRECTIONS_PER_MIN", 30))
 
 
 def max_corrections_per_job() -> int:

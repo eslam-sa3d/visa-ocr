@@ -13,7 +13,6 @@ ROOT = Path(__file__).resolve().parent.parent
 from app import audit, config, crypto, main, security  # noqa: E402
 from app.training_store import TrainingStore  # noqa: E402
 from tests.test_model_and_training import MRZ, FixedEngine as _Fixed, png_bytes  # noqa: E402
-from tests.approval import approve
 
 KEYS = {"portal": "p" * 40, "reviewer": "r" * 40, "admin": "a" * 40, "old": "o" * 40}
 
@@ -45,28 +44,21 @@ def events(log: Path) -> list[dict]:
     return [json.loads(ln) for ln in log.read_text().splitlines()] if log.exists() else []
 
 
-def upload(client, name="portal", consent=True):
-    return client.post("/v1/documents/extract", files=[("files", ("p.png", png_bytes(), "image/png"))],
-                       data={"consent_training": "true" if consent else "false"}, headers=h(name))
+def upload(client, name="portal"):
+    return client.post("/v1/documents/extract", files=[("files", ("p.png", png_bytes(), "image/png"))], headers=h(name))
 
 
 def test_each_role_can_do_only_its_own_work(roles):
     """ECC 2-2-3-3: least privilege and segregation of duties between the portal, the reviewers and operations."""
     client, _ = roles
     r = upload(client)
-    assert r.status_code == 202
-    job = r.json()["jobId"]
-    body = {"reviewer": "amal", "document": {}, "lines": []}
-    assert client.get(f"/v1/jobs/{job}", headers=h("portal")).status_code == 200
-    assert client.post(f"/v1/jobs/{job}/corrections", json=body, headers=h("portal")).status_code == 403      # uploader cannot correct
+    assert r.status_code == 200
+    assert "jobId" not in r.json()
     assert client.get("/v1/models", headers=h("portal")).status_code == 403
     assert upload(client, "reviewer").status_code == 403                                                   # reviewer cannot upload
-    assert client.get(f"/v1/jobs/{job}", headers=h("reviewer")).status_code == 200                         # but reads any job
-    assert client.post(f"/v1/jobs/{job}/corrections", json=body, headers=h("reviewer")).status_code == 201
     assert client.get("/v1/models", headers=h("reviewer")).status_code == 403
     assert client.get("/v1/models", headers=h("admin")).status_code == 200
     assert upload(client, "admin").status_code == 403
-    assert client.post(f"/v1/jobs/{job}/corrections", json=body, headers=h("admin")).status_code == 403
 
 
 def test_expired_and_unknown_keys_are_refused_and_recorded(roles):
@@ -85,18 +77,13 @@ def test_expired_and_unknown_keys_are_refused_and_recorded(roles):
 def test_security_log_records_actions_without_document_values(roles, tmp_path):
     """ECC 2-12-3: who did what and when, ready for a SIEM; never a name, a number or a line of the document."""
     client, log = roles
-    job = upload(client).json()["jobId"]
-    body = {"reviewer": "Amal SECRETREVIEWER", "document": {"surname": "SECRETSURNAME"},
-            "lines": [{"image": 0, "box": [1, 2, 300, 40], "text": MRZ[0], "lang": "en"}]}
-    assert client.post(f"/v1/jobs/{job}/corrections", json=body, headers=h("reviewer")).status_code == 201
-    assert client.post(f"/v1/jobs/{job}/corrections", json=body, headers=h("portal")).status_code == 403
-    approve(main.training, job, "omar")
-    main.training.remove(job, tombstone=True)
+    assert upload(client).status_code == 200
+    assert client.get("/v1/models", headers=h("portal")).status_code == 403
     got = events(log)
     by = {e["event"]: e for e in got}
-    assert {"job_created", "correction_submitted", "forbidden", "correction_decided", "training_data_removed"} <= set(by)
-    assert by["job_created"]["job"] == job and len(by["job_created"]["key"]) == 16 and by["correction_decided"]["decision"] == "approved"
-    assert by["forbidden"]["role"] == "uploader" and by["forbidden"]["permission"] == "correct"
+    assert {"job_created", "forbidden"} <= set(by)
+    assert len(by["job_created"]["job"]) == 32 and len(by["job_created"]["key"]) == 16
+    assert by["forbidden"]["role"] == "uploader"
     assert all(e["ts"].endswith("+00:00") for e in got)
     text = log.read_text()
     assert "SECRET" not in text and MRZ[0] not in text and KEYS["portal"] not in text and "ERIKSSON" not in text
@@ -186,7 +173,7 @@ def test_uploads_are_scanned_when_a_scanner_is_configured(tmp_path, monkeypatch)
     send = lambda: client.post("/v1/documents/extract", files=[("files", ("p.png", png_bytes(), "image/png"))])  # noqa: E731
     seen = tmp_path / "seen"
     monkeypatch.setenv("UPLOAD_SCAN_COMMAND", _scanner(tmp_path, f'head -c 4 "$1" > {seen}; exit 0'))
-    assert send().status_code == 202 and seen.read_bytes() == b"\x89PNG"            # the scanner really got the file
+    assert send().status_code == 200 and seen.read_bytes() == b"\x89PNG"            # the scanner really got the file
     monkeypatch.setenv("UPLOAD_SCAN_COMMAND", _scanner(tmp_path, "exit 1"))
     r = send()
     assert r.status_code == 422 and r.json()["detail"]["code"] == "malware_detected"
@@ -199,7 +186,7 @@ def test_uploads_are_scanned_when_a_scanner_is_configured(tmp_path, monkeypatch)
     assert names.count("upload_malware_found") == 1 and names.count("upload_scan_unavailable") == 3
     assert not list(Path(__import__("tempfile").gettempdir()).glob("visa-ocr-scan-*"))    # no upload left behind
     monkeypatch.delenv("UPLOAD_SCAN_COMMAND")
-    assert send().status_code == 202
+    assert send().status_code == 200
 
 
 def test_aes_256_gcm_option_for_stored_data(tmp_path, monkeypatch):

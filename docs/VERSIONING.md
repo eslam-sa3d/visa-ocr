@@ -40,3 +40,11 @@ product MAJOR version. Within `/v1`, fields and codes are only added, never remo
    checksums and the image id.
 
 A build whose proofs fail is not a release: fix, commit, build again. The version stays the same until a build passes.
+
+## Exception for 2.0.0
+
+2.0.0 removed the job id, `GET /v1/jobs/{id}` and the corrections call: a breaking change, so the product MAJOR version
+went to 2. The API path stayed `/v1` because no portal had been integrated with 1.x when the change was made, so no
+caller depended on the removed calls. From 2.0.0 on, the rule above applies without exception: the next breaking API
+change moves the path to `/v2`.
+

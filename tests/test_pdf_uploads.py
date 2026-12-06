@@ -43,20 +43,20 @@ def client(monkeypatch):
 
 def test_a_pdf_page_is_read_like_an_image_and_the_pdf_goes_no_further(client):
     r = client.post("/v1/documents/extract", files=[("files", ("passport.pdf", _pdf(), "application/pdf"))])
-    assert r.status_code == 202
-    job = client.get("/v1/jobs/" + r.json()["jobId"]).json()
+    assert r.status_code == 200
+    job = r.json()
     assert job["status"] == "done" and job["result"]["document"]["surname"] == "ERIKSSON"
     assert client.seen == [["image"]]                       # the readers got the drawn page, never the PDF
 
 
 def test_pdf_label_does_not_matter_only_the_content(client):
     r = client.post("/v1/passports/extract", files=[("files", ("scan.jpg", _pdf(), "image/jpeg"))])
-    assert r.status_code == 202 and client.seen == [["image"]]
+    assert r.status_code == 200 and client.seen == [["image"]]
 
 
 def test_each_pdf_page_counts_as_one_image(client):
     r = client.post("/v1/documents/extract", files=[("files", ("a.pdf", _pdf(2), "application/pdf"))])
-    assert r.status_code == 202 and client.seen == [["image", "image"]]
+    assert r.status_code == 200 and client.seen == [["image", "image"]]
     r = client.post("/v1/documents/extract", files=[("files", ("a.pdf", _pdf(2), "application/pdf")),
                                                     ("files", ("b.pdf", _pdf(2), "application/pdf")),
                                                     ("files", ("c.png", _png(), "image/png"))])
@@ -133,7 +133,7 @@ def test_malware_scanner_sees_the_pdf_as_uploaded(client, monkeypatch):
     monkeypatch.setattr(main, "scan_for_malware", lambda data: scanned.append(data[:5]))
     data = _pdf()
     r = client.post("/v1/documents/extract", files=[("files", ("a.pdf", data, "application/pdf"))])
-    assert r.status_code == 202 and scanned == [b"%PDF-"]
+    assert r.status_code == 200 and scanned == [b"%PDF-"]
 
 
 def test_check_routes_take_the_first_page_of_a_pdf(monkeypatch):
@@ -155,9 +155,9 @@ def test_other_formats_are_still_refused(client):
 def test_review_everything_sends_every_finished_result_to_a_person(client, monkeypatch):
     r = client.post("/v1/documents/extract", files=[("files", ("p.png", _png(), "image/png"))],
                     data={"expected_surname": "ERIKSSON", "expected_given_names": "ANNA MARIA"})
-    assert "review_everything" not in [f["code"] for f in client.get("/v1/jobs/" + r.json()["jobId"]).json()["result"]["flags"]]
+    assert "review_everything" not in [f["code"] for f in r.json()["result"]["flags"]]
     monkeypatch.setenv("REVIEW_EVERYTHING", "1")
     r = client.post("/v1/documents/extract", files=[("files", ("p.png", _png(), "image/png"))],
                     data={"expected_surname": "ERIKSSON", "expected_given_names": "ANNA MARIA"})
-    res = client.get("/v1/jobs/" + r.json()["jobId"]).json()["result"]
+    res = r.json()["result"]
     assert res["needsReview"] is True and "review_everything" in [f["code"] for f in res["flags"]]

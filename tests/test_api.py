@@ -40,10 +40,6 @@ def test_extract_rejects_non_image():
     assert r.status_code == 415
 
 
-def test_unknown_job():
-    assert client.get("/v1/jobs/nope").status_code == 404
-
-
 def test_extract_job_lifecycle_with_blank_image():
     Image = pytest.importorskip("PIL.Image")
     buf = io.BytesIO()
@@ -51,8 +47,8 @@ def test_extract_job_lifecycle_with_blank_image():
     r = client.post("/v1/documents/extract",
                     files=[("files", ("p.png", buf.getvalue(), "image/png"))],
                     data={"doc_type_hint": "passport"})
-    assert r.status_code == 202
-    job = client.get(f"/v1/jobs/{r.json()['jobId']}").json()
+    assert r.status_code == 200
+    job = r.json()
     # No MRZ in a blank image; if Tesseract is not installed the engine reports that instead.
     assert job["status"] == "failed"
     assert job["error"]["code"] in {"mrz_not_found", "engine_unavailable"}
@@ -83,4 +79,4 @@ def test_extract_accepts_jpeg_with_odd_content_type():
     b = io.BytesIO(); Image.new("RGB", (64, 64), "white").save(b, "JPEG")
     for label in ("image/jpg", "application/octet-stream"):
         r = client.post("/v1/documents/extract", files=[("files", ("a.jpg", b.getvalue(), label))])
-        assert r.status_code == 202, (label, r.text)
+        assert r.status_code == 200, (label, r.text)

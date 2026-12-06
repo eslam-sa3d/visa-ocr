@@ -162,8 +162,8 @@ def test_upload_form_fields_have_length_limits(monkeypatch):
     assert c.post("/v1/documents/extract", files=files, data={"doc_type_hint": "Z" * 33}).status_code == 422
     assert c.post("/v1/documents/extract", files=files, data={"expected_surname": "Q" * 101}).status_code == 422
     r = c.post("/v1/documents/extract", files=files, data={"expected_document_number": "\x01" * 30, "expected_surname": "Q" * 100})
-    assert r.status_code == 202
-    job = c.get(f"/v1/jobs/{r.json()['jobId']}").json()
+    assert r.status_code == 200
+    job = r.json()
     assert len(json.dumps(job["result"])) < 4000 and "\\u0001" not in json.dumps(job["result"])
 
 
@@ -203,8 +203,9 @@ def test_busy_answer_and_slot_returned_on_bad_upload(monkeypatch):
         def submit(self, *a, **k):
             pass
     monkeypatch.setattr(main, "_ocr_pool", Held())
+    monkeypatch.setattr(main.config, "extract_wait_seconds", lambda: 0.3)
     files = [("files", ("a.png", png(), "image/png"))]
-    assert c.post("/v1/documents/extract", files=files).status_code == 202
+    assert c.post("/v1/documents/extract", files=files).status_code == 504      # held: no answer in time, slot still taken
     assert c.post("/v1/documents/extract", files=files).status_code == 503
     assert c.get("/healthz").status_code == 200
 
@@ -343,21 +344,6 @@ def test_filled_expiry_is_checked_under_auto_accept(monkeypatch, second_line, sc
 
 
 # ------------------------------------------------------------------ 9. a correction cannot undo a purge
-def test_correction_after_purge_is_refused(tmp_path, monkeypatch):
-    monkeypatch.setattr(main, "get_engine", lambda: Fixed())
-    monkeypatch.setattr(main, "training", TrainingStore(tmp_path / "store"))
-    c = TestClient(main.app)
-    r = c.post("/v1/documents/extract", files=[("files", ("a.png", png(), "image/png"))], data={"consent_training": "true"})
-    jid = r.json()["jobId"]
-    body = {"reviewer": "r", "document": {"surname": "DUMMY"}, "lines": []}
-    assert c.post(f"/v1/jobs/{jid}/corrections", json=body).status_code == 201
-    out = subprocess.run([sys.executable, str(ROOT / "tools" / "purge_training.py"), "--store-dir", str(tmp_path / "store"),
-                          "--job-id", jid], capture_output=True, text=True)
-    assert "removed" in out.stdout
-    assert c.post(f"/v1/jobs/{jid}/corrections", json=body).status_code == 409
-    assert not (tmp_path / "store" / "jobs" / jid).exists()
-    with pytest.raises(FileNotFoundError):                    # the marker also blocks a new image write for that job
-        TrainingStore(tmp_path / "store").save_images(jid, [png()])
 
 
 # ------------------------------------------------------------------ 10 + 11. derived training data: lifetime and permissions
@@ -448,7 +434,7 @@ def test_shrink_runs_in_a_worker_thread(monkeypatch):
     try:
         c = TestClient(main.app)
         c.get("/_loop_thread")
-        assert c.post("/v1/documents/extract", files=[("files", ("a.png", png(), "image/png"))]).status_code == 202
+        assert c.post("/v1/documents/extract", files=[("files", ("a.png", png(), "image/png"))]).status_code == 200
         assert seen and loop_thread and seen[0] != loop_thread[0]
     finally:
         main.app.router.routes[:] = [r for r in main.app.router.routes if getattr(r, "path", "") != "/_loop_thread"]
@@ -550,12 +536,3 @@ def test_truncated_image_is_an_invalid_image_not_an_internal_error(monkeypatch):
     assert status == "failed" and payload["code"] == "invalid_image"
 
 
-def test_malformed_job_ids_never_reach_the_store(monkeypatch):
-    class Exploding:
-        def get(self, job_id):
-            raise RuntimeError("store was called with " + repr(job_id))
-    monkeypatch.setattr(main, "store", Exploding())
-    c = TestClient(main.app)
-    for bad in ("%00", "abc", "g" * 32, "0" * 31, "0" * 33, "' OR 1=1--"):
-        assert c.get("/v1/jobs/" + bad).status_code == 404
-        assert c.post(f"/v1/jobs/{bad}/corrections", json={"reviewer": "r"}).status_code == 404

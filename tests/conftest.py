@@ -27,7 +27,6 @@ def _no_clarity_check(monkeypatch, request):
 def pytest_configure(config):
     config.addinivalue_line("markers", "clarity: run with the image clarity check on")
     config.addinivalue_line("markers", "fastfirst: run with the quick first look by the pair on")
-    config.addinivalue_line("markers", "syncwait: uploads wait for their result (EXTRACT_WAIT_SECONDS default)")
 
 
 @pytest.fixture(autouse=True)
@@ -54,13 +53,3 @@ def _one_reader_in_process(monkeypatch):
     machine and start reader processes of its own, which know nothing of a stand-in. Reader processes have their own test."""
     monkeypatch.setenv("READER_PROCESSES", "1")
     monkeypatch.setenv("WARM_UP", "0")
-
-
-@pytest.fixture(autouse=True)
-def _upload_answers_at_once(monkeypatch, request):
-    """Most tests were written for the upload answering 202 at once and the result being read with GET /v1/jobs/{id}. The
-    upload waiting for its own result is tested on its own with @pytest.mark.syncwait."""
-    if "syncwait" not in request.keywords:
-        monkeypatch.setenv("EXTRACT_WAIT_SECONDS", "0")
-        monkeypatch.setenv("JOB_READ_WAIT_SECONDS", "0")
-

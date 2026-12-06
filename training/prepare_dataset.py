@@ -113,7 +113,8 @@ def crop_digest(crop) -> str:
 
 def from_store(store_dir: Path, out: Path, lang: str | None = None, skipped: Counter | None = None,
                exclude: set[str] | None = None) -> list[dict]:
-    """Cut line crops from reviewer corrections saved by POST /v1/jobs/{id}/corrections. Only approved corrections count."""
+    """Cut line crops from reviewer corrections saved by versions before 2.0.0 (the API no longer takes corrections).
+    Only approved corrections count."""
     samples = []
     skipped = skipped if skipped is not None else Counter()
     exclude = exclude or set()

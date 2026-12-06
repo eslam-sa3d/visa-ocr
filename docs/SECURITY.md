@@ -25,7 +25,7 @@ Restrict the network path to the portal backend only. The personal data in resul
 
 ## PostgreSQL queue (several workers / hosts)
 - `DATABASE_URL=postgresql://user:pass@host/db?sslmode=verify-full&sslrootcert=/etc/visa-ocr/db-ca.crt` on every API and worker process.
-- The API stores the job and returns 202; workers (`WORKER_THREADS`, default 1 per API process, or `python -m app.worker` on separate hosts with `WORKER_THREADS=0` on the API) claim jobs with `FOR UPDATE SKIP LOCKED`.
+- The API queues the reading and waits for it, then answers with the result (200, or 504 `timed_out`); workers (`WORKER_THREADS`, default 1 per API process, or `python -m app.worker` on separate hosts with `WORKER_THREADS=0` on the API) claim jobs with `FOR UPDATE SKIP LOCKED`.
 - A job whose worker died is retried after `JOB_STALE_SECONDS` (300), up to `JOB_MAX_ATTEMPTS` (3), then fails.
 - Uploaded images sit in the `jobs` table only while the job runs and are erased when it finishes; all rows are deleted after `JOB_TTL_MINUTES`. Encrypt the database volume.
 - Tested with PostgreSQL 16 (`tests/test_pgstore.py`, set `TEST_DATABASE_URL`). Not tested: connection pooling under heavy load, failover.

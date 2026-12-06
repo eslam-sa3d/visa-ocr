@@ -151,6 +151,6 @@ def test_unclear_photo_is_refused_on_the_upload_itself(monkeypatch):
     if before is not None:
         assert main.store.pending_count() == before
     assert client.post("/v1/documents/extract", files=[("files", ("a.png", _page(blur=9), "image/png")),
-                                                       ("files", ("b.png", _page(), "image/png"))]).status_code == 202
+                                                       ("files", ("b.png", _page(), "image/png"))]).status_code == 200
     monkeypatch.setenv("UPLOAD_CLARITY_CHECK", "0")
-    assert client.post("/v1/documents/extract", files=[("files", ("a.png", _page(blur=9), "image/png"))]).status_code == 202
+    assert client.post("/v1/documents/extract", files=[("files", ("a.png", _page(blur=9), "image/png"))]).status_code == 200

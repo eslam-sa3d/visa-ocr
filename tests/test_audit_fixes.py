@@ -25,11 +25,6 @@ def png(size):
 
 
 # 1. label-file record injection
-@pytest.mark.parametrize("bad", ["x\nimages/a.png\tPOISON", "a\tb", "a\rb", "a b"])
-def test_correction_text_rejects_control_characters(bad):
-    r = TestClient(main.app).post("/v1/jobs/abc/corrections", json={
-        "reviewer": "r", "lines": [{"image": 0, "box": [0, 0, 1, 1], "text": bad, "lang": "en"}]})
-    assert r.status_code == 422
 
 
 def test_dataset_writer_skips_forged_records(tmp_path):

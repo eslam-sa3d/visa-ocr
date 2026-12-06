@@ -1,7 +1,6 @@
 """Photograph-like test: the whole document is visible but tilted in 3D on a dark table. Run with the engine installed."""
 import io
 import sys
-import time
 from pathlib import Path
 
 import cv2
@@ -41,12 +40,7 @@ for it in (i for i in ms.load_mrz_samples() if i["id"] in IDS):
     for name, quad in QUADS.items():
         b = io.BytesIO()
         shot(doc, quad).save(b, "JPEG", quality=90)
-        jid = c.post("/v1/documents/extract", files=[("files", ("x.jpg", b.getvalue(), "image/jpeg"))]).json()["jobId"]
-        for _ in range(300):
-            j = c.get(f"/v1/jobs/{jid}").json()
-            if j["status"] in ("done", "failed"):
-                break
-            time.sleep(.3)
+        j = c.post("/v1/documents/extract", files=[("files", ("x.jpg", b.getvalue(), "image/jpeg"))]).json()
         total += 1
         if j["status"] != "done":
             bad += 1

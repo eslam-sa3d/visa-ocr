@@ -237,26 +237,6 @@ events, h, upload = _nca.events, _nca.h, _nca.upload
 roles = _nca.roles                      # a fixture, shared with the NCA tests
 
 
-def test_cross_owner_read_and_refused_read_are_recorded(roles, monkeypatch):
-    import hashlib
-    import json
-    import app.main as main
-    client, log = roles
-    job = upload(client).json()["jobId"]
-    assert client.get(f"/v1/jobs/{job}", headers=h("reviewer")).status_code == 200
-    assert client.get(f"/v1/jobs/{job}", headers=h("portal")).status_code == 200            # owner polling: not recorded
-    got = [e for e in events(log) if e["event"] in ("job_read", "job_read_refused")]
-    assert [e["event"] for e in got] == ["job_read"] and got[0]["cross_owner"] is True and got[0]["role"] == "reviewer"
-    # a second uploader key asks for the first key's job
-    keys = json.loads(open(main.os.environ["API_KEYS_FILE"]).read())
-    keys.append({"name": "other", "sha256": hashlib.sha256(("q" * 40).encode()).hexdigest(), "role": "uploader"})
-    open(main.os.environ["API_KEYS_FILE"], "w").write(json.dumps(keys))
-    import os, time
-    os.utime(main.os.environ["API_KEYS_FILE"], (time.time() + 5, time.time() + 5))
-    assert client.get(f"/v1/jobs/{job}", headers={"X-API-Key": "q" * 40}).status_code == 404
-    assert "job_read_refused" in [e["event"] for e in events(log)]
-
-
 def test_throttled_caller_writes_one_line_per_window(roles):
     client, log = roles
     for _ in range(40):
@@ -333,45 +313,6 @@ def test_approval_tool_shows_crops_and_escapes_stored_text(tmp_path, capsys, mon
     out = capsys.readouterr().out
     assert "‮" not in out and "\u009b" not in out and "‏" not in out and "\\u202e" in out
     assert list((tmp_path / "crops").glob("*.png")) and "sha256" in out
-
-
-def test_api_refuses_control_and_direction_characters_and_bounds_corrections(roles, monkeypatch):
-    client, _ = roles
-    job = upload(client).json()["jobId"]
-    for body in ({"reviewer": "a‮b", "document": {}, "lines": []},
-                 {"reviewer": "a", "document": {"surname\u009b": "X"}, "lines": []},
-                 {"reviewer": "a", "document": {}, "lines": [{"image": 0, "box": [0, 0, 10, 10], "text": "A⁦B", "lang": "en"}]},
-                 {"reviewer": "a", "document": {}, "lines": [{"image": 999, "box": [0, 0, 10, 10], "text": "AB", "lang": "en"}]},
-                 {"reviewer": "a", "document": {}, "lines": [{"image": 0, "box": [0, 0, 10, 10**9], "text": "AB", "lang": "en"}]}):
-        assert client.post(f"/v1/jobs/{job}/corrections", json=body, headers=h("reviewer")).status_code == 422
-    assert client.post(f"/v1/jobs/{job}/corrections", json={"reviewer": "أمل", "document": {"surname": "محمد"}, "lines": []},
-                       headers=h("reviewer")).status_code == 201                  # Arabic needs no formatting characters
-    monkeypatch.setenv("MAX_CORRECTIONS_PER_JOB", "2")
-    codes = [client.post(f"/v1/jobs/{job}/corrections", json={"reviewer": "a", "document": {}, "lines": []},
-                         headers=h("reviewer")).status_code for _ in range(3)]
-    assert codes == [201, 429, 429]
-
-
-def test_correction_limit_applies_with_the_general_limit_off(roles, monkeypatch):
-    client, _ = roles
-    job = upload(client).json()["jobId"]
-    monkeypatch.setenv("RATE_LIMIT_PER_MIN", "0")
-    monkeypatch.setenv("CORRECTIONS_PER_MIN", "2")
-    monkeypatch.setenv("MAX_CORRECTIONS_PER_JOB", "100")
-    codes = [client.post(f"/v1/jobs/{job}/corrections", json={"reviewer": "a", "document": {}, "lines": []},
-                         headers=h("reviewer")).status_code for _ in range(4)]
-    assert codes[:2] == [201, 201] and codes[2:] == [429, 429]
-
-
-def test_unknown_checked_keys_do_not_count_for_calibration(roles):
-    import app.main as main
-    from app.training_store import load_corrections
-    client, _ = roles
-    job = upload(client).json()["jobId"]
-    client.post(f"/v1/jobs/{job}/corrections", json={"reviewer": "a", "document": {"zz_not_a_field": "x"}, "lines": []},
-                headers=h("reviewer"))
-    rec = load_corrections(main.training.root / "jobs" / job)[-1][1]
-    assert rec["ocr"]["fieldsChecked"] == [] and rec["ocr"]["fieldsChanged"] == []
 
 
 def test_job_failed_as_timed_out_is_never_read_or_turned_done():

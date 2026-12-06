@@ -46,10 +46,9 @@ Docker: release images come from `sh tools/build_release.sh <commit>` (base imag
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /v1/documents/extract` | Upload 1 to 4 JPEG or PNG images or PDFs (up to 2 pages each); returns a job id |
-| `GET /v1/jobs/{id}` | Status, fields, checks, flags, `needsReview` |
+| `POST /v1/documents/extract` | Upload 1 to 4 JPEG or PNG images or PDFs (up to 2 pages each); answers in the same call with the status, fields, checks, flags and `needsReview` |
+| `POST /v1/passports/extract`, `POST /v1/cards/extract` | The same, for passports only or for cards without an MRZ |
 | `POST /v1/mrz/parse` | Check MRZ text you already have |
-| `POST /v1/jobs/{id}/corrections` | Reviewer corrections (with applicant consent) |
 | `GET /v1/models`, `/healthz`, `/readyz` | Model status and health |
 
 ## Not supported

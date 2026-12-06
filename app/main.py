@@ -3,13 +3,11 @@
 Endpoints
   GET  /healthz, /readyz
   POST /v1/mrz/parse           parse and validate MRZ lines you already have
-  POST /v1/documents/extract   upload document images, returns a job
-  GET  /v1/jobs/{id}           job status, fields, validation flags
-  POST /v1/jobs/{id}/corrections   reviewer corrections (future training data, opt-in)
+  POST /v1/documents/extract   upload document images; answers with the result (synchronous)
+  POST /v1/passports/extract, /v1/cards/extract   the same, for one kind of document
   GET  /v1/models              OCR models on this host and their status
 
-Images are not kept or logged. Exceptions: TRAINING_STORE_DIR is set and the applicant consented
-(consent_training=true), and short-lived crops that Tesseract writes to the temp directory while it runs.
+Images are not kept or logged, except the short-lived crops that Tesseract writes to the temp directory while it runs.
 """
 from __future__ import annotations
 
@@ -20,19 +18,18 @@ import os
 import re
 import threading
 import time
-import unicodedata
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Any
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from starlette.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
-from . import audit, config, crypto, face_match, face_models, metrics, pdf, photo, pipeline, readers, security, startup, training_store, worker, quality
+from . import audit, config, crypto, face_match, face_models, metrics, pdf, photo, pipeline, readers, security, startup, worker, quality
 from .engines import get_engine
 from .jobs import OwnerBusy, idem_digest, make_store
 from .model_registry import ManifestError, Registry
@@ -273,9 +270,9 @@ def root() -> dict:
         **({"ui": "/ui"} if config.ui_enabled() else {}),
         **({"docs": "/docs"} if _docs else {}),
         "endpoints": ["POST /v1/documents/extract", "POST /v1/passports/extract", "POST /v1/documents/check",
-                      "POST /v1/photos/check", "GET /v1/jobs/{id}", "POST /v1/mrz/parse",
+                      "POST /v1/cards/extract", "POST /v1/photos/check", "POST /v1/mrz/parse",
                       *(["POST /v1/faces/compare"] if config.face_compare_enabled() else []),
-                      "POST /v1/jobs/{id}/corrections", "GET /v1/models"],
+                      "GET /v1/models"],
     }
 
 
@@ -380,18 +377,16 @@ async def check_image(request: Request, file: UploadFile = File(...), owner: str
     return body
 
 
-_UPLOAD_ANSWERS = {
-    200: {"description": "The finished job: status done with its result, or failed with its error (the usual answer)"},
-    202: {"description": "Still reading after the wait: status processing; read GET /v1/jobs/{job_id}"},
+_UPLOAD_ANSWERS: dict[int | str, dict[str, Any]] = {
+    504: {"description": "timed_out: the reading did not finish within EXTRACT_WAIT_SECONDS; send the document again"},
 }
 
 
-@app.post("/v1/documents/extract", status_code=202, responses=_UPLOAD_ANSWERS)
+@app.post("/v1/documents/extract", responses=_UPLOAD_ANSWERS)
 async def extract(
     request: Request,
     files: list[UploadFile] = File(...),
     doc_type_hint: str | None = Form(None, max_length=32),
-    consent_training: bool = Form(False),
     expected_nationality: str | None = Form(None, max_length=3),
     expected_surname: str | None = Form(None, max_length=100),
     expected_given_names: str | None = Form(None, max_length=100),
@@ -399,9 +394,6 @@ async def extract(
     expected_birth_date: str | None = Form(None, max_length=10),
     expected_expiry_date: str | None = Form(None, max_length=10),
     owner: str = Depends(security.authenticate),
-    wait: float | None = Query(None, ge=0, le=60, description="seconds to wait for the reading before answering: 200 with "
-                               "the result when it finishes in time, else 202 processing (default EXTRACT_WAIT_SECONDS, 45)"),
-    response: Response = None,   # type: ignore[assignment]   # FastAPI fills it; set to 200 when the result is in
 ) -> dict:
     security.limiter.check(security.client_id(request, owner))
     security.allow(request, "upload", owner)
@@ -425,7 +417,7 @@ async def extract(
     if job.reused:
         # The same Idempotency-Key was sent before: a retry. The document is not read a second time.
         audit.event("job_reused", job=job.id, key=owner)
-        return {**await _answer(job.id, owner, request, wait, response), "reused": True}
+        return await _answer(job.id, owner)
     try:
         images: list[bytes] = []
         for f in files:
@@ -447,13 +439,6 @@ async def extract(
                 audit.event("upload_refused", key=owner, reason="image_unclear", issues=",".join(clarity.issues))
                 raise HTTPException(422, {"code": "image_unclear", "message": quality.retake_message(clarity.issues),
                                           "retake": quality.retake(clarity.issues), "quality": clarity.to_dict()})
-        if consent_training and training.enabled:
-            try:
-                training.save_images(job.id, images)
-                store.update(job.id, consent_training=True)
-            except training_store.StoreFull:
-                # the reading goes on; only the copy for training is not kept
-                audit.event("training_store_full", job=job.id)
         applicant = _applicant(nationality=expected_nationality, surname=expected_surname, given_names=expected_given_names,
                                document_number=expected_document_number, birth_date=expected_birth_date,
                                expiry_date=expected_expiry_date)
@@ -472,40 +457,39 @@ async def extract(
         with _inflight_lock:
             _inflight.discard(job.id)
         store.discard(job.id)                      # give the slot back; nothing was queued
-        if training.enabled:
-            training.remove(job.id)
         raise
-    audit.event("job_created", job=job.id, key=owner, images=len(images), consent_training=bool(consent_training and training.enabled))
-    return await _answer(job.id, owner, request, wait, response)
+    audit.event("job_created", job=job.id, key=owner, images=len(images))
+    return await _answer(job.id, owner)
 
 
-async def _wait_for(job_id: str, owner: str, any_job: bool, request: Request, seconds: float):
-    """The job, once it is done or failed, or after `seconds`, whichever comes first."""
-    job = await run_in_threadpool(_own_job, job_id, owner, any_job, request)
-    deadline = time.monotonic() + seconds
-    while job.status in ("queued", "processing") and time.monotonic() < deadline:
-        await asyncio.sleep(0.25)
-        job = await run_in_threadpool(_own_job, job_id, owner, any_job, request)
-    return job
+def _job(job_id: str):
+    try:
+        return store.get(job_id)
+    except crypto.DataKeyError as exc:
+        # A stored value that does not open for this row: someone changed the database. Recorded for the security team.
+        audit.event("stored_data_refused", job=job_id[:32], reason=str(exc)[:120])
+        log.error("job %s: stored data refused: %s", job_id[:32], exc)
+        return None
 
 
-async def _answer(job_id: str, owner: str, request: Request, wait: float | None, response: Response | None) -> dict:
-    """An upload's answer: the finished job with its result (200), or the job still running (202) when the reading takes
-    longer than the wait. Either way the same job shape as GET /v1/jobs/{id}."""
-    seconds = config.extract_wait_seconds() if wait is None else min(wait, 60.0)
-    job = await _wait_for(job_id, owner, False, request, seconds)
-    if seconds <= 0:
-        return {"jobId": job.id, "status": job.status, "correlationId": job.correlation_id}   # 202 at once, as before
-    if response is not None and job.status in ("done", "failed"):
-        response.status_code = 200
-    return job.to_dict()
+async def _answer(job_id: str, owner: str) -> dict:
+    """The upload's answer: it waits for its own reading and answers with the result. Nothing to call afterwards; the
+    reading's internal id is never shown. A reading that does not finish within EXTRACT_WAIT_SECONDS answers 504."""
+    deadline = time.monotonic() + config.extract_wait_seconds()
+    job = await run_in_threadpool(_job, job_id)
+    while job is not None and job.status in ("queued", "processing") and time.monotonic() < deadline:
+        await asyncio.sleep(0.2)
+        job = await run_in_threadpool(_job, job_id)
+    if job is None or job.status in ("queued", "processing"):
+        audit.event("upload_timed_out", job=job_id, key=owner)
+        raise HTTPException(504, {"code": "timed_out", "message": "The reading took too long. Send the document again."})
+    return {"correlationId": job.correlation_id, "status": job.status, "result": job.result, "error": job.error}
 
 
-@app.post("/v1/passports/extract", status_code=202, responses=_UPLOAD_ANSWERS)
+@app.post("/v1/passports/extract", responses=_UPLOAD_ANSWERS)
 async def extract_passport(
     request: Request,
     files: list[UploadFile] = File(...),
-    consent_training: bool = Form(False),
     expected_nationality: str | None = Form(None, max_length=3),
     expected_surname: str | None = Form(None, max_length=100),
     expected_given_names: str | None = Form(None, max_length=100),
@@ -513,24 +497,19 @@ async def extract_passport(
     expected_birth_date: str | None = Form(None, max_length=10),
     expected_expiry_date: str | None = Form(None, max_length=10),
     owner: str = Depends(security.authenticate),
-    wait: float | None = Query(None, ge=0, le=60, description="seconds to wait for the reading before answering: 200 with "
-                               "the result when it finishes in time, else 202 processing (default EXTRACT_WAIT_SECONDS, 45)"),
-    response: Response = None,   # type: ignore[assignment]
 ) -> dict:
     """Passports only, MRZ only. The upload is taken in and read like any other (same checks, same job, same result
     shape), but nothing except the machine-readable zone of a passport is accepted: a card, a visa, a residence permit or
     a page with no MRZ comes back failed, with a message for the applicant. POST /v1/documents/extract stays the endpoint
     for every kind of document."""
-    return await extract(request, files, pipeline.PASSPORT_MRZ, consent_training, expected_nationality, expected_surname,
-                         expected_given_names, expected_document_number, expected_birth_date, expected_expiry_date, owner,
-                         wait, response)
+    return await extract(request, files, pipeline.PASSPORT_MRZ, expected_nationality, expected_surname,
+                         expected_given_names, expected_document_number, expected_birth_date, expected_expiry_date, owner)
 
 
-@app.post("/v1/cards/extract", status_code=202, responses=_UPLOAD_ANSWERS)
+@app.post("/v1/cards/extract", responses=_UPLOAD_ANSWERS)
 async def extract_card(
     request: Request,
     files: list[UploadFile] = File(...),
-    consent_training: bool = Form(False),
     expected_nationality: str | None = Form(None, max_length=3),
     expected_surname: str | None = Form(None, max_length=100),
     expected_given_names: str | None = Form(None, max_length=100),
@@ -538,18 +517,14 @@ async def extract_card(
     expected_birth_date: str | None = Form(None, max_length=10),
     expected_expiry_date: str | None = Form(None, max_length=10),
     owner: str = Depends(security.authenticate),
-    wait: float | None = Query(None, ge=0, le=60, description="seconds to wait for the reading before answering: 200 with "
-                               "the result when it finishes in time, else 202 processing (default EXTRACT_WAIT_SECONDS, 45)"),
-    response: Response = None,   # type: ignore[assignment]
 ) -> dict:
     """Cards with no MRZ only: the printed front of a Gulf ID or of a European, UK or US residence card. The upload is
     taken in and read like any other (same checks, same job, same result shape), and no MRZ is searched for, which makes it
     the quickest way to read a card. A passport, a visa or the MRZ side of a card comes back failed, with a message for the
     applicant. Nothing printed carries a check digit, so every card read here is for a person to confirm.
     POST /v1/documents/extract stays the endpoint for every kind of document."""
-    return await extract(request, files, pipeline.CARD_TEXT, consent_training, expected_nationality, expected_surname,
-                         expected_given_names, expected_document_number, expected_birth_date, expected_expiry_date, owner,
-                         wait, response)
+    return await extract(request, files, pipeline.CARD_TEXT, expected_nationality, expected_surname,
+                         expected_given_names, expected_document_number, expected_birth_date, expected_expiry_date, owner)
 
 
 def _language(request: Request, lang: str | None) -> str:
@@ -608,128 +583,6 @@ async def compare_faces(request: Request, document: UploadFile = File(..., descr
     metrics.inc("visa_ocr_face_decisions_total", decision=answer["decision"])
     metrics.observe("visa_ocr_call_seconds", time.monotonic() - started, call="face_compare")
     return answer
-
-
-def _own_job(job_id: str, owner: str, any_job: bool = False, request: Request | None = None):
-    # Job ids are 32 hex characters. Anything else is answered here and never reaches the store (a NUL byte, for one, makes
-    # PostgreSQL raise).
-    try:
-        job = store.get(job_id) if re.fullmatch(r"[0-9a-f]{32}", job_id) else None
-    except crypto.DataKeyError as exc:
-        # A stored value that does not open for this row (changed owner or tenant, copied from another row, not encrypted):
-        # someone changed the database. Recorded for the security team; the caller gets the same answer as an unknown job.
-        audit.event("stored_data_refused", job=job_id[:32], key=owner, reason=str(exc)[:120])
-        log.error("job %s: stored data refused: %s", job_id[:32], exc)
-        job = None
-    # A reviewer or administrator key may open any job of the tenants it serves; every other key only its own.
-    if job is not None and owner != "anonymous" and job.owner != owner:
-        in_scope = any_job and (request is None or security.may_read_tenant(request, job.tenant))
-        if not in_scope:
-            audit.event("job_read_refused", job=job.id, key=owner, tenant=job.tenant,
-                        reason="other_tenant" if any_job else "other_owner")
-            job = None                              # recorded, answered as not found
-    if job is None:                                # same answer for "not yours" and "not found"
-        raise HTTPException(404, {"code": "job_not_found", "message": "Unknown or expired job id"})
-    return job
-
-
-@app.get("/v1/jobs/{job_id}")
-async def get_job(job_id: str, request: Request, owner: str = Depends(security.authenticate),
-                  wait: float | None = Query(None, ge=0, le=60, description="seconds to wait for the job to finish (long "
-                                             "poll); default JOB_READ_WAIT_SECONDS (30), 0 answers at once")) -> dict:
-    role = security.allow(request, "read", owner)
-    any_job = security.may_read_any(request)
-    # Long poll: answer as soon as the job is done or failed, or after `wait` seconds, instead of being asked every second.
-    seconds = config.job_read_wait_seconds() if wait is None else min(wait, config.long_poll_max_seconds())
-    job = await _wait_for(job_id, owner, any_job, request, seconds)
-    if job.owner != owner:
-        # A reviewer or administrator opening another key's job reads an applicant's data: always recorded. The owner's own
-        # polling is not, since the portal asks every second or two.
-        audit.event("job_read", job=job.id, key=owner, key_name=security.key_name(request), role=role, cross_owner=True,
-                    tenant=job.tenant)
-    return job.to_dict()
-
-
-def _plain(v: str, what: str) -> str:
-    """Stored text is shown to a second person in a terminal: no control, formatting or direction-changing characters.
-    Arabic needs none of them; the two joiners (U+200C, U+200D) are allowed."""
-    if any((not c.isprintable() or unicodedata.category(c) == "Cf") and c not in "\u200c\u200d" for c in v):
-        raise ValueError(f"{what}: control and formatting characters are not allowed")
-    return v
-
-
-class LineLabel(BaseModel):
-    """One text line a reviewer marked on an uploaded image (used to cut training crops)."""
-    image: int = Field(ge=0, le=63, description="Index of the uploaded image")
-    box: list[Annotated[int, Field(ge=0, le=100_000)]] = Field(min_length=4, max_length=4, description="x1, y1, x2, y2 in pixels")
-    text: str = Field(min_length=1, max_length=200)
-    lang: Literal["en", "ar"]
-
-    @field_validator("text")
-    @classmethod
-    def _no_control_chars(cls, v: str) -> str:
-        return _plain(v, "text")
-
-
-class CorrectionRequest(BaseModel):
-    # Who corrected is the authenticated key (its name in API_KEYS_FILE), not this field: it is kept as a note only.
-    reviewer: str = Field("", max_length=100)
-    document: dict[str, str] = Field(default_factory=dict, description="Corrected field values")
-    lines: list[LineLabel] = Field(default_factory=list, max_length=200)
-
-    @field_validator("reviewer")
-    @classmethod
-    def _plain_reviewer(cls, v: str) -> str:
-        return _plain(v, "reviewer")
-
-    @field_validator("document")
-    @classmethod
-    def _bounded_document(cls, v: dict[str, str]) -> dict[str, str]:
-        if len(v) > 50 or any(len(k) > 64 or len(x) > 500 for k, x in v.items()):
-            raise ValueError("document has too many fields or a field that is too long")
-        for k, x in v.items():
-            _plain(k, "document field name")
-            _plain(x, "document field value")
-        return v
-
-
-@app.post("/v1/jobs/{job_id}/corrections", status_code=201)
-def add_correction(job_id: str, body: CorrectionRequest, request: Request, owner: str = Depends(security.authenticate)) -> dict:
-    # Its own limit, always on (also when RATE_LIMIT_PER_MIN=0): each correction is a file on the volume that holds the jobs
-    security.limiter.check("correct:" + security.client_id(request, owner), limit=config.corrections_per_minute())
-    security.allow(request, "correct", owner)
-    job = _own_job(job_id, owner, security.may_read_any(request), request)
-    if not training.enabled:
-        raise HTTPException(409, {"code": "training_store_disabled",
-                                  "message": "Training data collection is not enabled on this server"})
-    if not job.consent_training:
-        raise HTTPException(409, {"code": "no_training_consent",
-                                  "message": "The applicant did not consent to training use for this job"})
-    # Nothing here is trusted yet. The correction is stored as "pending" with the key that sent it; it becomes training data
-    # only after a second person approves it on the server (tools/approve_corrections.py). What the reader produced is kept
-    # beside it: which fields the reviewer changed, and how confident the reading was, are what the confidence thresholds
-    # are later checked against (tools/calibration_report.py).
-    before = (job.result or {}).get("document") or {}
-    # Only fields the result holds count as checked or changed: a key the reader never returned says nothing about it.
-    checked = sorted(k for k in body.document if k in before)
-    changed = [k for k in checked if str(before.get(k, "") or "") != body.document[k]]
-    ocr = {"engine": (job.result or {}).get("engine"), "needsReview": (job.result or {}).get("needsReview"),
-           "confidence": ((job.result or {}).get("confidence") or {}).get("mrz"), "fieldsChanged": changed,
-           "fieldsChecked": checked}
-    # The identity is the key that sent it: its name from API_KEYS_FILE, else the short hash that stands for the key. The
-    # second-person approval compares the approver with this, never with a name typed into the request.
-    identity = security.key_name(request) or owner
-    record = {**body.model_dump(), "reviewer": identity, "reviewerNote": body.reviewer, "submittedBy": owner,
-              "submittedByName": security.key_name(request), "tenant": job.tenant, "ocr": ocr}
-    try:
-        training.save_correction(job_id, record)
-    except training_store.StoreFull as exc:
-        raise HTTPException(429, {"code": "too_many_corrections", "message": str(exc)}) from None
-    except FileNotFoundError:                      # purged since the upload (retention, or consent withdrawn)
-        raise HTTPException(409, {"code": "no_training_consent",
-                                  "message": "Training data for this job was removed"}) from None
-    audit.event("correction_submitted", job=job_id, key=owner, lines=len(body.lines), fields_changed=len(changed))
-    return {"stored": True, "status": "pending", "lines": len(body.lines)}
 
 
 @app.get("/v1/models")

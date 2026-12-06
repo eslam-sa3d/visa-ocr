@@ -4,7 +4,38 @@ TrueZone (technical name visa-ocr). Versions follow docs/VERSIONING.md: MAJOR.MI
 tag `v<version>` on the commit it was built from, and an image `visa-ocr:<version>-<commit>`. The API path version (`/v1`)
 changes only with a breaking API change.
 
-## 1.1.0 (unreleased until its release build passes; built from the commit tagged v1.1.0)
+## 2.0.0 (unreleased until its release build passes; built from the commit tagged v2.0.0)
+
+Breaking change to the upload answer, made before any portal was integrated. The API path stays `/v1` by decision
+(docs/VERSIONING.md, "Exception for 2.0.0").
+
+### Changed (breaking)
+- Uploads are synchronous. `POST /v1/documents/extract`, `/v1/passports/extract` and `/v1/cards/extract` answer 200 with
+  exactly `correlationId`, `status` (`done` or `failed`), `result` and `error`. No `jobId`, no `createdAt`, no `reused`
+  and nothing to call afterwards.
+- A reading that does not finish within `EXTRACT_WAIT_SECONDS` (default 85 s, 5 to 110) answers 504 with
+  `detail.code` `timed_out`. The `?wait=` parameter of the upload is removed.
+- An `Idempotency-Key` retry answers with the stored answer of the first reading.
+
+### Removed
+- `GET /v1/jobs/{id}` (and its `?wait=`), `JOB_READ_WAIT_SECONDS`, `LONG_POLL_MAX_SECONDS`.
+- `POST /v1/jobs/{id}/corrections`, the `consent_training` upload field, the corrections panel on the test page and
+  `CORRECTIONS_PER_MIN`. The service no longer keeps uploaded images for training; `TRAINING_STORE_DIR` holds only what
+  an earlier version saved, until `TRAINING_RETENTION_DAYS`. The `reviewer` key role has no call of its own.
+
+### Other changes
+- OpenShift Route timeout raised to 120 s (above the 85 s wait).
+- Test tools, the system test and both release proofs expect the direct answer; the production proof compares the
+  answers of an `Idempotency-Key` retry.
+- `samples/api` and `docs/API_EXAMPLES.md` show the direct answer.
+
+### Upgrade notes
+- Read the result from the upload's own answer. Treat 504 `timed_out` as "send the document again" (with the same
+  `Idempotency-Key`). Remove any call to `/v1/jobs/...` and the `consent_training` field.
+- Keep the proxy or Route timeout above 90 seconds.
+
+## 1.1.0 (not released: its release build stopped at the production proof; superseded by 2.0.0)
+
 
 ### Changed
 - Uploads answer with the result in the same call. `POST /v1/documents/extract`, `/v1/passports/extract` and

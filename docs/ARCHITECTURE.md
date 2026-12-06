@@ -44,7 +44,8 @@ flowchart LR
    size, type (by content, not by label), pixel count and shape.
 2. **Reduce.** A photo larger than `WORK_MAX_SIDE` (2000 pixels) is turned upright and reduced. A 12-megapixel phone
    photo otherwise takes about five times longer and four times the memory.
-3. **Queue.** The job goes into the store and the API answers `202` with a `jobId`. With PostgreSQL the images sit in
+3. **Queue.** The reading goes into the internal queue and the upload call waits for it (up to `EXTRACT_WAIT_SECONDS`,
+   85 s; then `504 timed_out`). The queue entry is never shown to the caller. With PostgreSQL the images sit in
    the queue until a worker takes them, and are erased the moment the job finishes. A running worker renews its claim, so
    only a job whose worker has stopped is given to another worker.
 4. **Read.** The worker runs the engine chosen by `OCR_ENGINE`:
@@ -61,8 +62,8 @@ flowchart LR
    state have no check digit: they are accepted without review only when two independent readers produce identical
    lines with every check passing, or the applicant's form data confirms them. Cards without an MRZ always go to review
    unless `VISUAL_ZONE_AUTO_ACCEPT` is set.
-7. **Result.** `GET /v1/jobs/{id}` returns the fields, each check, flags and `needsReview`. Results expire after
-   `JOB_TTL_MINUTES` (60).
+7. **Result.** The upload call answers HTTP 200 with the fields, each check, flags and `needsReview`. The stored answer
+   (for an `Idempotency-Key` retry) is deleted after `JOB_TTL_MINUTES` (60).
 
 ## 3. Speed controls
 
@@ -76,12 +77,12 @@ flowchart LR
 
 ## 4. Learning loop
 
-1. The reviewer ticks consent, reads the document, corrects the lines shown, and saves (`POST /v1/jobs/{id}/corrections`).
-2. The training store keeps the image and the corrected lines for `TRAINING_RETENTION_DAYS` (30).
-3. Weekly, `training/auto_train.py` checks for enough new lines, fine-tunes the PaddleOCR recognition model, and scores
+1. Labelled lines are prepared on the training machine (PPOCRLabel exports of real specimens; since 2.0.0 the API takes no
+   reviewer corrections and keeps no uploaded image for training).
+2. Weekly, `training/auto_train.py` checks for enough new lines, fine-tunes the PaddleOCR recognition model, and scores
    the new and the current model on the same real validation lines.
-4. A better model is registered as a candidate, or activated when `--activate` is set. A worse one is never activated.
-5. Running workers notice the changed `manifest.json` and load the new model on the next read. No restart.
+3. A better model is registered as a candidate, or activated when `--activate` is set. A worse one is never activated.
+4. Running workers notice the changed `manifest.json` and load the new model on the next read. No restart.
 
 Only the PaddleOCR recognition model learns. Tesseract and RapidOCR are fixed. The lite Docker image has no PaddleOCR,
 so it does not benefit from retraining.

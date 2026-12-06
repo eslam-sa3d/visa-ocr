@@ -24,9 +24,8 @@ from local model files only. It never downloads anything. Models are tracked in 
    recognition). Copy the folders into `models/` and fill in `path` in `manifest.json`.
 2. **Register** them: `python training/register_model.py ...` computes the sha256. The engine refuses missing
    or mismatched models.
-3. **Collect data.** Upload with `consent_training=true` and `TRAINING_STORE_DIR` set. A reviewer then posts line
-   boxes and text to `POST /v1/jobs/{id}/corrections`. Without consent or without the store, the call returns 409.
-   Alternatively label with PPOCRLabel.
+3. **Collect data.** Label real specimens with PPOCRLabel on the training machine. (Before 2.0.0 the API also took
+   reviewer corrections; that call and `consent_training` were removed.)
 4. **Build the dataset**: `training/prepare_dataset.py` (splits by document, caps synthetic data at 3x real,
    warns about characters outside the dictionary). Synthetic Arabic lines come from `training/synth_lines.py`
    (needs an Arabic-capable font; labels are kept in logical order).
@@ -72,7 +71,7 @@ fine-tuning step with production weights on a GPU. Start without `--activate` un
 
 ## Controls on the learning loop (added after the engineering and ML review)
 
-**1. Labels are approved by a second person.** A correction sent to `/v1/jobs/{id}/corrections` is stored as `pending`, one
+**1. Labels are approved by a second person.** A correction saved by a version before 2.0.0 is stored as `pending`, one
 file per submission under `jobs/<id>/corrections/` (nothing is overwritten). It becomes training data only when a different
 person approves it on the server:
 

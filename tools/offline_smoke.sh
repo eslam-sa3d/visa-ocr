@@ -26,13 +26,8 @@ data = open("/tmp/sample", "rb").read()
 b = uuid.uuid4().hex
 body = (f"--{b}\r\nContent-Disposition: form-data; name=\"files\"; filename=\"s.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n").encode() + data + f"\r\n--{b}--\r\n".encode()
 req = urllib.request.Request(base + "/v1/documents/extract", data=body, headers={"Content-Type": f"multipart/form-data; boundary={b}"})
-j = json.load(urllib.request.urlopen(req, context=ctx, timeout=90))     # 200 with the result, or 202 still reading
-job = j["jobId"]
-for _ in range(120):
-    if j["status"] in ("done", "failed"):
-        break
-    time.sleep(1)
-    j = json.load(urllib.request.urlopen(f"{base}/v1/jobs/{job}", context=ctx, timeout=60))
+j = json.load(urllib.request.urlopen(req, context=ctx, timeout=130))    # the upload answers with the result
+assert "jobId" not in j, "the upload answered with a job id"
 print("status:", j["status"], "| engine:", (j.get("result") or {}).get("engine"), "| error:", (j.get("error") or {}).get("code"))
 raise SystemExit(0 if j["status"] == "done" else "FAIL: the document was not read offline")
 PY

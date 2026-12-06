@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from app import audit, config, crypto, jobs, main, metrics, security, signing, startup
 from app.model_registry import ManifestError, ModelInfo, Registry, signed_file_ok
-from app.training_store import TrainingStore, approval_message, approved_correction, record_digest
+from app.training_store import TrainingStore
 from tests.prod_env import safe_production
 from tests.test_model_and_training import FixedEngine, png_bytes
 
@@ -56,9 +56,9 @@ def h(name, **extra):
     return {"X-API-Key": KEYS[name], **extra}
 
 
-def upload(client, name="portal-a", headers=None, consent=False):
+def upload(client, name="portal-a", headers=None):
     return client.post("/v1/documents/extract", files=[("files", ("p.png", png_bytes(), "image/png"))],
-                       data={"consent_training": "true" if consent else "false"}, headers={**h(name), **(headers or {})})
+                       headers={**h(name), **(headers or {})})
 
 
 def events(path: Path) -> list[dict]:
@@ -88,7 +88,6 @@ def test_s9_role_is_checked_before_the_body_is_read(svc):
     assert r.status_code == 403 and r.json()["detail"]["code"] == "forbidden"
     r = client.post("/v1/mrz/parse", content=b"{broken", headers=h("ops", **{"Content-Type": "application/json"}))
     assert r.status_code == 403
-    assert security.permission_for("/v1/jobs/" + "a" * 32 + "/corrections") == "correct"
     assert any(e["event"] == "forbidden" for e in events(log / "audit.log"))
 
 
@@ -98,29 +97,31 @@ def test_s9_role_is_checked_before_the_body_is_read(svc):
 def test_s2_one_key_cannot_take_the_whole_queue(svc, monkeypatch):
     client, log = svc
     monkeypatch.setattr(main, "_ocr_pool", _HoldPool())
+    monkeypatch.setattr(config, "extract_wait_seconds", lambda: 0.3)  # held readings: the caller gets 504 and the job keeps its slot
     monkeypatch.setenv("MAX_PENDING_JOBS", "4")
     monkeypatch.delenv("MAX_PENDING_PER_KEY", raising=False)       # two uploading keys: half the queue each by default
     assert config.max_pending_per_key() == 2
-    assert [upload(client).status_code for _ in range(3)] == [202, 202, 429]
+    assert [upload(client).status_code for _ in range(3)] == [504, 504, 429]
     r = upload(client)
     assert r.json()["detail"]["code"] == "key_busy" and r.headers["retry-after"]
-    assert upload(client, "portal-b").status_code == 202          # the other caller still gets in
+    assert upload(client, "portal-b").status_code == 504          # the other caller still gets in (its reading is held)
     assert sum(1 for e in events(log / "audit.log") if e.get("reason") == "key_busy") == 1     # recorded once a minute
 
 
 def test_s2_per_key_limit_from_the_key_file_and_setting(svc, monkeypatch, tmp_path):
     client, _ = svc
     monkeypatch.setattr(main, "_ocr_pool", _HoldPool())
+    monkeypatch.setattr(config, "extract_wait_seconds", lambda: 0.3)
     monkeypatch.setenv("MAX_PENDING_JOBS", "10")
     monkeypatch.setenv("MAX_PENDING_PER_KEY", "1")
-    assert [upload(client).status_code for _ in range(2)] == [202, 429]
+    assert [upload(client).status_code for _ in range(2)] == [504, 429]
     monkeypatch.setenv("MAX_PENDING_PER_KEY", "0")                 # 0: no limit of its own
-    assert upload(client).status_code == 202
+    assert upload(client).status_code == 504
     entries = json.loads(Path(os.environ["API_KEYS_FILE"]).read_text())
     entries[1]["max_pending"] = 1
     Path(os.environ["API_KEYS_FILE"]).write_text(json.dumps(entries))
     os.utime(os.environ["API_KEYS_FILE"], (1, 2))
-    assert [upload(client, "portal-b").status_code for _ in range(2)] == [202, 429]
+    assert [upload(client, "portal-b").status_code for _ in range(2)] == [504, 429]
 
 
 def test_s2_single_uploading_key_keeps_the_whole_queue(monkeypatch):
@@ -143,14 +144,14 @@ def test_s2_stores_count_each_owner(tmp_path, make):
 # ---------------------------------------------------------------------------------------------------------- A3
 
 
-def test_a3_a_retry_with_the_same_idempotency_key_returns_the_same_job(svc):
+def test_a3_a_retry_with_the_same_idempotency_key_returns_the_same_answer(svc):
     client, _ = svc
-    first = upload(client, headers={"Idempotency-Key": "upload-123"}).json()
-    again = upload(client, headers={"Idempotency-Key": "upload-123"}).json()
-    assert again["jobId"] == first["jobId"] and again["reused"] is True
-    other = upload(client, "portal-b", headers={"Idempotency-Key": "upload-123"}).json()
-    assert other["jobId"] != first["jobId"]                          # bound to the caller: another key gets its own job
-    assert upload(client, headers={"Idempotency-Key": "upload-124"}).json()["jobId"] != first["jobId"]
+    first = upload(client, headers={"Idempotency-Key": "upload-123", "X-Correlation-ID": "first"}).json()
+    again = upload(client, headers={"Idempotency-Key": "upload-123", "X-Correlation-ID": "second"}).json()
+    assert again == first and again["correlationId"] == "first" and "jobId" not in again   # the stored answer, not a new reading
+    other = upload(client, "portal-b", headers={"Idempotency-Key": "upload-123", "X-Correlation-ID": "other"}).json()
+    assert other["correlationId"] == "other"                         # bound to the caller: another key gets its own reading
+    assert upload(client, headers={"Idempotency-Key": "upload-124", "X-Correlation-ID": "new"}).json()["correlationId"] == "new"
     assert upload(client, headers={"Idempotency-Key": "bad key with spaces"}).status_code == 422
 
 
@@ -163,38 +164,7 @@ def test_a3_the_store_keeps_a_digest_not_the_callers_value(tmp_path):
     assert b"portal-upload-9" not in (tmp_path / "j.db").read_bytes()
 
 
-def test_a3_long_poll_answers_when_the_job_is_done(svc):
-    client, _ = svc
-    job = upload(client).json()["jobId"]
-    r = client.get(f"/v1/jobs/{job}?wait=5", headers=h("portal-a"))
-    assert r.status_code == 200 and r.json()["status"] == "done"
-    assert client.get(f"/v1/jobs/{job}?wait=999", headers=h("portal-a")).status_code == 422
-
-
-def test_a3_long_poll_gives_up_after_the_wait(svc, monkeypatch):
-    client, _ = svc
-    monkeypatch.setattr(main, "_ocr_pool", _HoldPool())
-    monkeypatch.setenv("LONG_POLL_MAX_SECONDS", "0.5")
-    job = upload(client).json()["jobId"]
-    r = client.get(f"/v1/jobs/{job}?wait=10", headers=h("portal-a"))
-    assert r.status_code == 200 and r.json()["status"] == "queued"
-
-
 # ---------------------------------------------------------------------------------------------------------- S4 / A2
-
-
-def test_s4_reviewers_open_only_their_tenants_jobs(svc):
-    client, log = svc
-    job_a = upload(client, "portal-a").json()["jobId"]
-    job_b = upload(client, "portal-b").json()["jobId"]
-    assert client.get(f"/v1/jobs/{job_a}", headers=h("review-a")).status_code == 200
-    r = client.get(f"/v1/jobs/{job_b}", headers=h("review-a"))
-    assert r.status_code == 404                                       # the same answer as an unknown job
-    assert client.get(f"/v1/jobs/{job_b}", headers=h("review-all")).status_code == 200
-    assert client.get(f"/v1/jobs/{job_a}", headers=h("portal-b")).status_code == 404
-    refused = [e for e in events(log / "audit.log") if e["event"] == "job_read_refused"]
-    assert {e["reason"] for e in refused} == {"other_tenant", "other_owner"}
-    assert any(e["event"] == "job_read" and e.get("key_name") == "review-a" for e in events(log / "audit.log"))
 
 
 def test_s4_tenant_names_in_the_key_file_are_checked(tmp_path, monkeypatch):
@@ -206,54 +176,6 @@ def test_s4_tenant_names_in_the_key_file_are_checked(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------------------------------------- S5
-
-
-def _correction(client, job, name="review-a", typed="someone else"):
-    return client.post(f"/v1/jobs/{job}/corrections", headers=h(name),
-                       json={"reviewer": typed, "document": {"surname": "SMITH"}, "lines": []})
-
-
-def test_s5_the_reviewer_is_the_key_not_a_typed_name(svc, monkeypatch):
-    client, tmp = svc
-    monkeypatch.setenv("TRAINING_STORE_DIR", str(tmp / "store"))
-    job = upload(client, consent=True).json()["jobId"]
-    assert _correction(client, job).status_code == 201
-    rec = json.loads(next((tmp / "store" / "jobs" / job / "corrections").glob("*.json")).read_text())
-    assert rec["reviewer"] == "review-a" and rec["submittedByName"] == "review-a" and rec["reviewerNote"] == "someone else"
-    store = main.training
-    with pytest.raises(PermissionError):                              # the key's own name cannot approve it
-        store.decide(job, "review-a", correction=record_digest(rec))
-
-
-def test_s5_signed_approvals_bind_a_listed_approver(svc, monkeypatch, tmp_path):
-    client, tmp = svc
-    monkeypatch.setenv("TRAINING_STORE_DIR", str(tmp / "store"))
-    job = upload(client, consent=True).json()["jobId"]
-    assert _correction(client, job).status_code == 201
-    store = main.training
-    rec = json.loads(next((tmp / "store" / "jobs" / job / "corrections").glob("*.json")).read_text())
-    digest = record_digest(rec)
-    huda, _, huda_pub = signing.new_pair()
-    other, _, _ = signing.new_pair()
-    keys = tmp_path / "approvers.json"
-    keys.write_text(json.dumps([{"name": "Huda", "public_key": signing.public_b64(huda.public_key())}]))
-    monkeypatch.setenv("APPROVER_KEYS_FILE", str(keys))
-    with pytest.raises(PermissionError, match="not signed"):
-        store.decide(job, "Huda", correction=digest)                 # no signature
-    bad = signing.sign(other, approval_message(job, digest, "approved", "Huda", []))
-    with pytest.raises(PermissionError, match="not signed"):
-        store.decide(job, "Huda", correction=digest, signature=bad)  # someone else's key
-    with pytest.raises(PermissionError, match="not an approver"):
-        store.decide(job, "Mona", correction=digest, signature=bad)
-    good = signing.sign(huda, approval_message(job, digest, "approved", "Huda", []))
-    store.decide(job, "Huda", correction=digest, signature=good)
-    assert approved_correction(tmp / "store" / "jobs" / job)["approvedBy"] == "Huda"
-    # an approval edited in the file afterwards (another approver name) no longer counts
-    path = next((tmp / "store" / "jobs" / job / "corrections").glob("*.json"))
-    data = json.loads(crypto.unseal_text(path.read_text()))
-    data["approvedBy"] = "Mona"
-    path.write_text(json.dumps(data))
-    assert approved_correction(tmp / "store" / "jobs" / job) is None
 
 
 # ---------------------------------------------------------------------------------------------------------- S6, S7
@@ -488,12 +410,10 @@ def test_o7_a8_metrics_count_requests_and_jobs_without_document_data(svc, monkey
     metrics.reset()
     monkeypatch.setenv("METRICS_ENABLED", "1")
     monkeypatch.setenv("METRICS_TOKEN", "m" * 20)
-    job = upload(client).json()["jobId"]
-    client.get(f"/v1/jobs/{job}", headers=h("portal-a"))
+    assert upload(client).status_code == 200
     assert client.get("/metrics").status_code == 401
     text = client.get("/metrics", headers={"Authorization": "Bearer " + "m" * 20}).text
     assert 'visa_ocr_http_requests_total{method="POST",route="/v1/documents/extract",status="2xx"}' in text
-    assert 'route="/v1/jobs/{job_id}"' in text and job not in text
     assert "visa_ocr_jobs_total{" in text and "visa_ocr_read_seconds_bucket" in text and "visa_ocr_queue_depth" in text
     assert "ERIKSSON" not in text
     monkeypatch.setenv("METRICS_ENABLED", "0")
@@ -768,8 +688,8 @@ def test_s13_rapidocr_adapter_reads_every_result_shape():
 
 
 def test_tampered_stored_row_is_refused_cleanly_and_recorded(tmp_path, monkeypatch):
-    """A row whose owner or tenant was changed in the database does not open: the caller gets 404 like an unknown job (not
-    a 500), and the security log records stored_data_refused."""
+    """A row whose owner or tenant was changed in the database does not open (no 500), and the security log records
+    stored_data_refused."""
     import sqlite3
     _keyed(tmp_path, monkeypatch)
     monkeypatch.setenv("API_KEYS", "k" * 40)
@@ -782,8 +702,7 @@ def test_tampered_stored_row_is_refused_cleanly_and_recorded(tmp_path, monkeypat
     db = sqlite3.connect(str(tmp_path / "j.db"))
     db.execute("UPDATE jobs SET tenant='other' WHERE id=?", (job.id,))
     db.commit()
-    r = TestClient(main.app).get(f"/v1/jobs/{job.id}", headers={"X-API-Key": "k" * 40})
-    assert r.status_code == 404 and r.json()["detail"]["code"] == "job_not_found"
+    assert main._job(job.id) is None
     assert any(e["event"] == "stored_data_refused" for e in events(tmp_path / "audit.log"))
 
 

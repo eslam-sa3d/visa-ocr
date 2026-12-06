@@ -21,7 +21,20 @@
       "expiry_date": true
     },
     "correctedFields": [],
+    "repairedFields": [],
     "valid": true
+  },
+  "mrz": {
+    "format": "MRVA",
+    "lines": [
+      "V<FRASPECIMEN<<NORA<SAMPLE<<<<<<<<<<<<<<<<<<",
+      "VS00000012SAU9003152F2705125<<<<<<<<<<<<<<<<"
+    ],
+    "icao9303": {
+      "edition": "Doc 9303, eighth edition (2021)",
+      "conforms": true,
+      "issues": []
+    }
   },
   "flags": [],
   "needsReview": false

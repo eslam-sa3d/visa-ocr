@@ -107,15 +107,9 @@ def test_api_end_to_end_through_queue(monkeypatch):
     Image.new("RGB", (300, 200), "white").save(b, "PNG")
     try:
         with TestClient(main.app) as c:                      # the context manager starts the worker threads
-            ids = [c.post("/v1/documents/extract", files=[("files", ("a.png", b.getvalue(), "image/png"))],
-                          data={"expected_surname": "ERIKSSON", "expected_given_names": "ANNA MARIA"}).json()["jobId"]
-                   for _ in range(4)]
-            for jid in ids:
-                for _ in range(50):
-                    j = c.get(f"/v1/jobs/{jid}").json()
-                    if j["status"] in ("done", "failed"):
-                        break
-                    time.sleep(0.1)
+            for _ in range(4):
+                j = c.post("/v1/documents/extract", files=[("files", ("a.png", b.getvalue(), "image/png"))],
+                           data={"expected_surname": "ERIKSSON", "expected_given_names": "ANNA MARIA"}).json()
                 assert j["status"] == "done" and j["result"]["document"]["surname"] == "ERIKSSON"
                 assert j["result"]["fieldStatus"]["names"] == "confirmed by form"   # applicant data survived the queue
     finally:

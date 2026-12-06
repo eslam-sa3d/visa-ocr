@@ -34,8 +34,7 @@ Priority order: Saudi, Egyptian, Indian, Pakistani, Filipino passports; Schengen
 Start only when you have real labelled lines (aim for 5,000). Fine-tuning on synthetic lines alone makes the model worse on real documents.
 1. **Pretrained weights.** On the connected machine, from the PaddleOCR docs, download the training weights (`*_pretrained.pdparams`) that match
    the model you start from (for Arabic: `arabic_PP-OCRv5_mobile_rec`). Clone PaddleOCR at the version that matches those weights.
-2. **Labelled lines.** Two sources: reviewer corrections (upload with `consent_training=true`, `TRAINING_STORE_DIR` set, reviewers post to
-   `POST /v1/jobs/{id}/corrections`) and PPOCRLabel exports of the real specimens.
+2. **Labelled lines.** PPOCRLabel exports of the real specimens (since 2.0.0 the API takes no reviewer corrections).
 3. **Synthetic MRZ lines.** `python training/synth_mrz.py --out data/synth_mrz --count 20000 --fonts /path/OCRB.ttf /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf`
    Use a real OCR-B font if you can obtain one; the MRZ of every passport is printed in OCR-B. Arabic lines: `training/synth_lines.py`.
 4. **Dataset.** `python training/prepare_dataset.py --store-dir <TRAINING_STORE_DIR> --ppocrlabel-dir <exports> --synth-dir data/synth_mrz data/synth_ar --dict <model dictionary> --out data/rec`

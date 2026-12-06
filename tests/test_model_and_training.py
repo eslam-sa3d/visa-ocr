@@ -15,7 +15,6 @@ from app.engines.paddle_ocr import PaddleOcrEngine
 from app.model_registry import ModelInfo, Registry, dir_sha256
 from app.textutil import normalize_arabic, script_of, to_ascii_digits
 from app.training_store import TrainingStore
-from tests.approval import approve
 
 ROOT = Path(__file__).resolve().parent.parent
 MRZ = ["P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<", "L898902C36UTO7408122F1204159ZE184226B<<<<<10"]
@@ -191,44 +190,8 @@ class FixedEngine:
         return EngineOutput(engine=self.name, mrz_lines=MRZ)
 
 
-def upload(client, consent):
-    r = client.post("/v1/documents/extract", files=[("files", ("p.png", png_bytes(), "image/png"))],
-                    data={"consent_training": str(consent).lower()})
-    assert r.status_code == 202
-    return r.json()["jobId"]
-
-
 CORRECTION = {"reviewer": "reviewer-1", "document": {"surname": "ERIKSSON"},
               "lines": [{"image": 0, "box": [10, 10, 200, 60], "text": "محمد", "lang": "ar"}]}
-
-
-def test_corrections_need_store_and_consent(tmp_path, monkeypatch):
-    monkeypatch.setattr(main, "get_engine", lambda: FixedEngine())
-    client = TestClient(main.app)
-
-    monkeypatch.setattr(main, "training", TrainingStore(None))
-    job = upload(client, True)
-    r = client.post(f"/v1/jobs/{job}/corrections", json=CORRECTION)
-    assert r.status_code == 409 and r.json()["detail"]["code"] == "training_store_disabled"
-
-    monkeypatch.setattr(main, "training", TrainingStore(tmp_path / "store"))
-    no_consent = upload(client, False)
-    r = client.post(f"/v1/jobs/{no_consent}/corrections", json=CORRECTION)
-    assert r.status_code == 409 and r.json()["detail"]["code"] == "no_training_consent"
-    assert not (tmp_path / "store" / "jobs" / no_consent).exists()
-
-    consented = upload(client, True)
-    r = client.post(f"/v1/jobs/{consented}/corrections", json=CORRECTION)
-    assert r.status_code == 201 and r.json() == {"stored": True, "status": "pending", "lines": 1}
-    files = list((tmp_path / "store" / "jobs" / consented / "corrections").glob("*.json"))
-    saved = json.loads(files[0].read_text(encoding="utf-8"))
-    assert saved["lines"][0]["text"] == "محمد" and saved["status"] == "pending" and saved["approvedBy"] is None
-    assert saved["submittedBy"] and "confidence" in saved["ocr"]
-    assert (tmp_path / "store" / "jobs" / consented / "images" / "0.png").exists()
-
-    assert client.post("/v1/jobs/unknown/corrections", json=CORRECTION).status_code == 404
-    bad = dict(CORRECTION, lines=[{"image": 0, "box": [1, 2], "text": "x", "lang": "fr"}])
-    assert client.post(f"/v1/jobs/{consented}/corrections", json=bad).status_code == 422
 
 
 def test_training_store_purge(tmp_path):
@@ -326,43 +289,3 @@ def test_paddle_engine_picks_up_a_model_switch_without_restart(tmp_path, monkeyp
     assert out.fields["models"]["ar"]["id"] == "rec_ar2"
 
 
-def test_ui_flow_consent_then_correction_becomes_a_training_crop(tmp_path, monkeypatch):
-    """What the page does: upload with consent, read the line positions from the result, post them back corrected.
-    The saved correction must then yield line crops for training."""
-    import io as _io
-    import random
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "training"))
-    import accuracy_matrix as A
-    import make_scenarios as M
-    import prepare_dataset
-    from app.engines.rapid_ocr import RapidOcrEngine
-    try:
-        RapidOcrEngine()._load()
-    except Exception:
-        import pytest
-        pytest.skip("RapidOCR not installed")
-    monkeypatch.setenv("OCR_ENGINE", "ensemble")
-    monkeypatch.setenv("TRAINING_STORE_DIR", str(tmp_path / "store"))
-    monkeypatch.setattr(main, "training", main.training.__class__(tmp_path / "store"))
-    lines, _ = A.build("TD3", **A.rnd_case(random.Random(51), "TD3"))
-    buf = _io.BytesIO()
-    M.draw_document({"lines": lines, "label": "x"}).convert("RGB").save(buf, "PNG")
-    client = TestClient(main.app)
-    r = client.post("/v1/documents/extract", files=[("files", ("p.png", buf.getvalue(), "image/png"))],
-                    data={"consent_training": "true"})
-    assert r.status_code == 202
-    job = client.get("/v1/jobs/" + r.json()["jobId"]).json()
-    boxes = job["result"]["fields"]["mrzLineBoxes"]
-    assert [b["text"] for b in boxes] == lines
-    body = {"reviewer": "tester", "document": {}, "lines": [{"image": b["image"], "box": b["box"], "text": b["text"], "lang": "en"} for b in boxes]}
-    assert client.post(f"/v1/jobs/{r.json()['jobId']}/corrections", json=body).json() == {"stored": True, "status": "pending", "lines": 2}
-    out = tmp_path / "ds"
-    (out / "images").mkdir(parents=True)
-    assert prepare_dataset.from_store(tmp_path / "store", out) == []          # pending: not training data yet
-    approve(main.training, r.json()["jobId"], "a second person")
-    samples = prepare_dataset.from_store(tmp_path / "store", out, lang="en")
-    assert [s["text"] for s in samples] == lines
-    from PIL import Image
-    crop = Image.open(out / samples[0]["path"])
-    assert crop.width > 600 and 15 < crop.height < 60            # one MRZ line, not the whole page

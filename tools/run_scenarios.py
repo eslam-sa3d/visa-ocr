@@ -30,17 +30,11 @@ def run_one(client, path: Path, hint: str | None) -> tuple[dict, float]:
     t0 = time.time()
     r = client.post("/v1/documents/extract", files=[("files", (path.name, path.read_bytes(), ctype))],
                     data={"doc_type_hint": hint} if hint else {})
-    if r.status_code not in (200, 202):       # 200: the answer holds the result; 202: still reading
+    if r.status_code == 504:                  # the reading did not finish in time
+        return {"status": "timeout"}, time.time() - t0
+    if r.status_code != 200:                  # 200: the answer holds the result
         return {"status": "rejected", "error": {"code": str(r.status_code), "message": json.dumps(r.json())[:200]}}, time.time() - t0
-    if r.json().get("status") in ("done", "failed"):
-        return r.json(), time.time() - t0
-    jid = r.json()["jobId"]
-    for _ in range(300):
-        j = client.get(f"/v1/jobs/{jid}").json()
-        if j["status"] in ("done", "failed"):
-            return j, time.time() - t0
-        time.sleep(0.5)
-    return {"status": "timeout"}, time.time() - t0
+    return r.json(), time.time() - t0
 
 
 def judge(sc: dict, job: dict) -> tuple[str, list[str]]:

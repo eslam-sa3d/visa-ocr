@@ -1,0 +1,87 @@
+{
+  "correlationId": "portal-req-0001",
+  "status": "done",
+  "result": {
+    "document": {
+      "format": "TD3",
+      "kind": "passport",
+      "typeCode": "P",
+      "issuingState": "SAU",
+      "issuingStateName": "Saudi Arabia",
+      "surname": "SPECIMEN",
+      "givenNames": "NORA SAMPLE",
+      "documentNumber": "SP0000001",
+      "nationality": "SAU",
+      "nationalityName": "Saudi Arabia",
+      "birthDate": "1990-03-15",
+      "sex": "F",
+      "expiryDate": "2031-06-14",
+      "optionalData": "",
+      "optionalData2": "",
+      "checks": {
+        "document_number": true,
+        "birth_date": true,
+        "expiry_date": true,
+        "optional_data": true,
+        "composite": true
+      },
+      "correctedFields": [],
+      "repairedFields": [],
+      "valid": true
+    },
+    "mrz": {
+      "format": "TD3",
+      "lines": [
+        "P<SAUSPECIMEN<<NORA<SAMPLE<<<<<<<<<<<<<<<<<<",
+        "SP00000012SAU9003152F3106143<<<<<<<<<<<<<<<2"
+      ],
+      "icao9303": {
+        "edition": "Doc 9303, eighth edition (2021)",
+        "conforms": true,
+        "issues": []
+      }
+    },
+    "flags": [
+      {
+        "code": "document_number_ambiguous_characters",
+        "severity": "error",
+        "message": "The document number contains characters the check digit cannot tell apart (1/L, 6/G). Confirm it against the document or enter it on the form."
+      },
+      {
+        "code": "unprotected_fields_unverified",
+        "severity": "error",
+        "message": "No check digit protects: names, nationality, sex, issuing state, document type. OCR confidence is not available for this reading, and nothing else confirms them. A person must check these fields against the document."
+      },
+      {
+        "code": "image_low_resolution",
+        "severity": "warning",
+        "message": "The image is small (800 x 500 pixels), so the MRZ letters are only a few pixels high and are easily misread. Scan at 200 dpi or more, or photograph only the data page so it fills the frame."
+      }
+    ],
+    "needsReview": true,
+    "fieldStatus": {
+      "names": "unverified",
+      "nationality": "unverified",
+      "sex": "unverified",
+      "issuingState": "unverified",
+      "documentType": "unverified"
+    },
+    "confidence": {
+      "mrz": null
+    },
+    "engine": "tesseract-mrz",
+    "fields": {},
+    "printed": {
+      "fields": {},
+      "confidence": {},
+      "reviewRequired": true,
+      "status": "not_read"
+    },
+    "timings": {
+      "clarityCheck": 0.0,
+      "readers": 0.0,
+      "total": 0.0
+    }
+  },
+  "error": null
+}

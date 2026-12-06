@@ -1,0 +1,20 @@
+{
+  "correlationId": "portal-req-0001",
+  "status": "failed",
+  "result": null,
+  "error": {
+    "code": "mrz_not_found",
+    "message": "No MRZ and no ID-card fields could be read. For a passport or visa, retake the photo flat and sharp with the two long lines of '<' at the bottom fully visible. For a card, include the whole front.",
+    "retake": {
+      "recommended": true,
+      "reasons": [
+        "not_found"
+      ],
+      "message": "The document could not be read from this photo. Take the photo again: show the page with the two long lines of letters and '<' (for a card, the side that has them), flat, in focus and in good light, filling the frame.",
+      "messages": {
+        "en": "The document could not be read from this photo. Take the photo again: show the page with the two long lines of letters and '<' (for a card, the side that has them), flat, in focus and in good light, filling the frame.",
+        "ar": "تعذّرت قراءة المستند من هذه الصورة. التقط الصورة مرة أخرى للصفحة التي فيها السطران الطويلان من الحروف وعلامات '<' (وللبطاقة: الوجه الذي يحملهما)، مستوية وواضحة وفي إضاءة جيدة، وتملأ الإطار."
+      }
+    }
+  }
+}

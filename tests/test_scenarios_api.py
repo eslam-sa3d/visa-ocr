@@ -104,7 +104,6 @@ def test_api_rejects_wrong_type_too_many_and_too_large():
 
 
 def test_api_unknown_job_and_health():
-    assert client.get("/v1/jobs/does-not-exist").status_code == 404
     assert client.get("/healthz").status_code == 200
 
 
@@ -129,7 +128,7 @@ def test_api_job_with_blank_image_fails_cleanly(monkeypatch):
 
     monkeypatch.setattr(main, "get_engine", lambda: Blank())
     r = client.post("/v1/documents/extract", files=[("files", ("a.png", png(), "image/png"))])
-    job = client.get(f"/v1/jobs/{r.json()['jobId']}").json()
+    job = r.json()
     assert job["status"] == "failed" and job["error"]["code"] == "mrz_not_found"
     assert job["result"] is None
 
@@ -143,7 +142,7 @@ def test_api_engine_crash_does_not_leak_details(monkeypatch):
 
     monkeypatch.setattr(main, "get_engine", lambda: Boom())
     r = client.post("/v1/documents/extract", files=[("files", ("a.png", png(), "image/png"))])
-    job = client.get(f"/v1/jobs/{r.json()['jobId']}").json()
+    job = r.json()
     assert job["status"] == "failed" and job["error"]["code"] == "internal_error"
     assert "passwd" not in str(job)
 
@@ -160,7 +159,7 @@ def test_api_expected_nationality_end_to_end(monkeypatch):
     monkeypatch.setattr(main, "get_engine", lambda: Fixed())
     r = client.post("/v1/documents/extract", files=[("files", ("a.png", png(), "image/png"))],
                     data={"expected_nationality": "SAU"})
-    job = client.get(f"/v1/jobs/{r.json()['jobId']}").json()
+    job = r.json()
     assert "nationality_mismatch" in [f["code"] for f in job["result"]["flags"]] and job["result"]["needsReview"]
 
 

@@ -79,25 +79,16 @@ class Client:
         except requests.RequestException as exc:
             return {"outcome": "error:" + type(exc).__name__, "sec": time.time() - t0}
         accepted = time.time() - t0
-        if r.status_code not in (200, 202):       # 200: the answer holds the result; 202: still reading
+        if r.status_code == 504:                  # the reading did not finish in time
+            return {"outcome": "timeout", "sec": accepted, "accept": accepted}
+        if r.status_code != 200:                  # 200: the answer holds the result
             return {"outcome": f"http_{r.status_code}", "sec": accepted, "accept": accepted}
-        first = r.json()
-        jid = first["jobId"]
-        while time.time() - t0 < self.timeout:
-            try:
-                j = first if first.get("status") in ("done", "failed") else \
-                    requests.get(f"{self.url}/v1/jobs/{jid}", headers=self.h, timeout=60).json()
-            except requests.RequestException:
-                time.sleep(0.2)
-                continue
-            if j.get("status") == "done":
-                ok = (j["result"]["document"].get(field) or "") == expect
-                return {"outcome": "ok" if ok else ("review_wrong" if j["result"]["needsReview"] else "WRONG"),
-                        "sec": time.time() - t0, "accept": accepted, "review": j["result"]["needsReview"]}
-            if j.get("status") == "failed":
-                return {"outcome": "failed:" + j["error"]["code"], "sec": time.time() - t0, "accept": accepted}
-            time.sleep(0.1)
-        return {"outcome": "timeout", "sec": time.time() - t0, "accept": accepted}
+        j = r.json()
+        if j.get("status") == "done":
+            ok = (j["result"]["document"].get(field) or "") == expect
+            return {"outcome": "ok" if ok else ("review_wrong" if j["result"]["needsReview"] else "WRONG"),
+                    "sec": accepted, "accept": accepted, "review": j["result"]["needsReview"]}
+        return {"outcome": "failed:" + j["error"]["code"], "sec": accepted, "accept": accepted}
 
 
 def summary(rows: list[dict], wall: float | None = None) -> dict:

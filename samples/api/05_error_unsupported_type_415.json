@@ -1,0 +1,6 @@
+{
+  "detail": {
+    "code": "bad_pdf",
+    "message": "The PDF could not be opened. Send the document as a photo or scan (JPEG or PNG), or as a different PDF."
+  }
+}

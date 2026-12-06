@@ -17,7 +17,7 @@ time. Only a target tighter than about 5 s p95 needs the work below.
 | Passport quick path | `OCR_FAST_FIRST_SECONDS` (default 3) | **On** | The Tesseract + RapidOCR pair reads the MRZ first; when both give the same lines and every check digit passes, the answer is taken without the full-page read. Lower or raise it from the real-photo run. |
 | Hard limit per read | `OCR_DEADLINE_SECONDS` | Off | `tools/suggest_deadline.py` on the target server with real photos. A lower limit sends more readings to review. |
 | Portal sends `doc_type_hint` | form field | Built in | Skips the MRZ search on card fronts. Portal change. |
-| Long poll instead of polling | `GET /v1/jobs/{id}?wait=20` | **Built** | Removes the polling delay and most of the polling traffic. Portal change. |
+| Answer in the upload call | `EXTRACT_WAIT_SECONDS` | **Built (2.0.0)** | The upload answers with the result: no polling and no second call. |
 | One reader stack less | measure first | Not changed | Measure what each reader adds: from `readers` and `fieldStatus` in the results of a real-photo run, count the decisions where the second reader changed the outcome (agreement that confirmed a field, a disagreement that sent it to review). Keep the second reader only where it changes decisions. |
 
 ## RapidOCR upgrade (verification finding S13)

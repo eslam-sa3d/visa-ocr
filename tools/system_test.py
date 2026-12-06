@@ -3,7 +3,7 @@
 
   python tools/system_test.py --url http://127.0.0.1:8000                       # server without keys (ALLOW_ANONYMOUS)
   python tools/system_test.py --url https://host --key KEY_A --key2 KEY_B       # server with two API keys
-  options: --training (server has TRAINING_STORE_DIR), --store-dir DIR (same host: also tests the purge), --insecure (self-signed TLS),
+  options: --insecure (self-signed TLS),
            --json out.json
 
 Documents are generated (ICAO test data, synthetic fonts); nothing real is sent. Exit code 1 when any check fails.
@@ -17,9 +17,7 @@ import io
 import json
 import random
 import struct
-import subprocess
 import sys
-import time
 import zlib
 from pathlib import Path
 
@@ -73,25 +71,20 @@ class Api:
     def post(self, path, key="__own__", **kw):
         return requests.post(self.url + path, headers={**self.h(key), **kw.pop("headers", {})}, verify=self.verify, timeout=120, **kw)
 
-    def upload(self, images: list[bytes], data: dict | None = None, key="__own__", ctype="image/jpeg"):
+    def upload(self, images: list[bytes], data: dict | None = None, key="__own__", ctype="image/jpeg", headers=None):
         return self.post("/v1/documents/extract", key=key, files=[("files", (f"d{i}.jpg", b, ctype)) for i, b in enumerate(images)],
-                         data=data or {})
+                         data=data or {}, headers=headers or {})
 
-    def wait(self, job_id: str, key="__own__", timeout=90) -> dict:
-        t = time.time()
-        while time.time() - t < timeout:
-            j = self.get(f"/v1/jobs/{job_id}", key=key).json()
-            if j.get("status") in ("done", "failed"):
-                return j
-            time.sleep(0.15)
-        raise AssertionError("job did not finish in time")
+    @staticmethod
+    def answer(r) -> dict:
+        """The upload's own answer: 200 with the result, no job id and nothing to call afterwards."""
+        assert r.status_code == 200, f"upload {r.status_code} {r.text[:200]}"
+        j = r.json()
+        assert set(j) == {"correlationId", "status", "result", "error"} and j["status"] in ("done", "failed"), j
+        return j
 
     def read(self, images, data=None) -> dict:
-        r = self.upload(images, data)
-        assert r.status_code in (200, 202), f"upload {r.status_code} {r.text[:200]}"
-        if r.json().get("status") in ("done", "failed"):     # 200: the upload waited and holds the result
-            return r.json()
-        return self.wait(r.json()["jobId"])
+        return self.answer(self.upload(images, data))
 
 
 def jpg(img: Image.Image, quality=90) -> bytes:
@@ -221,7 +214,7 @@ def functional(api: Api, a) -> None:
         if r.status_code == 422:                        # refused on the upload itself: no job, the message comes at once
             error = r.json()["detail"]
         else:                                           # UPLOAD_CLARITY_CHECK=0: a job that fails with the same message
-            j = api.wait(r.json()["jobId"])
+            j = api.answer(r)
             assert j["status"] == "failed", j
             error = j["error"]
         assert error["code"] in ("image_unclear", "mrz_not_found"), error
@@ -272,51 +265,20 @@ def functional(api: Api, a) -> None:
                 bad.append(f"{name}: {r.status_code}/{got_code}")
         assert not bad, "; ".join(bad)
 
-    @check(g, "unknown job id gives 404; a result can be read again until it expires")
+    @check(g, "an upload answers with its result in the same call; a retry with the same Idempotency-Key gets the same answer")
     def _():
-        assert api.get("/v1/jobs/" + "0" * 32).status_code == 404
         data, _, _ = make_doc("TD3", 6300)
-        r = api.upload([data])
-        jid = r.json()["jobId"]
-        assert r.json()["status"] == "queued" and r.headers.get("X-Correlation-ID") == r.json()["correlationId"]
-        first = api.wait(jid)
-        assert api.get(f"/v1/jobs/{jid}").json() == first
+        r = api.upload([data], headers={"Idempotency-Key": "system-test-6300"})
+        first = api.answer(r)
+        assert first["status"] == "done" and r.headers.get("X-Correlation-ID") == first["correlationId"]
+        assert api.answer(api.upload([data], headers={"Idempotency-Key": "system-test-6300"})) == first
+        assert api.get("/v1/jobs/" + "0" * 32).status_code == 404          # there is no job endpoint
 
     @check(g, "caller's correlation id is kept on the job")
     def _():
         r = api.upload([clear_png()], None)
         r2 = api.post("/v1/documents/extract", files=[("files", ("a.png", clear_png(), "image/png"))], headers={"X-Correlation-ID": "portal-req-123"})
-        assert r.status_code in (200, 202) and r2.json()["correlationId"] == "portal-req-123"
-
-    @check(g, "training cycle: consent, correction saved, no-consent refused, purge blocks later corrections")
-    def _():
-        if not a.training:
-            return ("skip", "server has no TRAINING_STORE_DIR (run with --training)")
-        data, _, lines = make_doc("TD3", 6400)
-        body = {"reviewer": "tester-1", "document": {"surname": "DUMMY"},
-                "lines": [{"image": 0, "box": [10, 10, 400, 60], "text": lines[1], "lang": "en"}]}
-        r = api.upload([data], {"consent_training": "true"})
-        jid = r.json()["jobId"]
-        done = api.wait(jid)
-        boxes = (done["result"].get("fields") or {}).get("mrzLineBoxes")
-        assert boxes and all("text" in b for b in boxes), "line positions for the reviewer are missing"
-        c = api.post(f"/v1/jobs/{jid}/corrections", json=body)
-        assert c.status_code == 201 and c.json() == {"stored": True, "status": "pending", "lines": 1}, c.text
-        r2 = api.upload([data])
-        api.wait(r2.json()["jobId"])
-        assert api.post(f"/v1/jobs/{r2.json()['jobId']}/corrections", json=body).status_code == 409
-        bad = dict(body, lines=[dict(body["lines"][0], text="A\tB\nC")])
-        assert api.post(f"/v1/jobs/{jid}/corrections", json=bad).status_code == 422
-        if not a.store_dir:
-            return ("skip", "corrections OK; purge step needs --store-dir on the same host")
-        store = Path(a.store_dir)
-        assert list((store / "jobs" / jid / "corrections").glob("*.json")) and list((store / "jobs" / jid / "images").iterdir())
-        modes = {oct(p.stat().st_mode & 0o777) for p in (store / "jobs" / jid).rglob("*")}
-        assert modes <= {"0o600", "0o700"}, f"training files not owner-only: {modes}"
-        subprocess.run([sys.executable, str(HERE / "purge_training.py"), "--store-dir", str(store), "--job-id", jid], check=True, capture_output=True)
-        assert not (store / "jobs" / jid).exists()
-        assert api.post(f"/v1/jobs/{jid}/corrections", json=body).status_code == 409
-        assert not (store / "jobs" / jid).exists(), "a correction re-created purged data"
+        assert r.status_code == 200 and r2.json()["correlationId"] == "portal-req-123"
 
 
 def security_checks(api: Api, a) -> None:
@@ -327,8 +289,8 @@ def security_checks(api: Api, a) -> None:
     def _():
         if not keys:
             return ("skip", "server runs without keys")
-        routes = [("GET", "/v1/models"), ("GET", "/v1/jobs/" + "0" * 32), ("POST", "/v1/mrz/parse"), ("POST", "/v1/documents/extract"),
-                  ("POST", "/v1/jobs/" + "0" * 32 + "/corrections")]
+        routes = [("GET", "/v1/models"), ("POST", "/v1/mrz/parse"), ("POST", "/v1/documents/extract"),
+                  ("POST", "/v1/passports/extract"), ("POST", "/v1/cards/extract")]
         for method, path in routes:
             r = requests.request(method, api.url + path, verify=api.verify, timeout=30, json={} if method == "POST" else None)
             assert r.status_code == 401, f"{method} {path} without key gave {r.status_code}"
@@ -338,30 +300,24 @@ def security_checks(api: Api, a) -> None:
         r = api.get("/readyz", key=None).json()
         assert r.get("authEnabled") is True
 
-    @check(g, "a job is visible only to the key that created it (read and corrections)")
+    @check(g, "a retry with another key's Idempotency-Key value never returns that key's answer")
     def _():
         if not (keys and a.key2):
             return ("skip", "needs --key and --key2")
         data, _, _ = make_doc("TD3", 7100)
-        jid = api.upload([data]).json()["jobId"]
-        api.wait(jid)
-        other = api.get(f"/v1/jobs/{jid}", key=a.key2)
-        missing = api.get("/v1/jobs/" + "f" * 32, key=a.key2)
-        assert other.status_code == 404 and other.json() == missing.json(), "foreign job is distinguishable from a missing one"
-        c = api.post(f"/v1/jobs/{jid}/corrections", key=a.key2, json={"reviewer": "x", "document": {}, "lines": []})
-        assert c.status_code == 404
-        assert api.get(f"/v1/jobs/{jid}").status_code == 200
+        mine = api.answer(api.upload([data], headers={"Idempotency-Key": "shared-7100", "X-Correlation-ID": "mine"}))
+        other = api.answer(api.upload([clear_png()], key=a.key2, ctype="image/png",
+                                      headers={"Idempotency-Key": "shared-7100", "X-Correlation-ID": "other"}))
+        assert mine["correlationId"] == "mine" and other["correlationId"] == "other" and other != mine
 
-    @check(g, "job ids are random 128-bit values")
+    @check(g, "answers carry no internal job id")
     def _():
-        page = clear_png()
-        ids = [api.upload([page]).json()["jobId"] for _ in range(6)]
-        assert all(len(i) == 32 and int(i, 16) >= 0 for i in ids) and len(set(ids)) == 6
-        assert len({i[:8] for i in ids}) == 6 and len({i[-8:] for i in ids}) == 6
+        bodies = [api.upload([clear_png()], ctype="image/png").text for _ in range(3)]
+        assert all("jobId" not in b and "createdAt" not in b for b in bodies)
 
     @check(g, "security headers on every response; results are not cacheable; the test page has a content policy")
     def _():
-        for path in ("/healthz", "/readyz", "/v1/models", "/ui", "/v1/jobs/" + "0" * 32):
+        for path in ("/healthz", "/readyz", "/v1/models", "/ui"):
             h = api.get(path).headers
             assert h.get("X-Content-Type-Options") == "nosniff" and h.get("X-Frame-Options") == "DENY" and h.get("Referrer-Policy") == "no-referrer", path
             if path.startswith("/v1"):
@@ -412,19 +368,18 @@ def security_checks(api: Api, a) -> None:
         html = api.upload([b"<html><script>alert(1)</script></html>"], ctype="image/png")
         assert html.status_code == 415
         poly = api.upload([clear_png() + b"<script>alert(1)</script>" + b"PK\x03\x04" + b"\x00" * 100], ctype="image/png")
-        assert poly.status_code in (200, 202)           # a valid PNG with trailing bytes is just an image: it must not crash
-        j = api.wait(poly.json()["jobId"])
+        j = api.answer(poly)                            # a valid PNG with trailing bytes is just an image: it must not crash
         assert j["status"] == "done" or j["error"]["code"] in ("mrz_not_found", "invalid_image", "image_unclear")
         assert api.get("/healthz", key=None).status_code == 200
 
-    @check(g, "corrupt image body ends as a clean failed job, not a crash or a stack trace")
+    @check(g, "corrupt image body ends as a clean failed answer, not a crash or a stack trace")
     def _():
         data, _, _ = make_doc("TD3", 7200)
         r = api.upload([data[: len(data) // 3]])
-        if r.status_code not in (200, 202):
+        if r.status_code != 200:
             assert r.status_code in (415, 422)
             return True
-        j = api.wait(r.json()["jobId"])
+        j = api.answer(r)
         assert j["status"] in ("failed", "done")
         if j["status"] == "failed":
             assert j["error"]["code"] in ("invalid_image", "mrz_not_found"), j["error"]["code"]
@@ -432,12 +387,12 @@ def security_checks(api: Api, a) -> None:
 
     @check(g, "injection attempts in ids, headers and fields have no effect")
     def _():
-        for bad in ("../../etc/passwd", "..%2F..%2Fetc%2Fpasswd", "' OR '1'='1", "0" * 31 + "'", "%00", "a" * 5000):
-            r = api.get("/v1/jobs/" + bad)
-            assert r.status_code in (404, 405, 400, 414), f"job id {bad[:20]!r} gave {r.status_code}"
+        for bad in ("../../etc/passwd", "..%2F..%2Fetc%2Fpasswd", "' OR '1'='1", "%00", "a" * 5000):
+            r = api.get("/v1/documents/" + bad)
+            assert r.status_code in (404, 405, 400, 414), f"path {bad[:20]!r} gave {r.status_code}"
             assert "root:" not in r.text and "Traceback" not in r.text
-        r = api.post(f"/v1/jobs/{'../' * 3}x/corrections", json={"reviewer": "x"})
-        assert r.status_code in (404, 405, 422)
+        r = api.upload([clear_png()], ctype="image/png", headers={"Idempotency-Key": "../../x' OR 1=1"})
+        assert r.status_code == 422
         cid = api.get("/healthz", headers={"X-Correlation-ID": "abc\r\nSet-Cookie: x=1"} if False else {"X-Correlation-ID": "<script>alert(1)</script>"})
         assert "<script>" not in cid.headers.get("X-Correlation-ID", "") and "set-cookie" not in {k.lower() for k in cid.headers}
         data, _, _ = make_doc("TD3", 7300)
@@ -446,8 +401,6 @@ def security_checks(api: Api, a) -> None:
         assert j["status"] == "done"
         raw = api.get("/v1/models")
         assert raw.status_code == 200                     # the store still works after the SQL-looking value
-        res = api.get("/v1/jobs/" + j["jobId"])
-        assert res.headers["content-type"].startswith("application/json")
         long = api.post("/v1/mrz/parse", json={"lines": ["A" * 100000, "B" * 100000]})
         assert long.status_code == 422
 
@@ -458,7 +411,7 @@ def security_checks(api: Api, a) -> None:
             requests.post(api.url + "/v1/documents/extract", headers={**api.h(), "Content-Type": "multipart/form-data; boundary=xx"},
                           data=b"--xx\r\nbroken", verify=api.verify, timeout=30),
             requests.post(api.url + "/v1/mrz/parse", headers=api.h(), json={"lines": [1, 2]}, verify=api.verify, timeout=30),
-            requests.post(api.url + "/v1/jobs/" + "0" * 32 + "/corrections", headers=api.h(), json={"reviewer": "", "lines": "x"}, verify=api.verify, timeout=30),
+            requests.post(api.url + "/v1/documents/extract", headers=api.h(), json={"files": "x"}, verify=api.verify, timeout=30),
         ]
         for r in cases:
             assert 400 <= r.status_code < 500, r.status_code
@@ -466,7 +419,7 @@ def security_checks(api: Api, a) -> None:
 
     @check(g, "methods that should not exist are refused")
     def _():
-        for method, path in (("DELETE", "/v1/jobs/" + "0" * 32), ("PUT", "/v1/models"), ("PATCH", "/v1/documents/extract"), ("GET", "/v1/documents/extract")):
+        for method, path in (("DELETE", "/v1/documents/extract"), ("PUT", "/v1/models"), ("PATCH", "/v1/documents/extract"), ("GET", "/v1/documents/extract")):
             r = requests.request(method, api.url + path, headers=api.h(), verify=api.verify, timeout=30)
             assert r.status_code == 405, f"{method} {path} -> {r.status_code}"
         t = requests.request("TRACE", api.url + "/", verify=api.verify, timeout=30)
@@ -502,8 +455,6 @@ def main() -> None:
     ap.add_argument("--url", default="http://127.0.0.1:8000")
     keyarg.add(ap, dest="key")
     keyarg.add(ap, "--key2-file", dest="key2", env="VISA_OCR_API_KEY2")       # a second valid key, for the isolation test
-    ap.add_argument("--training", action="store_true")
-    ap.add_argument("--store-dir")
     ap.add_argument("--insecure", action="store_true")
     ap.add_argument("--only", choices=["functional", "security"])
     ap.add_argument("--rate-probe", type=int, default=80)

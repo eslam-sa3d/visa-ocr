@@ -96,7 +96,7 @@ def _upload(client, hint):
     buf = io.BytesIO(); Image.new("RGB", (200, 120), "white").save(buf, format="PNG")
     r = client.post("/v1/documents/extract", files=[("files", ("a.png", buf.getvalue(), "image/png"))],
                     data={"doc_type_hint": hint})
-    return client.get(f"/v1/jobs/{r.json()['jobId']}").json()
+    return r.json()
 
 
 def test_job_uses_visual_zone_when_no_mrz(monkeypatch):
