@@ -657,6 +657,9 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "description": "The finished job: status done with its result, or failed with its error (the usual answer)"
+          },
           "202": {
             "content": {
               "application/json": {
@@ -667,7 +670,7 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Still reading after the wait: status processing; read GET /v1/jobs/{job_id}"
           },
           "422": {
             "content": {
@@ -760,6 +763,9 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "description": "The finished job: status done with its result, or failed with its error (the usual answer)"
+          },
           "202": {
             "content": {
               "application/json": {
@@ -770,7 +776,7 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Still reading after the wait: status processing; read GET /v1/jobs/{job_id}"
           },
           "422": {
             "content": {
@@ -1036,6 +1042,9 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "description": "The finished job: status done with its result, or failed with its error (the usual answer)"
+          },
           "202": {
             "content": {
               "application/json": {
@@ -1046,7 +1055,7 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Still reading after the wait: status processing; read GET /v1/jobs/{job_id}"
           },
           "422": {
             "content": {

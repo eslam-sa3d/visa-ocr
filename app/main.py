@@ -380,7 +380,13 @@ async def check_image(request: Request, file: UploadFile = File(...), owner: str
     return body
 
 
-@app.post("/v1/documents/extract", status_code=202)
+_UPLOAD_ANSWERS = {
+    200: {"description": "The finished job: status done with its result, or failed with its error (the usual answer)"},
+    202: {"description": "Still reading after the wait: status processing; read GET /v1/jobs/{job_id}"},
+}
+
+
+@app.post("/v1/documents/extract", status_code=202, responses=_UPLOAD_ANSWERS)
 async def extract(
     request: Request,
     files: list[UploadFile] = File(...),
@@ -495,7 +501,7 @@ async def _answer(job_id: str, owner: str, request: Request, wait: float | None,
     return job.to_dict()
 
 
-@app.post("/v1/passports/extract", status_code=202)
+@app.post("/v1/passports/extract", status_code=202, responses=_UPLOAD_ANSWERS)
 async def extract_passport(
     request: Request,
     files: list[UploadFile] = File(...),
@@ -520,7 +526,7 @@ async def extract_passport(
                          wait, response)
 
 
-@app.post("/v1/cards/extract", status_code=202)
+@app.post("/v1/cards/extract", status_code=202, responses=_UPLOAD_ANSWERS)
 async def extract_card(
     request: Request,
     files: list[UploadFile] = File(...),

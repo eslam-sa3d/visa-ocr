@@ -1,7 +1,7 @@
 {
  "info": {
   "name": "TrueZone - Passport test data",
-  "description": "Passport requests with real responses captured from TrueZone build d6744b7. Fictional holder (SPECIMEN NORA SAMPLE). Set baseUrl and apiKey; upload files come from the test pack (tools/make_test_pack.py). Run each upload, then its result.",
+  "description": "Passport requests with real responses captured from TrueZone. Fictional holder (SPECIMEN NORA SAMPLE). Set baseUrl and apiKey. The upload answers 200 with the result in the same call; only a reading that takes longer than 45 s answers 202 processing, then read the job.",
   "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
  },
  "variable": [
@@ -20,7 +20,7 @@
  ],
  "item": [
   {
-   "name": "Passport accepted (form data matches) - upload",
+   "name": "Passport accepted (form data matches)",
    "request": {
     "method": "POST",
     "header": [
@@ -43,7 +43,7 @@
       {
        "key": "files",
        "type": "file",
-       "src": "test-pack/images/passport_td3.png"
+       "src": "images/passport_td3.png"
       },
       {
        "key": "expected_surname",
@@ -114,7 +114,7 @@
         {
          "key": "files",
          "type": "file",
-         "src": "test-pack/images/passport_td3.png"
+         "src": "images/passport_td3.png"
         },
         {
          "key": "expected_surname",
@@ -160,95 +160,6 @@
        ]
       }
      },
-     "status": "202",
-     "code": 202,
-     "_postman_previewlanguage": "json",
-     "header": [
-      {
-       "key": "Content-Type",
-       "value": "application/json"
-      }
-     ],
-     "body": "{\n \"jobId\": \"f13af3310c7643b7a4ec6aaebeb3c625\",\n \"status\": \"processing\",\n \"correlationId\": \"APP-2026-000123\"\n}"
-    }
-   ],
-   "event": [
-    {
-     "listen": "test",
-     "script": {
-      "type": "text/javascript",
-      "exec": [
-       "if (pm.response.code === 202) { pm.collectionVariables.set('jobId', pm.response.json().jobId); }"
-      ]
-     }
-    }
-   ]
-  },
-  {
-   "name": "Passport accepted (form data matches) - result",
-   "request": {
-    "method": "GET",
-    "header": [
-     {
-      "key": "X-API-Key",
-      "value": "{{apiKey}}"
-     },
-     {
-      "key": "X-Correlation-ID",
-      "value": "APP-2026-000123"
-     }
-    ],
-    "url": {
-     "raw": "{{baseUrl}}/v1/jobs/{{jobId}}?wait=20",
-     "host": [
-      "{{baseUrl}}"
-     ],
-     "path": [
-      "v1",
-      "jobs",
-      "{{jobId}}"
-     ],
-     "query": [
-      {
-       "key": "wait",
-       "value": "20"
-      }
-     ]
-    }
-   },
-   "response": [
-    {
-     "name": "Passport accepted (form data matches) - result",
-     "originalRequest": {
-      "method": "GET",
-      "header": [
-       {
-        "key": "X-API-Key",
-        "value": "{{apiKey}}"
-       },
-       {
-        "key": "X-Correlation-ID",
-        "value": "APP-2026-000123"
-       }
-      ],
-      "url": {
-       "raw": "{{baseUrl}}/v1/jobs/{{jobId}}?wait=20",
-       "host": [
-        "{{baseUrl}}"
-       ],
-       "path": [
-        "v1",
-        "jobs",
-        "{{jobId}}"
-       ],
-       "query": [
-        {
-         "key": "wait",
-         "value": "20"
-        }
-       ]
-      }
-     },
      "status": "200",
      "code": 200,
      "_postman_previewlanguage": "json",
@@ -258,12 +169,23 @@
        "value": "application/json"
       }
      ],
-     "body": "{\n \"jobId\": \"f13af3310c7643b7a4ec6aaebeb3c625\",\n \"correlationId\": \"APP-2026-000123\",\n \"status\": \"done\",\n \"createdAt\": \"2026-12-03T08:51:55.525141+00:00\",\n \"result\": {\n  \"document\": {\n   \"format\": \"TD3\",\n   \"kind\": \"passport\",\n   \"typeCode\": \"P\",\n   \"issuingState\": \"SAU\",\n   \"issuingStateName\": \"Saudi Arabia\",\n   \"surname\": \"SPECIMEN\",\n   \"givenNames\": \"NORA SAMPLE\",\n   \"documentNumber\": \"481937265\",\n   \"nationality\": \"SAU\",\n   \"nationalityName\": \"Saudi Arabia\",\n   \"birthDate\": \"1990-03-15\",\n   \"sex\": \"F\",\n   \"expiryDate\": \"2031-06-14\",\n   \"optionalData\": \"\",\n   \"optionalData2\": \"\",\n   \"checks\": {\n    \"document_number\": true,\n    \"birth_date\": true,\n    \"expiry_date\": true,\n    \"optional_data\": true,\n    \"composite\": true\n   },\n   \"correctedFields\": [],\n   \"repairedFields\": [],\n   \"valid\": true\n  },\n  \"mrz\": {\n   \"format\": \"TD3\",\n   \"lines\": [\n    \"P<SAUSPECIMEN<<NORA<SAMPLE<<<<<<<<<<<<<<<<<<\",\n    \"4819372659SAU9003152F3106143<<<<<<<<<<<<<<<8\"\n   ],\n   \"icao9303\": {\n    \"edition\": \"Doc 9303, eighth edition (2021)\",\n    \"conforms\": true,\n    \"issues\": []\n   }\n  },\n  \"flags\": [],\n  \"needsReview\": false,\n  \"fieldStatus\": {\n   \"names\": \"confirmed by form\",\n   \"nationality\": \"confirmed by form\",\n   \"sex\": \"both readers agree\",\n   \"issuingState\": \"both readers agree\",\n   \"documentType\": \"both readers agree\"\n  },\n  \"confidence\": {\n   \"mrz\": null\n  },\n  \"engine\": \"ensemble\",\n  \"fields\": {},\n  \"readers\": {\n   \"tesseract\": true,\n   \"rapidocr\": true,\n   \"seconds\": {\n    \"tesseract\": 0.4,\n    \"rapidocr\": 0.43,\n    \"pageText\": 0.73\n   },\n   \"agree\": \"fields: documentNumber, nationality, sex, issuingState, documentType, names\",\n   \"differences\": [\n    {\n     \"line\": 1,\n     \"position\": 17,\n     \"tesseract\": \"0\",\n     \"rapidocr\": \"O\"\n    },\n    {\n     \"line\": 2,\n     \"position\": 16,\n     \"tesseract\": \"O\",\n     \"rapidocr\": \"0\"\n    }\n   ],\n   \"rapidocrLine2Only\": false\n  },\n  \"printed\": {\n   \"fields\": {},\n   \"confidence\": {},\n   \"reviewRequired\": true,\n   \"status\": \"none_found\"\n  },\n  \"timings\": {\n   \"clarityCheck\": 0.03,\n   \"quickLook\": 2.8,\n   \"paddle\": 0.0,\n   \"readers\": 3.96,\n   \"total\": 3.99\n  }\n },\n \"error\": null\n}"
+     "body": "{\n \"jobId\": \"4de364b66461477f8eba5e9fff20f4f9\",\n \"correlationId\": \"APP-2026-000123\",\n \"status\": \"done\",\n \"createdAt\": \"2026-12-06T07:08:49.100414+00:00\",\n \"result\": {\n  \"document\": {\n   \"format\": \"TD3\",\n   \"kind\": \"passport\",\n   \"typeCode\": \"P\",\n   \"issuingState\": \"SAU\",\n   \"issuingStateName\": \"Saudi Arabia\",\n   \"surname\": \"SPECIMEN\",\n   \"givenNames\": \"NORA SAMPLE\",\n   \"documentNumber\": \"481937265\",\n   \"nationality\": \"SAU\",\n   \"nationalityName\": \"Saudi Arabia\",\n   \"birthDate\": \"1990-03-15\",\n   \"sex\": \"F\",\n   \"expiryDate\": \"2031-06-14\",\n   \"optionalData\": \"\",\n   \"optionalData2\": \"\",\n   \"checks\": {\n    \"document_number\": true,\n    \"birth_date\": true,\n    \"expiry_date\": true,\n    \"optional_data\": true,\n    \"composite\": true\n   },\n   \"correctedFields\": [],\n   \"repairedFields\": [],\n   \"valid\": true\n  },\n  \"mrz\": {\n   \"format\": \"TD3\",\n   \"lines\": [\n    \"P<SAUSPECIMEN<<NORA<SAMPLE<<<<<<<<<<<<<<<<<<\",\n    \"4819372659SAU9003152F3106143<<<<<<<<<<<<<<<8\"\n   ],\n   \"icao9303\": {\n    \"edition\": \"Doc 9303, eighth edition (2021)\",\n    \"conforms\": true,\n    \"issues\": []\n   }\n  },\n  \"flags\": [],\n  \"needsReview\": false,\n  \"fieldStatus\": {\n   \"names\": \"confirmed by form\",\n   \"nationality\": \"confirmed by form\",\n   \"sex\": \"both readers agree\",\n   \"issuingState\": \"both readers agree\",\n   \"documentType\": \"both readers agree\"\n  },\n  \"confidence\": {\n   \"mrz\": null\n  },\n  \"engine\": \"ensemble\",\n  \"fields\": {},\n  \"readers\": {\n   \"tesseract\": true,\n   \"rapidocr\": true,\n   \"seconds\": {\n    \"tesseract\": 0.25,\n    \"rapidocr\": 0.31,\n    \"pageText\": 0.48\n   },\n   \"agree\": \"fields: documentNumber, nationality, sex, issuingState, documentType, names\",\n   \"differences\": [\n    {\n     \"line\": 1,\n     \"position\": 17,\n     \"tesseract\": \"0\",\n     \"rapidocr\": \"O\"\n    },\n    {\n     \"line\": 2,\n     \"position\": 16,\n     \"tesseract\": \"O\",\n     \"rapidocr\": \"0\"\n    }\n   ],\n   \"rapidocrLine2Only\": false\n  },\n  \"printed\": {\n   \"fields\": {},\n   \"confidence\": {},\n   \"reviewRequired\": true,\n   \"status\": \"none_found\"\n  },\n  \"timings\": {\n   \"clarityCheck\": 0.02,\n   \"quickLook\": 2.06,\n   \"paddle\": 0.0,\n   \"readers\": 2.85,\n   \"total\": 2.88\n  }\n },\n \"error\": null\n}"
+    }
+   ],
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "if (pm.response.code === 200 || pm.response.code === 202) { pm.collectionVariables.set('jobId', pm.response.json().jobId); }"
+      ]
+     }
     }
    ]
   },
   {
-   "name": "Passport sent to review (surname differs) - upload",
+   "name": "Passport sent to review (surname differs)",
    "request": {
     "method": "POST",
     "header": [
@@ -282,7 +204,7 @@
       {
        "key": "files",
        "type": "file",
-       "src": "test-pack/images/passport_td3.png"
+       "src": "images/passport_td3.png"
       },
       {
        "key": "expected_surname",
@@ -349,7 +271,7 @@
         {
          "key": "files",
          "type": "file",
-         "src": "test-pack/images/passport_td3.png"
+         "src": "images/passport_td3.png"
         },
         {
          "key": "expected_surname",
@@ -395,95 +317,6 @@
        ]
       }
      },
-     "status": "202",
-     "code": 202,
-     "_postman_previewlanguage": "json",
-     "header": [
-      {
-       "key": "Content-Type",
-       "value": "application/json"
-      }
-     ],
-     "body": "{\n \"jobId\": \"fc73adb3295341e896e90dd13ec1af7c\",\n \"status\": \"processing\",\n \"correlationId\": \"APP-2026-000123\"\n}"
-    }
-   ],
-   "event": [
-    {
-     "listen": "test",
-     "script": {
-      "type": "text/javascript",
-      "exec": [
-       "if (pm.response.code === 202) { pm.collectionVariables.set('jobId', pm.response.json().jobId); }"
-      ]
-     }
-    }
-   ]
-  },
-  {
-   "name": "Passport sent to review (surname differs) - result",
-   "request": {
-    "method": "GET",
-    "header": [
-     {
-      "key": "X-API-Key",
-      "value": "{{apiKey}}"
-     },
-     {
-      "key": "X-Correlation-ID",
-      "value": "APP-2026-000123"
-     }
-    ],
-    "url": {
-     "raw": "{{baseUrl}}/v1/jobs/{{jobId}}?wait=20",
-     "host": [
-      "{{baseUrl}}"
-     ],
-     "path": [
-      "v1",
-      "jobs",
-      "{{jobId}}"
-     ],
-     "query": [
-      {
-       "key": "wait",
-       "value": "20"
-      }
-     ]
-    }
-   },
-   "response": [
-    {
-     "name": "Passport sent to review (surname differs) - result",
-     "originalRequest": {
-      "method": "GET",
-      "header": [
-       {
-        "key": "X-API-Key",
-        "value": "{{apiKey}}"
-       },
-       {
-        "key": "X-Correlation-ID",
-        "value": "APP-2026-000123"
-       }
-      ],
-      "url": {
-       "raw": "{{baseUrl}}/v1/jobs/{{jobId}}?wait=20",
-       "host": [
-        "{{baseUrl}}"
-       ],
-       "path": [
-        "v1",
-        "jobs",
-        "{{jobId}}"
-       ],
-       "query": [
-        {
-         "key": "wait",
-         "value": "20"
-        }
-       ]
-      }
-     },
      "status": "200",
      "code": 200,
      "_postman_previewlanguage": "json",
@@ -493,12 +326,23 @@
        "value": "application/json"
       }
      ],
-     "body": "{\n \"jobId\": \"fc73adb3295341e896e90dd13ec1af7c\",\n \"correlationId\": \"APP-2026-000123\",\n \"status\": \"done\",\n \"createdAt\": \"2026-12-03T08:51:59.963078+00:00\",\n \"result\": {\n  \"document\": {\n   \"format\": \"TD3\",\n   \"kind\": \"passport\",\n   \"typeCode\": \"P\",\n   \"issuingState\": \"SAU\",\n   \"issuingStateName\": \"Saudi Arabia\",\n   \"surname\": \"SPECIMEN\",\n   \"givenNames\": \"NORA SAMPLE\",\n   \"documentNumber\": \"481937265\",\n   \"nationality\": \"SAU\",\n   \"nationalityName\": \"Saudi Arabia\",\n   \"birthDate\": \"1990-03-15\",\n   \"sex\": \"F\",\n   \"expiryDate\": \"2031-06-14\",\n   \"optionalData\": \"\",\n   \"optionalData2\": \"\",\n   \"checks\": {\n    \"document_number\": true,\n    \"birth_date\": true,\n    \"expiry_date\": true,\n    \"optional_data\": true,\n    \"composite\": true\n   },\n   \"correctedFields\": [],\n   \"repairedFields\": [],\n   \"valid\": true\n  },\n  \"mrz\": {\n   \"format\": \"TD3\",\n   \"lines\": [\n    \"P<SAUSPECIMEN<<NORA<SAMPLE<<<<<<<<<<<<<<<<<<\",\n    \"4819372659SAU9003152F3106143<<<<<<<<<<<<<<<8\"\n   ],\n   \"icao9303\": {\n    \"edition\": \"Doc 9303, eighth edition (2021)\",\n    \"conforms\": true,\n    \"issues\": []\n   }\n  },\n  \"flags\": [\n   {\n    \"code\": \"applicant_name_mismatch\",\n    \"severity\": \"error\",\n    \"message\": \"Form name 'SOMEONE NORA SAMPLE' does not match the document name 'SPECIMEN NORA SAMPLE'\"\n   }\n  ],\n  \"needsReview\": true,\n  \"fieldStatus\": {\n   \"names\": \"both readers agree\",\n   \"nationality\": \"confirmed by form\",\n   \"sex\": \"both readers agree\",\n   \"issuingState\": \"both readers agree\",\n   \"documentType\": \"both readers agree\"\n  },\n  \"confidence\": {\n   \"mrz\": null\n  },\n  \"engine\": \"ensemble\",\n  \"fields\": {},\n  \"readers\": {\n   \"tesseract\": true,\n   \"rapidocr\": true,\n   \"seconds\": {\n    \"rapidocr\": 0.3,\n    \"tesseract\": 0.46\n   },\n   \"agree\": \"fields: documentNumber, nationality, sex, issuingState, documentType, names\",\n   \"differences\": [\n    {\n     \"line\": 1,\n     \"position\": 17,\n     \"tesseract\": \"0\",\n     \"rapidocr\": \"O\"\n    },\n    {\n     \"line\": 2,\n     \"position\": 16,\n     \"tesseract\": \"O\",\n     \"rapidocr\": \"0\"\n    }\n   ],\n   \"rapidocrLine2Only\": false\n  },\n  \"printed\": {\n   \"fields\": {},\n   \"confidence\": {},\n   \"reviewRequired\": true,\n   \"status\": \"not_read\"\n  },\n  \"timings\": {\n   \"clarityCheck\": 0.03,\n   \"quickLook\": 0.52,\n   \"readers\": 0.52,\n   \"total\": 0.54\n  }\n },\n \"error\": null\n}"
+     "body": "{\n \"jobId\": \"f9bb765573614468aa5896cba7d2b864\",\n \"correlationId\": \"APP-2026-000123\",\n \"status\": \"done\",\n \"createdAt\": \"2026-12-06T07:08:52.297633+00:00\",\n \"result\": {\n  \"document\": {\n   \"format\": \"TD3\",\n   \"kind\": \"passport\",\n   \"typeCode\": \"P\",\n   \"issuingState\": \"SAU\",\n   \"issuingStateName\": \"Saudi Arabia\",\n   \"surname\": \"SPECIMEN\",\n   \"givenNames\": \"NORA SAMPLE\",\n   \"documentNumber\": \"481937265\",\n   \"nationality\": \"SAU\",\n   \"nationalityName\": \"Saudi Arabia\",\n   \"birthDate\": \"1990-03-15\",\n   \"sex\": \"F\",\n   \"expiryDate\": \"2031-06-14\",\n   \"optionalData\": \"\",\n   \"optionalData2\": \"\",\n   \"checks\": {\n    \"document_number\": true,\n    \"birth_date\": true,\n    \"expiry_date\": true,\n    \"optional_data\": true,\n    \"composite\": true\n   },\n   \"correctedFields\": [],\n   \"repairedFields\": [],\n   \"valid\": true\n  },\n  \"mrz\": {\n   \"format\": \"TD3\",\n   \"lines\": [\n    \"P<SAUSPECIMEN<<NORA<SAMPLE<<<<<<<<<<<<<<<<<<\",\n    \"4819372659SAU9003152F3106143<<<<<<<<<<<<<<<8\"\n   ],\n   \"icao9303\": {\n    \"edition\": \"Doc 9303, eighth edition (2021)\",\n    \"conforms\": true,\n    \"issues\": []\n   }\n  },\n  \"flags\": [\n   {\n    \"code\": \"applicant_name_mismatch\",\n    \"severity\": \"error\",\n    \"message\": \"Form name 'SOMEONE NORA SAMPLE' does not match the document name 'SPECIMEN NORA SAMPLE'\"\n   }\n  ],\n  \"needsReview\": true,\n  \"fieldStatus\": {\n   \"names\": \"both readers agree\",\n   \"nationality\": \"confirmed by form\",\n   \"sex\": \"both readers agree\",\n   \"issuingState\": \"both readers agree\",\n   \"documentType\": \"both readers agree\"\n  },\n  \"confidence\": {\n   \"mrz\": null\n  },\n  \"engine\": \"ensemble\",\n  \"fields\": {},\n  \"readers\": {\n   \"tesseract\": true,\n   \"rapidocr\": true,\n   \"seconds\": {\n    \"rapidocr\": 0.28,\n    \"tesseract\": 0.35\n   },\n   \"agree\": \"fields: documentNumber, nationality, sex, issuingState, documentType, names\",\n   \"differences\": [\n    {\n     \"line\": 1,\n     \"position\": 17,\n     \"tesseract\": \"0\",\n     \"rapidocr\": \"O\"\n    },\n    {\n     \"line\": 2,\n     \"position\": 16,\n     \"tesseract\": \"O\",\n     \"rapidocr\": \"0\"\n    }\n   ],\n   \"rapidocrLine2Only\": false\n  },\n  \"printed\": {\n   \"fields\": {},\n   \"confidence\": {},\n   \"reviewRequired\": true,\n   \"status\": \"not_read\"\n  },\n  \"timings\": {\n   \"clarityCheck\": 0.02,\n   \"quickLook\": 0.4,\n   \"readers\": 0.4,\n   \"total\": 0.42\n  }\n },\n \"error\": null\n}"
+    }
+   ],
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "if (pm.response.code === 200 || pm.response.code === 202) { pm.collectionVariables.set('jobId', pm.response.json().jobId); }"
+      ]
+     }
     }
    ]
   },
   {
-   "name": "Blurred passport refused (retake) - upload",
+   "name": "Blurred passport refused (retake)",
    "request": {
     "method": "POST",
     "header": [
@@ -517,7 +361,7 @@
       {
        "key": "files",
        "type": "file",
-       "src": "test-pack/images/passport_td3_blurred.jpg"
+       "src": "images/passport_td3_blurred.jpg"
       },
       {
        "key": "expected_surname",
@@ -584,7 +428,7 @@
         {
          "key": "files",
          "type": "file",
-         "src": "test-pack/images/passport_td3_blurred.jpg"
+         "src": "images/passport_td3_blurred.jpg"
         },
         {
          "key": "expected_surname",
@@ -648,14 +492,14 @@
      "script": {
       "type": "text/javascript",
       "exec": [
-       "if (pm.response.code === 202) { pm.collectionVariables.set('jobId', pm.response.json().jobId); }"
+       "if (pm.response.code === 200 || pm.response.code === 202) { pm.collectionVariables.set('jobId', pm.response.json().jobId); }"
       ]
      }
     }
    ]
   },
   {
-   "name": "Card on the passport route (fails) - upload",
+   "name": "Card on the passport route (fails)",
    "request": {
     "method": "POST",
     "header": [
@@ -674,7 +518,7 @@
       {
        "key": "files",
        "type": "file",
-       "src": "test-pack/images/card_td1.png"
+       "src": "images/card_td1.png"
       }
      ]
     },
@@ -711,7 +555,7 @@
         {
          "key": "files",
          "type": "file",
-         "src": "test-pack/images/card_td1.png"
+         "src": "images/card_td1.png"
         }
        ]
       },
@@ -727,8 +571,8 @@
        ]
       }
      },
-     "status": "202",
-     "code": 202,
+     "status": "200",
+     "code": 200,
      "_postman_previewlanguage": "json",
      "header": [
       {
@@ -736,7 +580,7 @@
        "value": "application/json"
       }
      ],
-     "body": "{\n \"jobId\": \"694ed2c7c4df44aab0d50843bd34885e\",\n \"status\": \"processing\",\n \"correlationId\": \"APP-2026-000123\"\n}"
+     "body": "{\n \"jobId\": \"2775a2cf65514b7a8dfb89116b973cc0\",\n \"correlationId\": \"APP-2026-000123\",\n \"status\": \"failed\",\n \"createdAt\": \"2026-12-06T07:08:53.208539+00:00\",\n \"result\": null,\n \"error\": {\n  \"code\": \"not_a_passport\",\n  \"message\": \"This is not the photo page of a passport. Take a photo of the passport page that shows your photo and has two long lines of letters and '<' at the bottom.\",\n  \"retake\": {\n   \"recommended\": true,\n   \"reasons\": [\n    \"not_a_passport\"\n   ],\n   \"message\": \"This is not the photo page of a passport. Take a photo of the passport page that shows your photo and has two long lines of letters and '<' at the bottom.\",\n   \"messages\": {\n    \"en\": \"This is not the photo page of a passport. Take a photo of the passport page that shows your photo and has two long lines of letters and '<' at the bottom.\",\n    \"ar\": \"هذه ليست صفحة البيانات في جواز السفر. التقط صورة لصفحة الجواز التي تحمل صورتك وفي أسفلها سطران طويلان من الحروف وعلامات '<'.\"\n   }\n  }\n }\n}"
     }
    ],
    "event": [
@@ -745,14 +589,14 @@
      "script": {
       "type": "text/javascript",
       "exec": [
-       "if (pm.response.code === 202) { pm.collectionVariables.set('jobId', pm.response.json().jobId); }"
+       "if (pm.response.code === 200 || pm.response.code === 202) { pm.collectionVariables.set('jobId', pm.response.json().jobId); }"
       ]
      }
     }
    ]
   },
   {
-   "name": "Card on the passport route (fails) - result",
+   "name": "Read a job again (only needed after a 202 processing answer)",
    "request": {
     "method": "GET",
     "header": [
@@ -766,7 +610,7 @@
      }
     ],
     "url": {
-     "raw": "{{baseUrl}}/v1/jobs/{{jobId}}?wait=20",
+     "raw": "{{baseUrl}}/v1/jobs/{{jobId}}",
      "host": [
       "{{baseUrl}}"
      ],
@@ -774,18 +618,12 @@
       "v1",
       "jobs",
       "{{jobId}}"
-     ],
-     "query": [
-      {
-       "key": "wait",
-       "value": "20"
-      }
      ]
     }
    },
    "response": [
     {
-     "name": "Card on the passport route (fails) - result",
+     "name": "Job",
      "originalRequest": {
       "method": "GET",
       "header": [
@@ -799,7 +637,7 @@
        }
       ],
       "url": {
-       "raw": "{{baseUrl}}/v1/jobs/{{jobId}}?wait=20",
+       "raw": "{{baseUrl}}/v1/jobs/{{jobId}}",
        "host": [
         "{{baseUrl}}"
        ],
@@ -807,12 +645,6 @@
         "v1",
         "jobs",
         "{{jobId}}"
-       ],
-       "query": [
-        {
-         "key": "wait",
-         "value": "20"
-        }
        ]
       }
      },
@@ -825,7 +657,7 @@
        "value": "application/json"
       }
      ],
-     "body": "{\n \"jobId\": \"694ed2c7c4df44aab0d50843bd34885e\",\n \"correlationId\": \"APP-2026-000123\",\n \"status\": \"failed\",\n \"createdAt\": \"2026-12-03T08:52:01.065864+00:00\",\n \"result\": null,\n \"error\": {\n  \"code\": \"not_a_passport\",\n  \"message\": \"This is not the photo page of a passport. Take a photo of the passport page that shows your photo and has two long lines of letters and '<' at the bottom.\",\n  \"retake\": {\n   \"recommended\": true,\n   \"reasons\": [\n    \"not_a_passport\"\n   ],\n   \"message\": \"This is not the photo page of a passport. Take a photo of the passport page that shows your photo and has two long lines of letters and '<' at the bottom.\",\n   \"messages\": {\n    \"en\": \"This is not the photo page of a passport. Take a photo of the passport page that shows your photo and has two long lines of letters and '<' at the bottom.\",\n    \"ar\": \"هذه ليست صفحة البيانات في جواز السفر. التقط صورة لصفحة الجواز التي تحمل صورتك وفي أسفلها سطران طويلان من الحروف وعلامات '<'.\"\n   }\n  }\n }\n}"
+     "body": "{\n \"jobId\": \"4de364b66461477f8eba5e9fff20f4f9\",\n \"correlationId\": \"APP-2026-000123\",\n \"status\": \"done\",\n \"createdAt\": \"2026-12-06T07:08:49.100414+00:00\",\n \"result\": {\n  \"document\": {\n   \"format\": \"TD3\",\n   \"kind\": \"passport\",\n   \"typeCode\": \"P\",\n   \"issuingState\": \"SAU\",\n   \"issuingStateName\": \"Saudi Arabia\",\n   \"surname\": \"SPECIMEN\",\n   \"givenNames\": \"NORA SAMPLE\",\n   \"documentNumber\": \"481937265\",\n   \"nationality\": \"SAU\",\n   \"nationalityName\": \"Saudi Arabia\",\n   \"birthDate\": \"1990-03-15\",\n   \"sex\": \"F\",\n   \"expiryDate\": \"2031-06-14\",\n   \"optionalData\": \"\",\n   \"optionalData2\": \"\",\n   \"checks\": {\n    \"document_number\": true,\n    \"birth_date\": true,\n    \"expiry_date\": true,\n    \"optional_data\": true,\n    \"composite\": true\n   },\n   \"correctedFields\": [],\n   \"repairedFields\": [],\n   \"valid\": true\n  },\n  \"mrz\": {\n   \"format\": \"TD3\",\n   \"lines\": [\n    \"P<SAUSPECIMEN<<NORA<SAMPLE<<<<<<<<<<<<<<<<<<\",\n    \"4819372659SAU9003152F3106143<<<<<<<<<<<<<<<8\"\n   ],\n   \"icao9303\": {\n    \"edition\": \"Doc 9303, eighth edition (2021)\",\n    \"conforms\": true,\n    \"issues\": []\n   }\n  },\n  \"flags\": [],\n  \"needsReview\": false,\n  \"fieldStatus\": {\n   \"names\": \"confirmed by form\",\n   \"nationality\": \"confirmed by form\",\n   \"sex\": \"both readers agree\",\n   \"issuingState\": \"both readers agree\",\n   \"documentType\": \"both readers agree\"\n  },\n  \"confidence\": {\n   \"mrz\": null\n  },\n  \"engine\": \"ensemble\",\n  \"fields\": {},\n  \"readers\": {\n   \"tesseract\": true,\n   \"rapidocr\": true,\n   \"seconds\": {\n    \"tesseract\": 0.25,\n    \"rapidocr\": 0.31,\n    \"pageText\": 0.48\n   },\n   \"agree\": \"fields: documentNumber, nationality, sex, issuingState, documentType, names\",\n   \"differences\": [\n    {\n     \"line\": 1,\n     \"position\": 17,\n     \"tesseract\": \"0\",\n     \"rapidocr\": \"O\"\n    },\n    {\n     \"line\": 2,\n     \"position\": 16,\n     \"tesseract\": \"O\",\n     \"rapidocr\": \"0\"\n    }\n   ],\n   \"rapidocrLine2Only\": false\n  },\n  \"printed\": {\n   \"fields\": {},\n   \"confidence\": {},\n   \"reviewRequired\": true,\n   \"status\": \"none_found\"\n  },\n  \"timings\": {\n   \"clarityCheck\": 0.02,\n   \"quickLook\": 2.06,\n   \"paddle\": 0.0,\n   \"readers\": 2.85,\n   \"total\": 2.88\n  }\n },\n \"error\": null\n}"
     }
    ]
   },
