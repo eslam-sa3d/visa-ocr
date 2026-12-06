@@ -3,6 +3,7 @@ sizes, clarity measures, which reader found how many MRZ lines of which length, 
 service's own answer (status, error code, flag codes).
 
   .venv/bin/python tools/diagnose_image.py path/to/photo.jpg [passport|documents|cards]
+  .venv/bin/python tools/diagnose_image.py        (on a Mac: a window opens to choose the image)
 
 Paste the output when reporting a problem: it holds no name, number or date from the document.
 """
@@ -92,7 +93,24 @@ def main(path: str, route: str = "passport") -> int:
     return 0
 
 
+def _choose_on_mac() -> str | None:
+    """A Finder window to pick the image, so no path has to be typed."""
+    import subprocess
+    if sys.platform != "darwin":
+        return None
+    script = 'POSIX path of (choose file with prompt "Choose the document image to diagnose" of type {"public.image", "com.adobe.pdf"})'
+    try:
+        out = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=600)  # noqa: S603,S607
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return out.stdout.strip() or None
+
+
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
+    chosen = sys.argv[1] if len(sys.argv) > 1 else _choose_on_mac()
+    if not chosen:
         sys.exit(__doc__)
-    raise SystemExit(main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "passport"))
+    if not Path(chosen).is_file():
+        sys.exit(f"No file at {chosen}. Drag the image into the Terminal window after the command, or run it with no path "
+                 "to choose the image in a window.")
+    raise SystemExit(main(chosen, sys.argv[2] if len(sys.argv) > 2 else "passport"))
