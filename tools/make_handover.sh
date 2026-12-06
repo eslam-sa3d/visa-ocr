@@ -14,14 +14,25 @@ NAME="TrueZone-$VERSION-$BUILD"
 OUT="$(cd .. && pwd)/TrueZone-handover"
 PKG="$OUT/$NAME"
 
-sh tools/build_release.sh "$BUILD"
+# The project's own Python (it has numpy and the other packages); the system python3 only as a last resort
+PY=python3
+[ -x .venv/bin/python ] && PY=.venv/bin/python
+
+# release/ already holds this build with both proofs passed (for example a run that stopped while packaging): no rebuild
+if [ -f release/BUILD_INFO.txt ] && grep -q "build $BUILD" release/BUILD_INFO.txt \
+   && grep -q "offline proof:     PASS" release/BUILD_INFO.txt && grep -q "production proof:  PASS" release/BUILD_INFO.txt; then
+  echo "== release/ already holds build $BUILD with both proofs passed: packaging it without a rebuild"
+else
+  sh tools/build_release.sh "$BUILD"
+fi
 grep -q "build $BUILD" release/BUILD_INFO.txt || { echo "ERROR: release/ is not build $BUILD" >&2; exit 1; }
 grep -q "offline proof:     PASS" release/BUILD_INFO.txt || { echo "ERROR: offline proof did not pass" >&2; exit 1; }
 grep -q "production proof:  PASS" release/BUILD_INFO.txt || { echo "ERROR: production proof did not pass" >&2; exit 1; }
 
-if [ -e "$PKG" ] || [ -e "$OUT/$NAME-handover.zip" ]; then
-  echo "ERROR: $PKG or its zip already exists; move it away first" >&2; exit 1
+if [ -e "$OUT/$NAME-handover.zip" ]; then
+  echo "ERROR: $OUT/$NAME-handover.zip already exists; move it away first" >&2; exit 1
 fi
+[ -e "$PKG" ] && rm -rf "$PKG"          # an unfinished package from a run that stopped before its zip
 mkdir -p "$PKG/release" "$PKG/docs" "$PKG/test-data"
 # the release folder, without macOS folder files
 (cd release && find . -name .DS_Store -prune -o -type f -print | while read -r f; do
@@ -30,7 +41,7 @@ for f in TrueZone-Integration-Guide.pdf TrueZone-Architecture-Document.pdf TrueZ
          TrueZone-Passport-Test-Data.pdf TrueZone-API.html openapi.json; do
   cp "docs/$f" "$PKG/docs/"
 done
-python3 tools/make_test_pack.py "$PKG/test-data/test-pack" >/dev/null
+"$PY" tools/make_test_pack.py "$PKG/test-data/test-pack" >/dev/null
 cp docs/examples/passport_examples.json docs/examples/TrueZone-Passport.postman_collection.json "$PKG/test-data/"
 
 cat > "$PKG/README.txt" <<EOF
