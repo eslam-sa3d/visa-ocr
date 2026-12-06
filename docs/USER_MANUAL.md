@@ -163,7 +163,7 @@ Examples of each are in `docs/API_EXAMPLES.md`.
 | `API_KEYS` | none | Comma-separated keys. Sent as `X-API-Key` |
 | `OCR_ENGINE` | `auto` | `ensemble` (Tesseract + RapidOCR), `paddle-ocr`, or `auto` |
 | `OCR_DEADLINE_SECONDS` | 0 | Hard limit per read. 1.7 keeps a read within about 2 seconds |
-| `WORK_MAX_SIDE` | 2000 | Photos are reduced to this many pixels on the long side |
+| `WORK_MAX_SIDE` | 1600 | Photos are reduced to this many pixels on the long side |
 | `DATABASE_URL` | none | PostgreSQL queue for several machines |
 | `JOB_DB_PATH` | none | SQLite file for one machine (Docker sets `/data/jobs.db`) |
 | `MAX_PENDING_JOBS` | 32 | Uploads are refused with "busy" beyond this |
@@ -330,7 +330,7 @@ models folder or its manifest can be written by another account.
 | `PHOTO_REFUSE` | empty | Codes of the photo check that refuse a photo instead of suggesting a retake: `uneven_light`, `glare`, `head_turned`, `head_up_down`, `head_tilted`, `eyes_closed`, `not_neutral`, `dark_glasses`, `glasses`, `face_covered`. Add a code only after it has been measured on real photos. |
 | `PHOTO_LIGHT_BALANCE`, `PHOTO_GLARE`, `PHOTO_TURN`, `PHOTO_NOSE_LOW`, `PHOTO_NOSE_HIGH`, `PHOTO_EYE_OPEN`, `PHOTO_DARK_LENS`, `PHOTO_FRAME_EDGES`, `PHOTO_SMILE`, `PHOTO_MOUTH_OPEN`, `PHOTO_COVER_COLOUR` | see `app/config.py` | Limits of the new photo checks. Each check's measure is in the answer's `measures`, so the limits can be set from a calibration run. |
 | `PRINTED_FIELDS` | 1 | Reads the fields printed outside the MRZ (`printed` in the result): issue date, place of issue, issuing authority, Arabic name, printed expiry; on visas also valid from, visa type, entries and duration of stay. They never accept a document: `printed.reviewRequired` is true and the flag `printed_fields_unverified` is a warning. |
-| `PRINTED_FIELDS_REQUIRED` | empty | Printed fields the programme requires, for example `issueDate,placeOfIssue`. One that is not found adds the error flag `printed_field_missing` (review). When the quick path read only the MRZ, the page is read once more for them, for up to `PRINTED_FIELDS_SECONDS` (8). |
+| `PRINTED_FIELDS_REQUIRED` | empty | Printed fields the programme requires, for example `issueDate,placeOfIssue`. One that is not found adds the error flag `printed_field_missing` (review). When the quick path read only the MRZ, the page is read once more for them, for up to `PRINTED_FIELDS_SECONDS` (4). |
 | `POST /v1/faces/compare` (`document`, `photo`) | off | Compares the personal photo with the portrait on the passport page: `similarity` (cosine, -1 to 1), `decision` (`match`, `no_match`, `review`) and `reasons` when no comparison was possible. Nothing is stored. Switched on by `FACE_COMPARE=1`; see `docs/FACE_MATCH.md`. |
 | `FACE_MATCH_ACCEPT`, `FACE_MATCH_REJECT` | 0.363, 0.25 | The two thresholds; production refuses to start with face comparison on until both are set from `tools/face_benchmark.py`. |
 | `FACE_MIN_SCORE`, `FACE_DOCUMENT_SIDE`, `FACE_MODELS_DIR` | 0.7, 1600, `MODELS_DIR/face` | Face detector confidence, the page size the portrait is searched at, and where the two face models are. |

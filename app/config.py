@@ -175,7 +175,7 @@ def photo_thresholds() -> dict:
 # reader may take to read the page when the main reader did not return the page text (the passport quick path).
 def printed_fields_required() -> list[str]:
     return [f.strip() for f in os.environ.get("PRINTED_FIELDS_REQUIRED", "").split(",") if f.strip()]
-def printed_fields_seconds() -> float: return max(0.0, _float("PRINTED_FIELDS_SECONDS", 8.0))
+def printed_fields_seconds() -> float: return max(0.0, _float("PRINTED_FIELDS_SECONDS", 4.0))
 def printed_fields_enabled() -> bool: return _flag("PRINTED_FIELDS", True)
 # Passports and cards of Arab states: read the page in Arabic too when the readers gave no Arabic text (ARABIC_PRINTED_FIELDS=0: off)
 def arabic_printed_fields() -> bool: return _flag("ARABIC_PRINTED_FIELDS", True)
@@ -262,11 +262,12 @@ def mrz_only_non_arab() -> bool:
 def quick_look_parallel() -> bool:
     """PaddleOCR reads at the same time as the quick look (QUICK_LOOK_PARALLEL=1) instead of after it. It saves the quick
     look's time on every photo it cannot answer, at the cost of a PaddleOCR reading that is thrown away when it can. Default:
-    on with 4 or more cores for this reader, off below (the two would only slow each other down)."""
+    on with 4 or more cores, off below (the two would only slow each other down). Measured on 30 passports (15 cores): median
+    6.99 s beside, 7.54 s in turn, same readings."""
     if "QUICK_LOOK_PARALLEL" in os.environ:
         return _flag("QUICK_LOOK_PARALLEL", False)
     from . import readers
-    return readers.container_cores() / max(1, readers.count()) >= 4
+    return readers.container_cores() >= 4
 
 
 def fast_first_seconds() -> float:
@@ -281,13 +282,14 @@ def handover_seconds() -> float:
     """Limit for the Tesseract + RapidOCR pair when "auto" calls it after PaddleOCR has already read the page (0 = none).
     PaddleOCR has the page text and has turned a sideways photo upright by then, so the pair only has to look for an MRZ:
     without a limit it also searches the page turned each way and reads all the printed text again."""
-    return max(0.0, _float("OCR_HANDOVER_SECONDS", 12.0))
+    return max(0.0, _float("OCR_HANDOVER_SECONDS", 6.0))
 
 
 def work_max_side() -> int:
     """Longest side, in pixels, that images are reduced to before reading (0 = never reduce). Lower is faster and uses less
-    memory; too low loses small print. 2000 keeps a full passport page comfortably readable."""
-    return max(0, _int("WORK_MAX_SIDE", 2000))
+    memory; too low loses small print. 1600 keeps a passport page readable: measured on 30 passports, as many MRZs read and
+    accepted as at 2000, more Arabic found, 0.8 s faster."""
+    return max(0, _int("WORK_MAX_SIDE", 1600))
 
 
 # Image clarity (app/quality.py). "reject" values stop an image before it is read; "doubt" values give the reason when a

@@ -58,6 +58,10 @@ Breaking change to the upload answer, made before any portal was integrated. The
   digit passing, that agreement of two readers is the answer and the page is not read, so no printed fields are returned
   for such a document. Anything less, and every Arab state, has its whole page read as before. And once PaddleOCR has read
   an MRZ of a state that is not an Arab one, its Arabic recogniser is not run on that page (`ARABIC_ONLY_WHEN_NEEDED`).
+- Faster defaults, measured with `tools/speed_check.py` on 30 real passports (15 cores; same MRZs read and accepted):
+  `WORK_MAX_SIDE` 1600 (was 2000), `OCR_HANDOVER_SECONDS` 6 (was 12), `PRINTED_FIELDS_SECONDS` 4 (was 8). Together: mean
+  8.2 s to 6.8 s, median 7.0 s to 6.0 s. `QUICK_LOOK_PARALLEL` is on whenever the machine has 4 or more cores (it was
+  judged per reader, which left it off where one reader runs per core).
 - `tools/speed_check.py`: seconds per document under several settings on the same sample, with the reading results
   beside them, to pick the fastest setting that reads as well.
 - Test page (`/ui`) in the TrueZone look; its result has three parts: from the MRZ, Arabic information, and printed on the page (English).

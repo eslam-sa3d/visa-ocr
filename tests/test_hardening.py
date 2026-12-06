@@ -285,7 +285,7 @@ def test_large_photo_is_reduced_before_reading_and_small_one_is_untouched(monkey
     big = io.BytesIO()
     Image.new("RGB", (4000, 3000), (200, 200, 200)).save(big, "JPEG")
     out = shrink_for_ocr(big.getvalue())
-    assert max(Image.open(io.BytesIO(out)).size) == 2000 and len(out) < len(big.getvalue())
+    assert max(Image.open(io.BytesIO(out)).size) == 1600 and len(out) < len(big.getvalue())
     small = io.BytesIO()
     Image.new("RGB", (1200, 800), (200, 200, 200)).save(small, "PNG")
     assert shrink_for_ocr(small.getvalue()) is small.getvalue() or shrink_for_ocr(small.getvalue()) == small.getvalue()
