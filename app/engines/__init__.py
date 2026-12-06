@@ -25,6 +25,30 @@ _INSTANCES: dict[str, Engine] = {}
 _INSTANCES_LOCK = threading.Lock()
 
 
+_early: "object | None" = None
+
+
+def _arab_mrz(lines) -> bool:
+    """The MRZ's issuing state (or, on a card, its first line's state) is an Arab state."""
+    from ..countries import is_arab_state
+    if not lines:
+        return False
+    return is_arab_state(str(lines[0])[2:5]) or (len(lines) > 1 and is_arab_state(str(lines[1])[10:13]))
+
+
+def _early_pool():
+    """Threads for PaddleOCR's reading started beside the quick look: its own pool, so it never takes a thread the quick
+    look's two readers are waiting for."""
+    global _early
+    with _INSTANCES_LOCK:
+        if _early is None:
+            from concurrent.futures import ThreadPoolExecutor
+            from .. import config
+            _early = ThreadPoolExecutor(max_workers=max(config.job_threads(), config.worker_threads(), 1),
+                                        thread_name_prefix="paddle-early")
+        return _early
+
+
 class AutoEngine:
     """Default: PaddleOCR (English + Arabic) when it and its verified models are available, otherwise the Tesseract +
     RapidOCR ensemble (Tesseract alone when RapidOCR is not installed)."""
@@ -37,18 +61,51 @@ class AutoEngine:
         if text_only:
             doc_type_hint = "gcc_id"
         wants_mrz = doc_type_hint not in ("iqama", "gcc_id")
+        from .. import config as _config
+        early = None
+        if wants_mrz and _config.quick_look_parallel() and _config.fast_first_seconds() > 0:
+            # PaddleOCR starts reading at the same time as the quick look instead of after it: when the quick look has no
+            # answer (most photos), PaddleOCR is already seconds into the page. When it has one, PaddleOCR's reading is
+            # simply not used.
+            try:
+                paddle_early = get_engine_by_name(PaddleOcrEngine.name)
+                import contextvars
+
+                def first_read():
+                    with timing.step("paddle"):
+                        if hasattr(paddle_early, "mrz_retries"):
+                            return paddle_early.extract(images, doc_type_hint, deep=False)
+                        return paddle_early.extract(images, doc_type_hint)
+                early = _early_pool().submit(contextvars.copy_context().run, first_read)
+            except EngineUnavailable:
+                early = None
         with timing.step("quickLook"):
             seen: list = []
             quick = self._fast_first(images, doc_type_hint, seen) if wants_mrz else None
         if quick is not None:
+            if early is not None and _config.arabic_printed_fields() and _arab_mrz(quick.mrz_lines):
+                # A passport of an Arab state: its Arabic details are on the page, and PaddleOCR is already reading it. Its
+                # text is waited for here, so the page is not read a third time afterwards just for them.
+                try:
+                    with timing.step("paddleWait"):
+                        page = early.result()
+                    lines = (page.fields or {}).get("textLines") or []
+                    if lines:
+                        quick.fields = {**(quick.fields or {}), "textLines": lines}
+                except Exception as exc:  # noqa: BLE001 - the quick answer stands; the page is read again later if needed
+                    log.info("PaddleOCR's page text was not available (%s)", type(exc).__name__)
             return quick
         try:
             paddle = get_engine_by_name(PaddleOcrEngine.name)
             # When an MRZ is expected, PaddleOCR's slow last-chance searches wait until the second pair has had its turn.
             staged = wants_mrz and hasattr(paddle, "mrz_retries")
-            with timing.step("paddle"):
-                shallow = staged or (text_only and hasattr(paddle, "mrz_retries"))
-                out = paddle.extract(images, doc_type_hint, deep=False) if shallow else paddle.extract(images, doc_type_hint)
+            shallow = staged or (text_only and hasattr(paddle, "mrz_retries"))
+            if early is not None:
+                with timing.step("paddleWait"):
+                    out = early.result()
+            else:
+                with timing.step("paddle"):
+                    out = paddle.extract(images, doc_type_hint, deep=False) if shallow else paddle.extract(images, doc_type_hint)
             if text_only:
                 out.mrz_searched = True
                 return out

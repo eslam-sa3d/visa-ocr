@@ -49,6 +49,10 @@ Breaking change to the upload answer, made before any portal was integrated. The
   Arabic values were lost this way.
 - PaddleOCR's one-language reading (each box read in English, other languages only where English scored low) also reads in
   Arabic a box English read only in part: text ending in "/" or far narrower than its box.
+- Faster answers: PaddleOCR starts reading at the same time as the quick look instead of after it
+  (`QUICK_LOOK_PARALLEL`, on by default with 4 or more cores per reader), which saves the quick look's 1 to 3 seconds on
+  every photo it cannot answer. A passport of an Arab state answered by the quick look takes its Arabic text from that
+  PaddleOCR reading instead of reading the page a third time (about 6 seconds saved).
 - `tools/speed_check.py`: seconds per document under several settings on the same sample, with the reading results
   beside them, to pick the fastest setting that reads as well.
 - Test page (`/ui`) in the TrueZone look; its result has three parts: from the MRZ, Arabic information, and printed on the page (English).

@@ -249,6 +249,16 @@ def strip_only() -> bool:
     return _strip_only.get()
 
 
+def quick_look_parallel() -> bool:
+    """PaddleOCR reads at the same time as the quick look (QUICK_LOOK_PARALLEL=1) instead of after it. It saves the quick
+    look's time on every photo it cannot answer, at the cost of a PaddleOCR reading that is thrown away when it can. Default:
+    on with 4 or more cores for this reader, off below (the two would only slow each other down)."""
+    if "QUICK_LOOK_PARALLEL" in os.environ:
+        return _flag("QUICK_LOOK_PARALLEL", False)
+    from . import readers
+    return readers.container_cores() / max(1, readers.count()) >= 4
+
+
 def fast_first_seconds() -> float:
     """In "auto", the Tesseract + RapidOCR pair gets this long to read the MRZ BEFORE PaddleOCR is tried (0 = off: PaddleOCR
     always reads first). The pair's answer is taken only when both readers give the same lines and every check digit

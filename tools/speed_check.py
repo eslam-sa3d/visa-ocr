@@ -25,7 +25,11 @@ CORES = os.cpu_count() or 4
 
 # name: (environment, what it tries)
 SETTINGS = {
-    "current": ({}, "the settings as shipped"),
+    "current": ({}, "the settings as shipped (PaddleOCR beside the quick look with 4+ cores)"),
+    "in-turn": ({"QUICK_LOOK_PARALLEL": "0"}, "PaddleOCR after the quick look, as before 2.0.0"),
+    "work-1600": ({"WORK_MAX_SIDE": "1600"}, "photos brought down to 1600 px instead of 2000"),
+    "fast": ({"PADDLE_CPU_THREADS": str(CORES), "WORK_MAX_SIDE": "1600", "PRINTED_FIELDS_SECONDS": "4",
+              "OCR_HANDOVER_SECONDS": "6"}, "all cores, 1600 px, 4 s page re-read, 6 s second opinion"),
     "cores": ({"PADDLE_CPU_THREADS": str(CORES)}, f"PaddleOCR uses all {CORES} cores"),
     "no-quick-look": ({"OCR_FAST_FIRST_SECONDS": "0"}, "PaddleOCR reads first, no quick look by the pair"),
     "quick-look-2s": ({"OCR_FAST_FIRST_SECONDS": "2"}, "a shorter quick look (2 s instead of 3 s)"),
