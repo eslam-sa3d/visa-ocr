@@ -1,6 +1,7 @@
 """Why did one image fail? Runs on the machine that holds the image, fully offline, and prints no personal value: only
-sizes, clarity measures, which reader found how many MRZ lines of which length, which check digits pass, and the
-service's own answer (status, error code, flag codes).
+sizes, clarity measures, which reader found how many MRZ lines of which length, which check digits pass, the shape of
+the long lines each reader saw (every letter shown as A and every digit as 9), and the service's own answer (status,
+error code, flag codes).
 
   .venv/bin/python tools/diagnose_image.py path/to/photo.jpg [passport|documents|cards]
   .venv/bin/python tools/diagnose_image.py        (on a Mac: a window opens to choose the image)
@@ -50,6 +51,17 @@ def _checks(lines: list[str] | None) -> str:
         f"; repaired: {r.corrected_fields}" if r.corrected_fields else "")
 
 
+def _mask(text: str) -> str:
+    """The shape of a line without its content: every letter becomes A, every digit 9; '<', spaces and signs stay."""
+    return "".join("A" if c.isalpha() else "9" if c.isdigit() else c for c in text)
+
+
+def _long_lines(out) -> list[str]:
+    lines = (out.fields or {}).get("textLines") or []
+    texts = [str(x.get("text", "")) if isinstance(x, dict) else str(x) for x in lines]
+    return [t for t in texts if len(t.replace(" ", "")) >= 20 or "<" in t]
+
+
 def main(path: str, route: str = "passport") -> int:
     raw = Path(path).read_bytes()
     with Image.open(io.BytesIO(raw)) as im:
@@ -76,6 +88,10 @@ def main(path: str, route: str = "passport") -> int:
             out = eng.extract([work], "passport")
             print(f"{name}: {_shape(out.mrz_lines)}; {_checks(out.mrz_lines)}; "
                   f"confidence {out.mrz_confidence}; {time.monotonic() - t:.1f} s")
+            for text in out.mrz_lines or []:
+                print(f"    MRZ ({len(text)}): {_mask(text)}")
+            for text in _long_lines(out):          # long or '<' lines it read, as shapes only (A letter, 9 digit)
+                print(f"    read ({len(text)}): {_mask(text)}")
         except EngineUnavailable:
             print(f"{name}: not installed here")
         except Exception as exc:  # noqa: BLE001 - report and go on with the next reader
