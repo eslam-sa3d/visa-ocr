@@ -32,12 +32,18 @@ Breaking change to the upload answer, made before any portal was integrated. The
   within `PRINTED_FIELDS_SECONDS`, 8 s). Printed values are never used to accept a document.
 - `document.issuingStateNameAr` and `document.nationalityNameAr`: the country in Arabic, from the MRZ code (cards:
   `nationalityNameAr`).
-- `tools/diagnose_image.py`: why one image failed, offline, without printing personal values.
+- `tools/diagnose_image.py`: why one image failed, offline, without printing personal values (`--arabic`: how the
+  Arabic on the page was read, as shapes).
+- `tools/read_folder.py` and `tools/accuracy_real.py` cover the Arabic fields: the review page has them (typed right to
+  left), the summary counts per issuing state which Arabic fields were found, and the accuracy report scores them with
+  Arabic letter forms unified (`arabicFields`).
 - Arabic reading made stricter after a real Egyptian passport: the Arabic name is the Arabic line next to the printed
   Latin name (never a state's name on a stamp); a label or a misread label ("العيلاد" for "الميلاد") is never taken as a
   value; Arabic values are taken one line at a time and kept exactly as printed; dates and numbers joined to a place
   ("08/02/1992 GIZA") are left out; two dates printed on one row go to the issue and expiry labels in their printed order.
-  New printed fields `militaryStatusArabic` (Egypt) and `nationalNumber`; "Issuing Office" is the issuing authority.
+  Labels of the passports of every Arab state (English or French beside Arabic), tested on the layouts of 12 states; new
+  printed fields `fatherName` / `fatherNameArabic`, `surnameArabic`, `militaryStatusArabic` (Egypt) and `nationalNumber`
+  (national, civil or personal number); "Issuing Office" is the issuing authority.
 - Test page (`/ui`) in the TrueZone look; its result has three parts: from the MRZ, Arabic information, and printed on the page (English).
 - A printed name with the same words in another order (given names first, as on many Arab passports) confirms the MRZ
   name instead of raising `name_differs_from_visual_zone`. A word with letters missing is still flagged.

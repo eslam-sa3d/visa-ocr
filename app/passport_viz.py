@@ -1,6 +1,7 @@
 """Fields printed on a passport data page or a visa sticker that the MRZ does not carry (compliance matrix 1.1 and 1.2):
 
-    passport   issue date, place of issue, issuing authority, place of birth, mother's name, address, profession, the
+    passport   issue date, place of issue, issuing authority, place of birth, mother's and father's names, address,
+               profession, the family name in Arabic, the
                holder's name in Arabic, military status (Arabic), national number, the printed expiry date. A value printed in English and Arabic is split into the
                field (Latin script) and the same field with "Arabic" at the end (placeOfBirth, placeOfBirthArabic)
     visa       issue date, place of issue, valid from, visa type, number of entries, duration of stay
@@ -31,7 +32,8 @@ LABELS = {
                  r"|datum vydani|verilis tarihi|تاريخ الاصدار|تاريخ اصدار|تاريخ الاصدا|date issued",
     "placeOfIssue": r"place of issue|lieu de delivrance|lugar de expedicion|local de emissao|luogo di rilascio"
                     r"|ausstellungsort|مكان الاصدار|محل الاصدار|issued in|delivre a|issuing post",
-    "authority": r"\bauthority\b|autorite|autoridad|behorde|issuing authority|issuing office|جهه الاصدار|جهة الاصدار|سلطه الاصدار|جهه اصدار|اصدار الجواز|مصدر الجواز",
+    "authority": r"\bauthority\b|autorite|autoridad|behorde|issuing authority|issuing office|issued by|delivre par|جهه الاصدار|جهة الاصدار|سلطه الاصدار|جهه اصدار"
+                 r"|اصدار الجواز|مصدر الجواز|مكتب الاصدار",
     "expiryDate": r"date of expiry|expiry date|expiration date|date d.?expiration|fecha de caducidad|fecha de vencimiento"
                   r"|gultig bis|data di scadenza|تاريخ الانتهاء|تاريخ انتهاء|valid until|until|jusqu.?au",
     "validFrom": r"valid from|valable a partir|valido desde|\bfrom\b|\bdu\b",
@@ -39,12 +41,16 @@ LABELS = {
     "entries": r"number of entries|nombre d.?entrees|numero de entradas|anzahl der einreisen|\bentries\b|عدد مرات الدخول",
     "durationOfStay": r"duration of stay|duree du sejour|duracion de la estancia|dauer des aufenthalts|\bdays\b|مده الاقامه",
     "nameArabic": r"^الاسم\b|الاسم الكامل|اسم حامل",
-    "placeOfBirth": r"place of birth|lieu de naissance|lugar de nacimiento|مكان الولاده|مكان الميلاد|محل الولاده|محل الميلاد",
-    "motherName": r"mother.?s name|name of mother|nom de la mere|اسم الام",
-    "address": r"\baddress\b|\badresse\b|العنوان|محل الاقامه",
+    "placeOfBirth": r"place of birth|lieu de naissance|lugar de nacimiento|مكان الولاده|مكان الميلاد|محل الولاده|محل الميلاد"
+                    r"|مكان وتاريخ الولاده|مكان وتاريخ الميلاد|مكان الازدياد|محل الازدياد",
+    "motherName": r"mother.?s name|name of mother|nom de la mere|اسم الام|اسم الوالده",
+    "fatherName": r"father.?s name|name of father|nom du pere|اسم الاب|اسم الوالد\b",
+    "surnameArabic": r"^(?:اللقب|الشهره|اسم العائله|الكنيه)\b",
+    "address": r"\baddress\b|\badresse\b|\bdomicile\b|العنوان|محل الاقامه|محل السكن|مكان الاقامه",
     "profession": r"\bprofession\b|\boccupation\b|المهنه|الوظيفه",
     "militaryStatus": r"الموقف التجنيدي|الموقف التجنيدى|الموقف من التجنيد|military status",
-    "nationalNumber": r"الرقم القومي|الرقم القومى|الرقم الوطني|national (?:id|no|number)|personal (?:no|number)",
+    "nationalNumber": r"الرقم القومي|الرقم القومى|الرقم الوطني|الرقم المدني|الرقم الشخصي|رقم الهويه|رقم البطاقه الوطنيه"
+                      r"|national (?:id|no|number)|personal (?:no|number)|civil (?:id|no|number)|numero national|n.? national",
     "issuedOn": r"^(?:on|le)\s*(?:/\s*(?:on|le))?\s*:?$",   # Schengen: "ISSUED IN <place>" then "ON / LE <date>"
 }
 _ANY = re.compile("|".join(f"(?:{p})" for p in LABELS.values()) + r"|surname|given name|nationality|date of birth|sex\b"
@@ -104,7 +110,8 @@ _ARABIC_WORD = re.compile(r"[\u0621-\u065f\u0670-\u06d3]+")
 # ("العيلاد" for "الميلاد"), is a label read as a value and is dropped.
 _LABEL_WORDS = set("""جواز الجواز سفر الاسم اسم اللقب تاريخ الميلاد الولاده محل مكان الاصدار اصدار الانتهاء المهنه الوظيفه
 الجنسيه الجنس النوع جهه سلطه العنوان الام رقم الرقم القومي الوطني الدوله الرمز الموقف التجنيدي التجنيد جمهوريه المملكه
-الاردنيه الهاشميه العربيه البلد""".split())
+الاردنيه الهاشميه العربيه البلد الاب الوالد الوالده المدني الشخصي الهويه السكن الاقامه الشهره العائله الكنيه مكتب
+البطاقه الوطنيه الازدياد""".split())
 
 
 def _ar_plain(word: str) -> str:
@@ -240,10 +247,11 @@ def read(text_lines: list[dict] | None, document: dict, today: date | None = Non
     else:
         fields.pop("placeOfIssue", None)                        # read again below, split by script
         conf.pop("placeOfIssue", None)
-        for field in ("placeOfIssue", "authority", "placeOfBirth", "motherName", "address", "profession"):
+        for field in ("placeOfIssue", "authority", "placeOfBirth", "motherName", "fatherName", "address", "profession"):
             put(field, page.value(field, _latin_part))
             put(field + "Arabic", page.value(field, _arabic_part, single_lines=True))
         put("militaryStatusArabic", page.value("militaryStatus", _arabic_part, single_lines=True))
+        put("surnameArabic", page.value("surnameArabic", _arabic_part, single_lines=True))
         put("nationalNumber", page.value("nationalNumber", _digits))
         put("nameArabic", _arabic_name(page, document))
     if kind != "visa":

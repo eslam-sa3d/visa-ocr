@@ -28,7 +28,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 META = ("hint", "type")
 # Printed outside the MRZ (result["printed"]): scored like the others, but never "accepted": they always go to a person.
-PRINTED = ("issueDate", "placeOfIssue", "nameArabic", "visaType", "authority", "validFrom", "entries", "durationOfStay")
+PRINTED = ("issueDate", "placeOfIssue", "nameArabic", "visaType", "authority", "validFrom", "entries", "durationOfStay",
+           "surnameArabic", "placeOfBirth", "placeOfBirthArabic", "placeOfIssueArabic", "authorityArabic", "motherName",
+           "motherNameArabic", "fatherName", "fatherNameArabic", "address", "addressArabic", "profession", "professionArabic",
+           "militaryStatusArabic", "nationalNumber")
+
+
+def same(got, want) -> bool:
+    """Equal as a person would read them: case and spaces ignored; for Arabic also diacritics, tatweel and the letter
+    forms that are written either way (ة/ه, ى/ي, أ/إ/آ/ا)."""
+    from app.textutil import normalize_arabic
+
+    def norm(v) -> str:
+        t = " ".join(str(v or "").split()).upper()
+        t = normalize_arabic(t).replace("ة", "ه").replace("ى", "ي")
+        return t.replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
+    return norm(got) == norm(want)
 
 
 def run(folder: Path, engine_name: str | None = None, with_form: bool = False, labels_file: Path | None = None) -> dict:
@@ -60,7 +75,7 @@ def run(folder: Path, engine_name: str | None = None, with_form: bool = False, l
             if key in META:
                 continue
             got = doc.get(key) or (printed.get(key) if key in PRINTED else "")
-            ok = str(got or "").strip().upper() == str(want).strip().upper()
+            ok = same(got, want)
             fields[key]["total"] += 1
             fields[key]["correct"] += ok
             all_ok = all_ok and ok
@@ -71,7 +86,9 @@ def run(folder: Path, engine_name: str | None = None, with_form: bool = False, l
         if status == "done" and not review:
             accepted += 1
             types[kind]["acceptedWithoutReview"] += 1
+    arabic = [v for k, v in fields.items() if k.endswith("Arabic")]
     return {"documents": len(labels), "documentsCorrect": docs_correct, "acceptedWithoutReview": accepted,
+            "arabicFields": {"total": sum(v["total"] for v in arabic), "correct": sum(v["correct"] for v in arabic)},
             "unread": unread, "wronglyAccepted": wrongly_accepted,
             "fields": {k: {**v, "accuracy": round(v["correct"] / v["total"], 4)} for k, v in sorted(fields.items())},
             "byType": dict(types)}

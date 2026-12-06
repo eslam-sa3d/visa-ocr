@@ -36,10 +36,18 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 MRZ_FORMATS = {"TD1", "TD2", "TD3", "MRVA", "MRVB"}
+from app.countries import is_arab_state  # noqa: E402
 SHEET_FIELDS = ["documentNumber", "idNumber", "surname", "givenNames", "nameEn", "nameAr", "nationality", "birthDate",
-                "expiryDate", "sex", "issueDate", "placeOfIssue", "nameArabic", "visaType"]
+                "expiryDate", "sex", "issueDate", "placeOfIssue", "nameArabic", "visaType",
+                # printed on passports of Arab states, in Latin and Arabic (app/passport_viz.py)
+                "surnameArabic", "placeOfBirth", "placeOfBirthArabic", "placeOfIssueArabic", "authority", "authorityArabic",
+                "motherName", "motherNameArabic", "fatherName", "fatherNameArabic", "address", "addressArabic",
+                "profession", "professionArabic", "militaryStatusArabic", "nationalNumber"]
 # Fields printed outside the MRZ (app/passport_viz.py): read from result["printed"] for MRZ documents
-PRINTED_FIELDS = ("issueDate", "placeOfIssue", "nameArabic", "visaType", "authority", "validFrom", "entries")
+PRINTED_FIELDS = ("issueDate", "placeOfIssue", "nameArabic", "visaType", "authority", "validFrom", "entries",
+                  "surnameArabic", "placeOfBirth", "placeOfBirthArabic", "placeOfIssueArabic", "authorityArabic", "motherName",
+                  "motherNameArabic", "fatherName", "fatherNameArabic", "address", "addressArabic", "profession",
+                  "professionArabic", "militaryStatusArabic", "nationalNumber")
 SHEET_HEADER = ["file", "type", *SHEET_FIELDS, "confirmed"]
 IMAGE_TYPES = (".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp")
 
@@ -88,7 +96,8 @@ def _read_one(path: Path, engine) -> tuple[dict, dict]:
            "fieldStatus": res.get("fieldStatus") or {},         # how each field was confirmed (words only, no values)
            # which printed fields were found (names only, no values) and the flags on them
            "printedFound": sorted((res.get("printed") or {}).get("fields", {})),
-           "printedStatus": (res.get("printed") or {}).get("status")}
+           "printedStatus": (res.get("printed") or {}).get("status"),
+           "issuingState": doc.get("issuingState") or doc.get("nationalityCode")}      # a country code, to group the counts
     printed = (res.get("printed") or {}).get("fields", {})
     fields = {k: doc.get(k) or printed.get(k, "") for k in SHEET_FIELDS}
     fields["type"] = row["kind"] or ""
@@ -123,6 +132,22 @@ def summarise(rows: dict[str, dict]) -> str:
         out.append("")
         out.append(f"printed fields (outside the MRZ): page text read on {read} of {len(mrz_rows)} MRZ documents; found: "
                    + (", ".join(f"{k} {found[k]}" for k in PRINTED_FIELDS if found[k]) or "none"))
+        arab = [r for r in mrz_rows if is_arab_state(r.get("issuingState") or "")]
+        if arab:
+            out.append("")
+            out.append(f"Arabic details on passports of Arab states ({len(arab)} documents): how many documents each field was "
+                       "found on, by issuing state (counts only)")
+            ar_fields = [k for k in PRINTED_FIELDS if k.endswith("Arabic")] + ["nationalNumber"]
+            by_state: dict[str, Counter] = defaultdict(Counter)
+            for r in arab:
+                c = by_state[r["issuingState"]]
+                c["documents"] += 1
+                c.update(k for k in r.get("printedFound") or [] if k in ar_fields)
+            short = {k: k.replace("Arabic", "Ar") for k in ar_fields}
+            out.append(f"{'state':<6} {'docs':>5}  " + "  ".join(f"{short[k]:>14}" for k in ar_fields))
+            for st in sorted(by_state):
+                c = by_state[st]
+                out.append(f"{st:<6} {c['documents']:>5}  " + "  ".join(f"{c[k]:>14}" for k in ar_fields))
     engines = Counter(r.get("engine") or "none" for r in rows.values())
     out.append("")
     out.append("engine that produced each result: " + ", ".join(f"{k} {v}" for k, v in engines.most_common()))
@@ -182,7 +207,7 @@ function draw(){const box=document.getElementById("rows");
     let turn=0;img.onclick=()=>window.open(img.src);left.appendChild(img);
     const right=document.createElement("div");const nm=document.createElement("div");nm.className="name";nm.textContent=r.file+"  ("+(r.type||"")+")";right.appendChild(nm);
     FIELDS.forEach(f=>{const l=document.createElement("label");l.textContent=f;const inp=document.createElement("input");
-      inp.value=(f in s)?s[f]:(r[f]||"");inp.oninput=()=>{s[f]=inp.value;keep()};if(f==="nameAr")inp.dir="rtl";l.appendChild(inp);right.appendChild(l)});
+      inp.value=(f in s)?s[f]:(r[f]||"");inp.oninput=()=>{s[f]=inp.value;keep()};inp.dir="auto";l.appendChild(inp);right.appendChild(l)});
     const acts=document.createElement("div");acts.className="acts";
     const mk=(t,c,fn)=>{const b=document.createElement("button");b.textContent=t;if(c)b.className=c;b.onclick=fn;acts.appendChild(b)};
     mk("Confirm","go",()=>{s.confirmed="yes";d.className="row yes";keep();const n=document.getElementById("r"+(i+1));if(n)n.scrollIntoView({behavior:"smooth"})});
