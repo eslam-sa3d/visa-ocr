@@ -63,9 +63,10 @@ BEFORE YOU START
    Keys are read from a private header file, so they never appear on a command line (other accounts can see those):
      umask 077; read -rs K; printf 'X-API-Key: %s\n' "$K" > ops.hdr; read -rs K; printf 'X-API-Key: %s\n' "$K" > portal.hdr; unset K
      curl --cacert <your CA> -H @ops.hdr https://<host>/v1/models          -> the models, each "verified"
-   Upload a test image with the portal key and poll the job:
+   Upload a test image with the portal key: the answer (200) holds the result. Only a 202 "processing" answer needs
+   the job read after it:
      curl --cacert <your CA> -H @portal.hdr -F "files=@passport.jpg" https://<host>/v1/documents/extract
-     curl --cacert <your CA> -H @portal.hdr https://<host>/v1/jobs/<jobId>
+     curl --cacert <your CA> -H @portal.hdr https://<host>/v1/jobs/<jobId>        (only after a 202)
    Delete ops.hdr and portal.hdr when done.
    The full system test is in tools.tar.gz. It draws its own test documents and sends nothing real. It needs a key that
    may do everything, so run it on the TEST environment with a temporary "full" key in keys.json, from a workstation with
@@ -136,7 +137,9 @@ FOR THE PORTAL TEAM
   a passport, a visa or the MRZ side of a card fails with not_a_card, an unreadable photo with card_not_found.
   Send an Idempotency-Key header (any unique value per document, for example the portal's own upload id) with each
   upload: a retry after a time-out then returns the same job instead of reading the document twice.
-  GET /v1/jobs/<id>?wait=20 waits up to 20 seconds for the job to finish before answering: fewer polls, same result.
+  Uploads answer with the result in the same call (200), waiting up to 45 seconds (EXTRACT_WAIT_SECONDS). Only a longer
+  reading answers 202 "processing"; GET /v1/jobs/<id> then waits up to 30 seconds for it. Keep the proxy or Route
+  timeout above 60 seconds.
   POST /v1/photos/check checks the applicant's personal photo at once: one face, large enough, centred, sharp, well lit,
   on a light plain background. Refuse the photo when "acceptable" is false and show retake.message.
   Send the applicant's form data with each upload: it confirms the name and nationality, which no check digit covers.

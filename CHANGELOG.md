@@ -13,6 +13,8 @@ changes only with a breaking API change.
 - `GET /v1/jobs/{id}` without `?wait=` waits up to `JOB_READ_WAIT_SECONDS` (30 s) for a running job.
 - OpenShift Route timeout raised from 60 s to 90 s.
 - Test tools (`load_test`, `capacity_test`, `perf_test`, `run_scenarios`, `system_test`) and the test page accept both answers.
+- The release proofs (`offline_smoke.sh`, `production_smoke.sh`) accept the direct answer, and the production proof now
+  requires it ("direct answer: True"). DEPLOYMENT.txt describes it.
 
 ### Added
 - `tools/make_handover.sh`: builds the release and the handover package in one step.

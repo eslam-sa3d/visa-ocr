@@ -53,6 +53,7 @@ def upload(image, name="s.png", ctype="image/png"):
     b = uuid.uuid4().hex
     body = (f"--{b}\r\nContent-Disposition: form-data; name=\"files\"; filename=\"{name}\"\r\nContent-Type: {ctype}\r\n\r\n").encode() + image + f"\r\n--{b}--\r\n".encode()
     return body, {"Content-Type": f"multipart/form-data; boundary={b}"}
+answers = []                                   # HTTP status of each upload
 def read(image):
     return read_at("/v1/documents/extract", image)
 def read_at(path, image, name="s.png", ctype="image/png"):
@@ -60,7 +61,10 @@ def read_at(path, image, name="s.png", ctype="image/png"):
     status, j = call(path, body, {**h, **key})
     if status == 422 and (j.get("detail") or {}).get("code") == "image_unclear":
         return {"status": "failed", "error": j["detail"], "refusedAtUpload": True}     # refused at once, no job
-    assert status == 202, f"upload gave {status}"
+    assert status in (200, 202), f"upload gave {status}"
+    answers.append(status)
+    if status == 200 and j.get("status") in ("done", "failed"):
+        return j                                   # the upload answered with its result (1.1.0)
     for _ in range(420):
         j = call("/v1/jobs/" + j["jobId"], headers=key)[1]
         if j.get("status") in ("done", "failed"): return j
@@ -100,10 +104,10 @@ uid = os.getuid()
 print("status:", done["status"], "| engine:", (done.get("result") or {}).get("engine"), "| readers:", readers, "| passport endpoint:", pjob.get("status"), "| pdf upload:", "ok" if pdf_ok else f"FAILED ({pdfjob.get('status')}, {(pdfjob.get('error') or {}).get('code')})", "| photo check:", "ok" if photo_ok else f"FAILED ({pstatus})", "| blank photo:", (turned_back.get("error") or {}).get("code"),
       "| retake message:", bool(retake), "| stored encrypted:", sealed and not plain, "| audit lines:", audit,
       "| uid:", uid, "| hsts:", hsts, "| 422 without input:", no_echo, "| idempotency:", idem,
-      "| models signed:", bool(os.environ.get("MANIFEST_PUBLIC_KEY_FILE")))
+      "| models signed:", bool(os.environ.get("MANIFEST_PUBLIC_KEY_FILE")), "| direct answer:", 200 in answers)
 ok = (readers == 2 and photo_ok and pdf_ok and pjob.get("status") == "done" and done["status"] == "done" and turned_back["status"] == "failed"
       and retake and sealed and not plain and audit > 0 and uid == 1000770000 and hsts and no_echo and idem
-      and bool(os.environ.get("MANIFEST_PUBLIC_KEY_FILE")))
+      and bool(os.environ.get("MANIFEST_PUBLIC_KEY_FILE")) and 200 in answers)
 raise SystemExit(0 if ok else "FAIL: see the line above")
 PY
 )" || { echo "$OUT"; exit 1; }      # the line that says which check failed is shown before the build stops
