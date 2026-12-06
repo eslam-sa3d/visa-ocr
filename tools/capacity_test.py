@@ -42,11 +42,13 @@ def one(a, session, name: str, data: bytes) -> tuple[str, float]:
             return "busy", time.monotonic() - started
         if r.status_code == 422 and (r.json().get("detail") or {}).get("code") == "image_unclear":
             return "unclear", time.monotonic() - started
-        if r.status_code != 202:
+        if r.status_code not in (200, 202):       # 200: the answer holds the result; 202: still reading
             return f"http {r.status_code}", time.monotonic() - started
-        job = r.json()["jobId"]
+        j = r.json()
+        job = j["jobId"]
         while time.monotonic() - started < a.timeout:
-            j = session.get(f"{a.url}/v1/jobs/{job}", headers=headers, timeout=60, verify=not a.insecure).json()
+            if j.get("status") not in ("done", "failed"):
+                j = session.get(f"{a.url}/v1/jobs/{job}", headers=headers, timeout=60, verify=not a.insecure).json()
             if j.get("status") in ("done", "failed"):
                 return ("read" if j["status"] == "done" else "turned back"), time.monotonic() - started
             time.sleep(0.4)

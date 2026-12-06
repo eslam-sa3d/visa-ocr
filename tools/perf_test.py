@@ -79,12 +79,14 @@ class Client:
         except requests.RequestException as exc:
             return {"outcome": "error:" + type(exc).__name__, "sec": time.time() - t0}
         accepted = time.time() - t0
-        if r.status_code != 202:
+        if r.status_code not in (200, 202):       # 200: the answer holds the result; 202: still reading
             return {"outcome": f"http_{r.status_code}", "sec": accepted, "accept": accepted}
-        jid = r.json()["jobId"]
+        first = r.json()
+        jid = first["jobId"]
         while time.time() - t0 < self.timeout:
             try:
-                j = requests.get(f"{self.url}/v1/jobs/{jid}", headers=self.h, timeout=30).json()
+                j = first if first.get("status") in ("done", "failed") else \
+                    requests.get(f"{self.url}/v1/jobs/{jid}", headers=self.h, timeout=60).json()
             except requests.RequestException:
                 time.sleep(0.2)
                 continue

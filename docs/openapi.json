@@ -624,6 +624,28 @@
       "post": {
         "description": "Cards with no MRZ only: the printed front of a Gulf ID or of a European, UK or US residence card. The upload is\ntaken in and read like any other (same checks, same job, same result shape), and no MRZ is searched for, which makes it\nthe quickest way to read a card. A passport, a visa or the MRZ side of a card comes back failed, with a message for the\napplicant. Nothing printed carries a check digit, so every card read here is for a person to confirm.\nPOST /v1/documents/extract stays the endpoint for every kind of document.",
         "operationId": "extract_card_v1_cards_extract_post",
+        "parameters": [
+          {
+            "description": "seconds to wait for the reading before answering: 200 with the result when it finishes in time, else 202 processing (default EXTRACT_WAIT_SECONDS, 45)",
+            "in": "query",
+            "name": "wait",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 60,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "seconds to wait for the reading before answering: 200 with the result when it finishes in time, else 202 processing (default EXTRACT_WAIT_SECONDS, 45)",
+              "title": "Wait"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "multipart/form-data": {
@@ -705,6 +727,28 @@
     "/v1/documents/extract": {
       "post": {
         "operationId": "extract_v1_documents_extract_post",
+        "parameters": [
+          {
+            "description": "seconds to wait for the reading before answering: 200 with the result when it finishes in time, else 202 processing (default EXTRACT_WAIT_SECONDS, 45)",
+            "in": "query",
+            "name": "wait",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 60,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "seconds to wait for the reading before answering: 200 with the result when it finishes in time, else 202 processing (default EXTRACT_WAIT_SECONDS, 45)",
+              "title": "Wait"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "multipart/form-data": {
@@ -797,17 +841,23 @@
             }
           },
           {
-            "description": "seconds to wait for the job to finish (long poll)",
+            "description": "seconds to wait for the job to finish (long poll); default JOB_READ_WAIT_SECONDS (30), 0 answers at once",
             "in": "query",
             "name": "wait",
             "required": false,
             "schema": {
-              "default": 0,
-              "description": "seconds to wait for the job to finish (long poll)",
-              "maximum": 60,
-              "minimum": 0,
-              "title": "Wait",
-              "type": "number"
+              "anyOf": [
+                {
+                  "maximum": 60,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "seconds to wait for the job to finish (long poll); default JOB_READ_WAIT_SECONDS (30), 0 answers at once",
+              "title": "Wait"
             }
           }
         ],
@@ -953,6 +1003,28 @@
       "post": {
         "description": "Passports only, MRZ only. The upload is taken in and read like any other (same checks, same job, same result\nshape), but nothing except the machine-readable zone of a passport is accepted: a card, a visa, a residence permit or\na page with no MRZ comes back failed, with a message for the applicant. POST /v1/documents/extract stays the endpoint\nfor every kind of document.",
         "operationId": "extract_passport_v1_passports_extract_post",
+        "parameters": [
+          {
+            "description": "seconds to wait for the reading before answering: 200 with the result when it finishes in time, else 202 processing (default EXTRACT_WAIT_SECONDS, 45)",
+            "in": "query",
+            "name": "wait",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 60,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "seconds to wait for the reading before answering: 200 with the result when it finishes in time, else 202 processing (default EXTRACT_WAIT_SECONDS, 45)",
+              "title": "Wait"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "multipart/form-data": {

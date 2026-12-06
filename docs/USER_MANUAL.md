@@ -297,7 +297,8 @@ New answers a caller can receive: `403 forbidden` (the key's role does not allow
 | `MAX_PENDING_PER_KEY` | half the queue with several uploading keys | Uploads one key may have waiting or being read; beyond it `429 key_busy`. `0`: no limit of its own. A key's `max_pending` in `API_KEYS_FILE` overrides it. |
 | `tenant`, `tenants` in `API_KEYS_FILE` | `default` | The tenant a key's uploads belong to; for reviewer and admin keys, the tenants whose jobs they may open (`["*"]` for all). |
 | `Idempotency-Key` header | none | On an upload: a retry with the same value from the same key returns the same job (`"reused": true`) instead of reading the document again. Kept for `IDEMPOTENCY_SECONDS` (24 h, at most the job's life). |
-| `GET /v1/jobs/{id}?wait=N` | 0 | Long poll: answers when the job is done or failed, or after N seconds (at most `LONG_POLL_MAX_SECONDS`, 30). |
+| `EXTRACT_WAIT_SECONDS`, or `?wait=N` on the upload | 45 | The upload waits for its own reading and answers 200 with the result. A reading that takes longer is answered 202 `processing`; read it with `GET /v1/jobs/{id}`. `0` answers 202 at once (the old behaviour). The Route timeout (90 s) must stay above it. |
+| `JOB_READ_WAIT_SECONDS`, or `GET /v1/jobs/{id}?wait=N` | 30 | Reading a job that is still running waits for its result, at most N seconds (and at most `LONG_POLL_MAX_SECONDS`, 30). `?wait=0` answers at once. |
 | `METRICS_ENABLED`, `METRICS_TOKEN` / `METRICS_TOKEN_FILE` | off | Prometheus metrics at `/metrics` (API) and on the worker's health port. Production requires the token. Labels hold no document data. |
 | `WORKER_HEALTH_PORT` | 8081 | Stand-alone worker (`python -m app.worker`): `/healthz`, `/readyz` and `/metrics` for probes. `0` turns it off. |
 | `WORKER_LIVENESS_SECONDS` | 120 | The worker's `/healthz` fails when its loop has not turned for this long. |

@@ -70,12 +70,15 @@ def post_files(url, fields, headers, timeout=60) -> Answer:
     return _send("POST", url, {**headers, "Content-Type": ctype}, body, timeout)
 
 
-def _follow(a, h, r, t, endpoint_ok=202):
-    if r.status_code != endpoint_ok:
+def _follow(a, h, r, t):
+    # 200: the upload waited and its answer holds the result; 202: still reading, so read the job
+    if r.status_code not in (200, 202):
         return "http_%d" % r.status_code
-    jid = r.json()["jobId"]
+    j = r.json()
+    jid = j["jobId"]
     while time.time() - t < a.timeout:
-        j = _send("GET", f"{a.url}/v1/jobs/{jid}?wait=20", h, timeout=40).json()
+        if j.get("status") not in ("done", "failed"):
+            j = _send("GET", f"{a.url}/v1/jobs/{jid}?wait=20", h, timeout=40).json()
         if j["status"] == "done":
             if not a.expect_surname:
                 return "ok"

@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from starlette.concurrency import run_in_threadpool
@@ -393,6 +393,9 @@ async def extract(
     expected_birth_date: str | None = Form(None, max_length=10),
     expected_expiry_date: str | None = Form(None, max_length=10),
     owner: str = Depends(security.authenticate),
+    wait: float | None = Query(None, ge=0, le=60, description="seconds to wait for the reading before answering: 200 with "
+                               "the result when it finishes in time, else 202 processing (default EXTRACT_WAIT_SECONDS, 45)"),
+    response: Response = None,   # type: ignore[assignment]   # FastAPI fills it; set to 200 when the result is in
 ) -> dict:
     security.limiter.check(security.client_id(request, owner))
     security.allow(request, "upload", owner)
@@ -416,7 +419,7 @@ async def extract(
     if job.reused:
         # The same Idempotency-Key was sent before: a retry. The document is not read a second time.
         audit.event("job_reused", job=job.id, key=owner)
-        return {"jobId": job.id, "status": job.status, "correlationId": job.correlation_id, "reused": True}
+        return {**await _answer(job.id, owner, request, wait, response), "reused": True}
     try:
         images: list[bytes] = []
         for f in files:
@@ -467,7 +470,29 @@ async def extract(
             training.remove(job.id)
         raise
     audit.event("job_created", job=job.id, key=owner, images=len(images), consent_training=bool(consent_training and training.enabled))
-    return {"jobId": job.id, "status": job.status, "correlationId": job.correlation_id}
+    return await _answer(job.id, owner, request, wait, response)
+
+
+async def _wait_for(job_id: str, owner: str, any_job: bool, request: Request, seconds: float):
+    """The job, once it is done or failed, or after `seconds`, whichever comes first."""
+    job = await run_in_threadpool(_own_job, job_id, owner, any_job, request)
+    deadline = time.monotonic() + seconds
+    while job.status in ("queued", "processing") and time.monotonic() < deadline:
+        await asyncio.sleep(0.25)
+        job = await run_in_threadpool(_own_job, job_id, owner, any_job, request)
+    return job
+
+
+async def _answer(job_id: str, owner: str, request: Request, wait: float | None, response: Response | None) -> dict:
+    """An upload's answer: the finished job with its result (200), or the job still running (202) when the reading takes
+    longer than the wait. Either way the same job shape as GET /v1/jobs/{id}."""
+    seconds = config.extract_wait_seconds() if wait is None else min(wait, 60.0)
+    job = await _wait_for(job_id, owner, False, request, seconds)
+    if seconds <= 0:
+        return {"jobId": job.id, "status": job.status, "correlationId": job.correlation_id}   # 202 at once, as before
+    if response is not None and job.status in ("done", "failed"):
+        response.status_code = 200
+    return job.to_dict()
 
 
 @app.post("/v1/passports/extract", status_code=202)
@@ -482,13 +507,17 @@ async def extract_passport(
     expected_birth_date: str | None = Form(None, max_length=10),
     expected_expiry_date: str | None = Form(None, max_length=10),
     owner: str = Depends(security.authenticate),
+    wait: float | None = Query(None, ge=0, le=60, description="seconds to wait for the reading before answering: 200 with "
+                               "the result when it finishes in time, else 202 processing (default EXTRACT_WAIT_SECONDS, 45)"),
+    response: Response = None,   # type: ignore[assignment]
 ) -> dict:
     """Passports only, MRZ only. The upload is taken in and read like any other (same checks, same job, same result
     shape), but nothing except the machine-readable zone of a passport is accepted: a card, a visa, a residence permit or
     a page with no MRZ comes back failed, with a message for the applicant. POST /v1/documents/extract stays the endpoint
     for every kind of document."""
     return await extract(request, files, pipeline.PASSPORT_MRZ, consent_training, expected_nationality, expected_surname,
-                         expected_given_names, expected_document_number, expected_birth_date, expected_expiry_date, owner)
+                         expected_given_names, expected_document_number, expected_birth_date, expected_expiry_date, owner,
+                         wait, response)
 
 
 @app.post("/v1/cards/extract", status_code=202)
@@ -503,6 +532,9 @@ async def extract_card(
     expected_birth_date: str | None = Form(None, max_length=10),
     expected_expiry_date: str | None = Form(None, max_length=10),
     owner: str = Depends(security.authenticate),
+    wait: float | None = Query(None, ge=0, le=60, description="seconds to wait for the reading before answering: 200 with "
+                               "the result when it finishes in time, else 202 processing (default EXTRACT_WAIT_SECONDS, 45)"),
+    response: Response = None,   # type: ignore[assignment]
 ) -> dict:
     """Cards with no MRZ only: the printed front of a Gulf ID or of a European, UK or US residence card. The upload is
     taken in and read like any other (same checks, same job, same result shape), and no MRZ is searched for, which makes it
@@ -510,7 +542,8 @@ async def extract_card(
     applicant. Nothing printed carries a check digit, so every card read here is for a person to confirm.
     POST /v1/documents/extract stays the endpoint for every kind of document."""
     return await extract(request, files, pipeline.CARD_TEXT, consent_training, expected_nationality, expected_surname,
-                         expected_given_names, expected_document_number, expected_birth_date, expected_expiry_date, owner)
+                         expected_given_names, expected_document_number, expected_birth_date, expected_expiry_date, owner,
+                         wait, response)
 
 
 def _language(request: Request, lang: str | None) -> str:
@@ -596,15 +629,13 @@ def _own_job(job_id: str, owner: str, any_job: bool = False, request: Request | 
 
 @app.get("/v1/jobs/{job_id}")
 async def get_job(job_id: str, request: Request, owner: str = Depends(security.authenticate),
-                  wait: float = Query(0, ge=0, le=60, description="seconds to wait for the job to finish (long poll)")) -> dict:
+                  wait: float | None = Query(None, ge=0, le=60, description="seconds to wait for the job to finish (long "
+                                             "poll); default JOB_READ_WAIT_SECONDS (30), 0 answers at once")) -> dict:
     role = security.allow(request, "read", owner)
     any_job = security.may_read_any(request)
-    job = await run_in_threadpool(_own_job, job_id, owner, any_job, request)
     # Long poll: answer as soon as the job is done or failed, or after `wait` seconds, instead of being asked every second.
-    deadline = time.monotonic() + min(wait, config.long_poll_max_seconds())
-    while job.status in ("queued", "processing") and time.monotonic() < deadline:
-        await asyncio.sleep(0.25)
-        job = await run_in_threadpool(_own_job, job_id, owner, any_job, request)
+    seconds = config.job_read_wait_seconds() if wait is None else min(wait, config.long_poll_max_seconds())
+    job = await _wait_for(job_id, owner, any_job, request, seconds)
     if job.owner != owner:
         # A reviewer or administrator opening another key's job reads an applicant's data: always recorded. The owner's own
         # polling is not, since the portal asks every second or two.

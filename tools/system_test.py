@@ -88,7 +88,9 @@ class Api:
 
     def read(self, images, data=None) -> dict:
         r = self.upload(images, data)
-        assert r.status_code == 202, f"upload {r.status_code} {r.text[:200]}"
+        assert r.status_code in (200, 202), f"upload {r.status_code} {r.text[:200]}"
+        if r.json().get("status") in ("done", "failed"):     # 200: the upload waited and holds the result
+            return r.json()
         return self.wait(r.json()["jobId"])
 
 
@@ -284,7 +286,7 @@ def functional(api: Api, a) -> None:
     def _():
         r = api.upload([clear_png()], None)
         r2 = api.post("/v1/documents/extract", files=[("files", ("a.png", clear_png(), "image/png"))], headers={"X-Correlation-ID": "portal-req-123"})
-        assert r.status_code == 202 and r2.json()["correlationId"] == "portal-req-123"
+        assert r.status_code in (200, 202) and r2.json()["correlationId"] == "portal-req-123"
 
     @check(g, "training cycle: consent, correction saved, no-consent refused, purge blocks later corrections")
     def _():
@@ -410,7 +412,7 @@ def security_checks(api: Api, a) -> None:
         html = api.upload([b"<html><script>alert(1)</script></html>"], ctype="image/png")
         assert html.status_code == 415
         poly = api.upload([clear_png() + b"<script>alert(1)</script>" + b"PK\x03\x04" + b"\x00" * 100], ctype="image/png")
-        assert poly.status_code == 202                  # a valid PNG with trailing bytes is just an image: it must not crash
+        assert poly.status_code in (200, 202)           # a valid PNG with trailing bytes is just an image: it must not crash
         j = api.wait(poly.json()["jobId"])
         assert j["status"] == "done" or j["error"]["code"] in ("mrz_not_found", "invalid_image", "image_unclear")
         assert api.get("/healthz", key=None).status_code == 200
@@ -419,7 +421,7 @@ def security_checks(api: Api, a) -> None:
     def _():
         data, _, _ = make_doc("TD3", 7200)
         r = api.upload([data[: len(data) // 3]])
-        if r.status_code != 202:
+        if r.status_code not in (200, 202):
             assert r.status_code in (415, 422)
             return True
         j = api.wait(r.json()["jobId"])
