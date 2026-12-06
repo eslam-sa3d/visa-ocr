@@ -14,7 +14,7 @@ import re
 from datetime import date
 
 from . import gcc_ids
-from .countries import arabic_country_code, country_name
+from .countries import arabic_country_code, arabic_country_name, country_name
 from .textutil import HIJRI_MARGIN_DAYS, hijri_to_gregorian, normalize_arabic, to_ascii_digits
 from .validation import Flag
 
@@ -677,6 +677,7 @@ def parse_gcc_id(raw_lines: list[dict], today: date | None = None, auto_accept: 
     code = (nat.upper() if re.fullmatch(r"[A-Za-z]{3}", nat) else arabic_country_code(nat)) or _resolve_country(nat)
     doc["nationalityCode"] = code
     doc["nationalityName"] = country_name(code) if code else ""
+    doc["nationalityNameAr"] = arabic_country_name(code) if code else ""
     doc["checks"] = c.checks
     doc["fieldConfidence"] = {k: round(float(v), 3) for k, v in c.scores.items() if v is not None}
     doc["correctedFields"] = []

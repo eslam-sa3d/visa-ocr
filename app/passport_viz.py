@@ -1,6 +1,8 @@
 """Fields printed on a passport data page or a visa sticker that the MRZ does not carry (compliance matrix 1.1 and 1.2):
 
-    passport   issue date, place of issue, issuing authority, the holder's name in Arabic, the printed expiry date
+    passport   issue date, place of issue, issuing authority, place of birth, mother's name, address, profession, the
+               holder's name in Arabic, the printed expiry date. A value printed in English and Arabic is split into the
+               field (Latin script) and the same field with "Arabic" at the end (placeOfBirth, placeOfBirthArabic)
     visa       issue date, place of issue, valid from, visa type, number of entries, duration of stay
 
 They are found by their printed labels (ICAO 9303 part 4 asks for labels in the issuing state's language and in English,
@@ -29,7 +31,7 @@ LABELS = {
                  r"|datum vydani|verilis tarihi|تاريخ الاصدار|تاريخ اصدار|تاريخ الاصدا|date issued",
     "placeOfIssue": r"place of issue|lieu de delivrance|lugar de expedicion|local de emissao|luogo di rilascio"
                     r"|ausstellungsort|مكان الاصدار|محل الاصدار|issued in|delivre a|issuing post|issuing office",
-    "authority": r"\bauthority\b|autorite|autoridad|behorde|issuing authority|جهه الاصدار|جهة الاصدار|مصدر الجواز",
+    "authority": r"\bauthority\b|autorite|autoridad|behorde|issuing authority|جهه الاصدار|جهة الاصدار|سلطه الاصدار|مصدر الجواز",
     "expiryDate": r"date of expiry|expiry date|expiration date|date d.?expiration|fecha de caducidad|fecha de vencimiento"
                   r"|gultig bis|data di scadenza|تاريخ الانتهاء|تاريخ انتهاء|valid until|until|jusqu.?au",
     "validFrom": r"valid from|valable a partir|valido desde|\bfrom\b|\bdu\b",
@@ -37,6 +39,10 @@ LABELS = {
     "entries": r"number of entries|nombre d.?entrees|numero de entradas|anzahl der einreisen|\bentries\b|عدد مرات الدخول",
     "durationOfStay": r"duration of stay|duree du sejour|duracion de la estancia|dauer des aufenthalts|\bdays\b|مده الاقامه",
     "nameArabic": r"^الاسم\b|الاسم الكامل|اسم حامل",
+    "placeOfBirth": r"place of birth|lieu de naissance|lugar de nacimiento|مكان الولاده|مكان الميلاد|محل الولاده|محل الميلاد",
+    "motherName": r"mother.?s name|name of mother|nom de la mere|اسم الام",
+    "address": r"\baddress\b|\badresse\b|العنوان|محل الاقامه",
+    "profession": r"\bprofession\b|\boccupation\b|المهنه",
     "issuedOn": r"^(?:on|le)\s*(?:/\s*(?:on|le))?\s*:?$",   # Schengen: "ISSUED IN <place>" then "ON / LE <date>"
 }
 _ANY = re.compile("|".join(f"(?:{p})" for p in LABELS.values()) + r"|surname|given name|nationality|date of birth|sex\b"
@@ -78,6 +84,32 @@ def _text_value(text: str) -> str | None:
     if len(t) < 2 or len(t) > 60 or _ANY.search(_plain(t)) or re.fullmatch(r"[\d\W]+", t):
         return None
     return t.upper() if not has_arabic(t) else t
+
+
+_ARABIC_WORD = re.compile(r"[\u0621-\u065f\u0670-\u06d3]+")
+
+
+def _latin_part(text: str) -> str | None:
+    """The Latin-script part of a value printed in two scripts ("JERUSALEM القدس" -> "JERUSALEM")."""
+    t = re.sub(r"[\u0600-\u06ff\u0750-\u077f\ufb50-\ufdff\ufe70-\ufeff]+", " ", str(text))
+    t = re.sub(r"\s+", " ", t).strip(" :/-|.,")
+    if not re.search(r"[A-Za-z]{2}", t):
+        return None
+    return _text_value(t)
+
+
+def _arabic_part(text: str) -> str | None:
+    """The Arabic part of a value printed in two scripts ("JERUSALEM القدس" -> "القدس"); never a label."""
+    t = " ".join(_ARABIC_WORD.findall(str(text))).strip()           # as printed; normalised only to compare
+    plain = normalize_arabic(t).replace("ة", "ه")
+    if not t or len(t) > 60 or _ANY.search(_plain(t)) or _NOT_A_VALUE.search(plain):
+        return None
+    return t
+
+
+# Arabic words that are labels or titles on a data page, never a value of their own
+_NOT_A_VALUE = re.compile(r"^(?:جواز(?: سفر)?|سفر|الاسم|اللقب|الجنسيه|الجنس|ذكر|انثى|النوع|الرمز|رمز الدوله|رقم الجواز|تاريخ\b.*"
+                          r"|مكان\b.*|المملكه\b.*|الجمهوريه\b.*|دوله\b.*)$")
 
 
 def _entries(text: str) -> str | None:
@@ -150,7 +182,11 @@ def read(text_lines: list[dict] | None, document: dict, today: date | None = Non
             # Schengen stickers print "ISSUED IN <place> ON <date>": the date has its own short label, or sits beside the place.
             put("issueDate", page.value("issuedOn", lambda t: parse_date(t)) or page.value("placeOfIssue", lambda t: parse_date(t)))
     else:
-        put("authority", page.value("authority", _text_value))
+        fields.pop("placeOfIssue", None)                        # read again below, split by script
+        conf.pop("placeOfIssue", None)
+        for field in ("placeOfIssue", "authority", "placeOfBirth", "motherName", "address", "profession"):
+            put(field, page.value(field, _latin_part))
+            put(field + "Arabic", page.value(field, _arabic_part))
         put("nameArabic", _arabic_name(page))
     _check(out, document, today)
     _required(out, required)

@@ -311,3 +311,29 @@ def arabic_country_code(text: str) -> str:
     from .textutil import normalize_arabic
     t = normalize_arabic(text or "").strip()
     return ARABIC_COUNTRIES.get(t) or ARABIC_COUNTRIES.get(text.strip(), "")
+
+
+# The 22 member states of the League of Arab States (ISO alpha-3). Their passports print the holder's details in Arabic too.
+ARAB_STATES = frozenset({"DZA", "BHR", "COM", "DJI", "EGY", "IRQ", "JOR", "KWT", "LBN", "LBY", "MRT", "MAR", "OMN", "PSE",
+                         "QAT", "SAU", "SOM", "SDN", "SYR", "TUN", "ARE", "YEM"})
+
+# Country names in Arabic, by ISO alpha-3 code: every Arab state and the nationalities most often seen in the Gulf.
+ARABIC_NAMES = {
+    "DZA": "الجزائر", "BHR": "البحرين", "COM": "جزر القمر", "DJI": "جيبوتي", "EGY": "مصر", "IRQ": "العراق",
+    "JOR": "الأردن", "KWT": "الكويت", "LBN": "لبنان", "LBY": "ليبيا", "MRT": "موريتانيا", "MAR": "المغرب",
+    "OMN": "عُمان", "PSE": "فلسطين", "QAT": "قطر", "SAU": "المملكة العربية السعودية", "SOM": "الصومال",
+    "SDN": "السودان", "SYR": "سوريا", "TUN": "تونس", "ARE": "الإمارات العربية المتحدة", "YEM": "اليمن",
+    "IND": "الهند", "PAK": "باكستان", "BGD": "بنغلاديش", "PHL": "الفلبين", "IDN": "إندونيسيا", "NPL": "نيبال",
+    "LKA": "سريلانكا", "ETH": "إثيوبيا", "ERI": "إريتريا", "KEN": "كينيا", "UGA": "أوغندا", "NGA": "نيجيريا",
+    "TUR": "تركيا", "IRN": "إيران", "AFG": "أفغانستان", "CHN": "الصين", "GBR": "المملكة المتحدة",
+    "USA": "الولايات المتحدة", "TCD": "تشاد", "CMR": "الكاميرون", "GHA": "غانا", "FRA": "فرنسا", "DEU": "ألمانيا",
+}
+
+
+def arabic_country_name(code: str) -> str:
+    """The country's name in Arabic from its MRZ code (for example JOR -> الأردن); empty when not listed."""
+    return ARABIC_NAMES.get((code or "").strip("<").upper(), "")
+
+
+def is_arab_state(code: str) -> bool:
+    return (code or "").strip("<").upper() in ARAB_STATES

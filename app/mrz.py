@@ -13,7 +13,7 @@ global baseline for passport extraction.
 from __future__ import annotations
 
 from . import icao9303
-from .countries import country_name
+from .countries import arabic_country_name, country_name
 
 import re
 from itertools import combinations
@@ -92,11 +92,13 @@ class MrzResult:
             "typeCode": self.type_code,
             "issuingState": self.issuing_state,
             "issuingStateName": country_name(self.issuing_state),
+            "issuingStateNameAr": arabic_country_name(self.issuing_state),
             "surname": self.surname,
             "givenNames": self.given_names,
             "documentNumber": self.document_number,
             "nationality": self.nationality,
             "nationalityName": country_name(self.nationality),
+            "nationalityNameAr": arabic_country_name(self.nationality),
             "birthDate": self.birth_date,
             "sex": self.sex,
             "expiryDate": self.expiry_date,

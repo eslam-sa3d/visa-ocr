@@ -174,6 +174,8 @@ def printed_fields_required() -> list[str]:
     return [f.strip() for f in os.environ.get("PRINTED_FIELDS_REQUIRED", "").split(",") if f.strip()]
 def printed_fields_seconds() -> float: return max(0.0, _float("PRINTED_FIELDS_SECONDS", 8.0))
 def printed_fields_enabled() -> bool: return _flag("PRINTED_FIELDS", True)
+# Passports and cards of Arab states: read the page in Arabic too when the readers gave no Arabic text (ARABIC_PRINTED_FIELDS=0: off)
+def arabic_printed_fields() -> bool: return _flag("ARABIC_PRINTED_FIELDS", True)
 
 
 # Face comparison (POST /v1/faces/compare, app/face_match.py). Off until the programme has settled consent, retention and the

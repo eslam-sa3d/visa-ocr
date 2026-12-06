@@ -12,6 +12,8 @@ import traceback
 
 from . import acceptance, config, passport_viz, quality, timing
 from .uploads import shrink_for_ocr
+from .countries import is_arab_state
+from .textutil import has_arabic
 from .engines import EngineUnavailable, get_engine_by_name
 from .engines.base import Engine, EngineOutput
 from .mrz import MrzError, check_score, parse_mrz, plausible_reading, second_mrz
@@ -196,6 +198,7 @@ def _fill_from_second_reader(result: dict, images: list[bytes], engine_name: str
         return result
     if "nationality" in filled:
         doc["nationalityCode"], doc["nationalityName"] = sdoc.get("nationalityCode", ""), sdoc.get("nationalityName", "")
+        doc["nationalityNameAr"] = sdoc.get("nationalityNameAr", "")
     result["flags"] = [f for f in result["flags"] if not (f["code"].endswith("_not_found") and f["code"].split("_")[0] in filled)]
     # The first reading was validated before these values existed, so validate them now. With auto-accept on, a filled field
     # always reaches a person: it came from a second reader and nothing else confirms it.
@@ -482,16 +485,20 @@ def _read_printed_fields(job: _Job, result: dict) -> None:
     if not config.printed_fields_enabled():
         return
     lines = job.text_lines
-    if not lines and config.printed_fields_required() and config.printed_fields_seconds() > 0:
-        # The quick path read only the MRZ. The programme requires printed fields, so the page is read once more for them.
+    doc = result.get("document") or {}
+    # A passport of an Arab state prints the holder's details in Arabic too. When the readers gave no Arabic text (the quick
+    # path read the MRZ only, or read English only), the page is read once more in Arabic and English for them.
+    arab = config.arabic_printed_fields() and (is_arab_state(doc.get("issuingState", "")) or is_arab_state(doc.get("nationality", "")))
+    no_arabic = not any(has_arabic(str(l.get("text", ""))) for l in lines or [] if isinstance(l, dict))
+    if ((not lines and config.printed_fields_required()) or (arab and no_arabic)) and config.printed_fields_seconds() > 0:
         try:
             from .engines.tesseract_text import read_text_lines
             with timing.step("printedFields"):
-                lines = read_text_lines(job.images, budget_seconds=config.printed_fields_seconds())
+                again = read_text_lines(job.images, budget_seconds=config.printed_fields_seconds())
+            lines = (lines or []) + (again or [])
         except Exception as exc:  # noqa: BLE001 - the MRZ reading stands; the missing fields are flagged below
             log.info("printed fields: the page could not be read again: %s", type(exc).__name__)
-            lines = None
-    printed = passport_viz.read(lines, result.get("document") or {})
+    printed = passport_viz.read(lines or None, doc)
     result["printed"] = {k: v for k, v in printed.items() if k != "flags"}
     result.setdefault("flags", []).extend(printed["flags"])
     if any(f.get("severity") == "error" for f in printed["flags"]):

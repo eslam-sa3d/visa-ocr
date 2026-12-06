@@ -23,6 +23,17 @@ Breaking change to the upload answer, made before any portal was integrated. The
   `CORRECTIONS_PER_MIN`. The service no longer keeps uploaded images for training; `TRAINING_STORE_DIR` holds only what
   an earlier version saved, until `TRAINING_RETENTION_DAYS`. The `reviewer` key role keeps only MRZ text parsing.
 
+### Added
+- Arabic details of passports from Arab states. `result.printed.fields` now also holds `placeOfBirth`, `motherName`,
+  `address` and `profession`, and every passport field printed in English and Arabic comes as two fields: the Latin value
+  and the Arabic one (`placeOfBirth` and `placeOfBirthArabic`, `authority` and `authorityArabic`, `placeOfIssue` and
+  `placeOfIssueArabic`). For a passport whose issuing state or nationality is one of the 22 Arab League states, the page
+  is read again in Arabic and English when the readers gave no Arabic text (`ARABIC_PRINTED_FIELDS`, on by default;
+  within `PRINTED_FIELDS_SECONDS`, 8 s). Printed values are never used to accept a document.
+- `document.issuingStateNameAr` and `document.nationalityNameAr`: the country in Arabic, from the MRZ code (cards:
+  `nationalityNameAr`).
+- `tools/diagnose_image.py`: why one image failed, offline, without printing personal values.
+
 ### Other changes
 - OpenShift Route timeout raised to 120 s (above the 85 s wait).
 - Test tools, the system test and both release proofs expect the direct answer; the production proof compares the
