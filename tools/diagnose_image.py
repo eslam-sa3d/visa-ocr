@@ -97,6 +97,18 @@ def main(path: str, route: str = "passport") -> int:
         except Exception as exc:  # noqa: BLE001 - report and go on with the next reader
             print(f"{name}: error {type(exc).__name__}")
 
+    if bands and not bands[0].quarter:
+        try:
+            paddle = get_engine_by_name("paddle-ocr")
+            for enlarge in (2.0, 3.0, 4.0):
+                got = paddle.read_region(work, list(bands[0].box), enlarge=enlarge)
+                print(f"paddle-ocr on the MRZ band x{enlarge:.0f}: " + ("; ".join(
+                    f"({len(t)}, score {sc:.2f}) {_mask(t)}" for t, sc in got) or "nothing read"))
+        except EngineUnavailable:
+            pass
+        except Exception as exc:  # noqa: BLE001
+            print(f"paddle-ocr on the MRZ band: error {type(exc).__name__}")
+
     from fastapi.testclient import TestClient
     import app.main as m
     r = TestClient(m.app).post(ROUTES[route], files=[("files", (Path(path).name, raw, "application/octet-stream"))])
