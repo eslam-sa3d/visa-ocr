@@ -34,7 +34,7 @@ BEFORE YOU START
      python3 production/make_keys.py /etc/visa-ocr --owner <that uid>
    This writes /etc/visa-ocr/keys.json (digests only) and /etc/visa-ocr/data.key, and PRINTS three API keys once:
      portal  (uploader)  upload documents; each answer holds its result  -> give to the portal team
-     review  (reviewer)  no API call since 2.0.0 (keep it unused, or delete it from keys.json)
+     review  (reviewer)  MRZ text parsing only since 2.0.0 (keep it unused, or delete it from keys.json)
      ops     (admin)     list models
    Store the keys and data.key in your key management system. Keys expire after a year (--expires YYYY-MM-DD to change);
    to rotate, add the new entry to keys.json before removing the old one.

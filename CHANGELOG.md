@@ -21,7 +21,7 @@ Breaking change to the upload answer, made before any portal was integrated. The
 - `GET /v1/jobs/{id}` (and its `?wait=`), `JOB_READ_WAIT_SECONDS`, `LONG_POLL_MAX_SECONDS`.
 - `POST /v1/jobs/{id}/corrections`, the `consent_training` upload field, the corrections panel on the test page and
   `CORRECTIONS_PER_MIN`. The service no longer keeps uploaded images for training; `TRAINING_STORE_DIR` holds only what
-  an earlier version saved, until `TRAINING_RETENTION_DAYS`. The `reviewer` key role has no call of its own.
+  an earlier version saved, until `TRAINING_RETENTION_DAYS`. The `reviewer` key role keeps only MRZ text parsing.
 
 ### Other changes
 - OpenShift Route timeout raised to 120 s (above the 85 s wait).

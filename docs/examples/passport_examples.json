@@ -20,10 +20,8 @@
   "response": {
    "status": 200,
    "body": {
-    "jobId": "4de364b66461477f8eba5e9fff20f4f9",
     "correlationId": "APP-2026-000123",
     "status": "done",
-    "createdAt": "2026-12-06T07:08:49.100414+00:00",
     "result": {
      "document": {
       "format": "TD3",
@@ -82,9 +80,8 @@
       "tesseract": true,
       "rapidocr": true,
       "seconds": {
-       "tesseract": 0.25,
-       "rapidocr": 0.31,
-       "pageText": 0.48
+       "tesseract": 0.81,
+       "rapidocr": 1.76
       },
       "agree": "fields: documentNumber, nationality, sex, issuingState, documentType, names",
       "differences": [
@@ -107,14 +104,13 @@
       "fields": {},
       "confidence": {},
       "reviewRequired": true,
-      "status": "none_found"
+      "status": "not_read"
      },
      "timings": {
       "clarityCheck": 0.02,
-      "quickLook": 2.06,
-      "paddle": 0.0,
-      "readers": 2.85,
-      "total": 2.88
+      "quickLook": 1.82,
+      "readers": 1.82,
+      "total": 1.84
      }
     },
     "error": null
@@ -141,10 +137,8 @@
   "response": {
    "status": 200,
    "body": {
-    "jobId": "f9bb765573614468aa5896cba7d2b864",
     "correlationId": "APP-2026-000123",
     "status": "done",
-    "createdAt": "2026-12-06T07:08:52.297633+00:00",
     "result": {
      "document": {
       "format": "TD3",
@@ -209,8 +203,8 @@
       "tesseract": true,
       "rapidocr": true,
       "seconds": {
-       "rapidocr": 0.28,
-       "tesseract": 0.35
+       "rapidocr": 0.25,
+       "tesseract": 0.33
       },
       "agree": "fields: documentNumber, nationality, sex, issuingState, documentType, names",
       "differences": [
@@ -237,9 +231,9 @@
      },
      "timings": {
       "clarityCheck": 0.02,
-      "quickLook": 0.4,
-      "readers": 0.4,
-      "total": 0.42
+      "quickLook": 0.38,
+      "readers": 0.38,
+      "total": 0.4
      }
     },
     "error": null
@@ -312,10 +306,8 @@
   "response": {
    "status": 200,
    "body": {
-    "jobId": "2775a2cf65514b7a8dfb89116b973cc0",
     "correlationId": "APP-2026-000123",
     "status": "failed",
-    "createdAt": "2026-12-06T07:08:53.208539+00:00",
     "result": null,
     "error": {
      "code": "not_a_passport",

@@ -48,7 +48,7 @@ def main() -> int:
     print("Give each key to its owner now and store it in your key management system. They are not saved anywhere else:\n")
     for name, role, key in shown:
         print(f"  {name:<7} role {role:<9} X-API-Key: {key}")
-    print("\nportal: sends documents and reads its own results.  review: corrections.  ops: models and maintenance.")
+    print("\nportal: sends documents; each answer holds its result.  review: MRZ text parsing only.  ops: models and maintenance.")
     return 0
 
 

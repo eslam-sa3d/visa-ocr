@@ -12,7 +12,7 @@ their own jobs. For separate duties list the keys in a JSON file and set API_KEY
      {"name": "ops",       "sha256": "<hex digest>",            "role": "admin", "expires": "2027-01-31"}]
 
     uploader   upload documents (the answer holds the result), parse MRZ text
-    reviewer   no call of its own since 2.0.0 (corrections were removed); kept so existing key files still load
+    reviewer   parse MRZ text only (2.0.0 removed corrections and job reads); kept so existing key files still load
     admin      list models and their status
     full       everything above on its own jobs (the single-key set-up)
 
