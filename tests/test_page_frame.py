@@ -1,6 +1,8 @@
 """Data-page layouts measured from the MRZ (app/page_frame.py) and the enlarged Arabic reading of a state's spots.
 All values are fictional."""
 import json
+
+import numpy as np
 from datetime import date
 
 from app import page_frame, passport_viz, pipeline
@@ -104,3 +106,19 @@ def test_an_mrz_line_cut_into_pieces_with_misread_fillers_is_still_found():
     f = page_frame.find_frame([_line("ARAB REPUBLIC OF EGYPT", 100, 300, 600), a, b], [L1, L2])
     assert f is not None and abs(f.scale - 10.0) < 0.05          # 100 to 1218 px is the whole 44-place line
     assert page_frame.why_no_frame([_line("NOTHING", 0, 0, 900)], [L1, L2]) == "MRZ line not among page lines"
+
+
+def test_the_printed_name_is_not_taken_for_the_mrz_line():
+    # the holder's name printed on the page holds letters of the MRZ's first line; the MRZ row covers far more of it
+    lines = [_line("NOUR SAMI TAMER KAMAL", 300, 500, 150, 20), _line(L1, 100, 900, 1118, 40), _line(L2, 100, 950, 1118, 40)]
+    f = page_frame.find_frame(lines, [L1, L2])
+    assert f is not None and abs(f.scale - 10.0) < 0.05 and f.to_mm(100, 900) == (0.0, 0.0)
+    assert page_frame.find_frame([_line("NOUR SAMI TAMER KAMAL", 300, 500, 150, 20)], [L1, L2]) is None
+
+
+def test_the_reading_direction_is_seen_from_the_probabilities():
+    from app.engines.paddle_ocr import _flipped
+    chars = ["<blank>", "ا", "ب", "ت"]
+    m = np.zeros((3, 4))
+    m[0, 1] = m[1, 2] = m[2, 3] = 1.0                     # left to right: ا ب ت
+    assert _flipped(m, chars, "تبا") and not _flipped(m, chars, "ابت")

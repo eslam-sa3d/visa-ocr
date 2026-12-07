@@ -115,6 +115,19 @@ class _ProbsCapture:
         return self.op(pred, *args, **kwargs)
 
 
+def _flipped(probs, characters: list[str], text: str) -> bool:
+    """True when the text a decoder gave is its probabilities' reading reversed."""
+    from difflib import SequenceMatcher
+    from .. import ctc
+    try:
+        raw = ctc.greedy(probs, characters)
+    except Exception:  # noqa: BLE001
+        return False
+    plain = "".join(str(text).split())
+    raw = "".join(raw.split())
+    return SequenceMatcher(None, raw[::-1], plain).ratio() > SequenceMatcher(None, raw, plain).ratio()
+
+
 def capture_probs(recogniser) -> _ProbsCapture | None:
     """Puts a _ProbsCapture in front of a PaddleOCR recogniser's CTC decoder. None when it is not where expected (another
     PaddleOCR version): the readings are then simply not steered by the known words."""
@@ -645,10 +658,9 @@ class PaddleOcrEngine:
             out.sort(key=lambda t: t[2])            # right to left
         # the recogniser's per-slice probabilities of each piece, in the same order, with its characters (app/ctc.py)
         chars = list(getattr(cap, "character", []) or []) if cap is not None else []
-        # Arabic is read left to right, slice by slice, and the decoder then reverses the text: words compared with the
-        # probabilities must be reversed the same way
-        flipped = bool(getattr(getattr(cap, "op", None), "reverse", False))
-        self.last_probs = [(p, chars, flipped) if p is not None and chars else None for *_, p in out]
+        # The probabilities run left to right across the line. Whether the decoder then reversed the text (Arabic is
+        # written right to left) is seen by comparing its text with the probabilities' own reading.
+        self.last_probs = [(p, chars, _flipped(p, chars, t)) if p is not None and chars else None for t, _, _, p in out]
         return [(t, sc) for t, sc, _, _ in out]
 
     def mrz_retries(self, images: list[bytes], straighten: bool = True) -> tuple[list[str] | None, float | None]:

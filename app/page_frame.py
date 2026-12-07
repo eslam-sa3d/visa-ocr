@@ -104,21 +104,22 @@ def _frame(text_lines, mrz_lines) -> tuple[Frame | None, str]:
     first = _letters(mrz_lines[0])
     if len(first) < 10:
         return None, "MRZ line too short"
-    best, score = None, 0.0
+    # A line printed on the page can hold some of the same letters (the holder's name is in the MRZ's first line too): the
+    # MRZ row is the one whose pieces, joined, cover most of the first line, in order.
+    best_row, coverage = None, 0.0
     for line in text_lines:
-        if not isinstance(line, dict) or line.get("box") is None:
+        if not isinstance(line, dict) or line.get("box") is None or len(_letters(line.get("text", ""))) < 6:
             continue
-        piece = _letters(line.get("text", ""))
-        if len(piece) < 6:
-            continue
-        # how much of this piece is part of the MRZ's first line
-        m = SequenceMatcher(None, piece, first, autojunk=False)
-        s = sum(b.size for b in m.get_matching_blocks()) / len(piece)
-        if s > score:
-            best, score = line, s
-    if best is None or score < 0.8:
+        row = _row_pieces(text_lines, line)
+        joined = "".join(_letters(l.get("text", "")) for l in row)
+        m = SequenceMatcher(None, joined, first, autojunk=False)
+        c = sum(b.size for b in m.get_matching_blocks()) / len(first)
+        if c > coverage:
+            best_row, coverage = row, c
+    if best_row is None or coverage < 0.6:
         return None, "MRZ line not among page lines"
-    row = [l for l in _row_pieces(text_lines, best) if len(_letters(l.get("text", ""))) >= 1]
+    row = best_row
+    best = row[0]
     corners = [p for l in row for p in _corners(l["box"])]
     left = min(row, key=lambda l: min(p[0] for p in _corners(l["box"])))
     right = max(row, key=lambda l: max(p[0] for p in _corners(l["box"])))
