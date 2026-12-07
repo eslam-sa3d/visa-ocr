@@ -47,7 +47,8 @@ def register(reg: Registry, info: ModelInfo, activate: bool, force: bool, replac
         info.sha256 = dir_sha256(folder)
 
         if activate:
-            current = next((m for m in models if m.active and m.task == info.task and m.lang == info.lang), None)
+            current = next((m for m in models if m.active and m.task == info.task and m.lang == info.lang
+                            and not m.engine), None)
             old_cer = (current.metrics or {}).get("cer") if current else None
             new_cer = (info.metrics or {}).get("cer")
             if current and not force:
@@ -62,9 +63,9 @@ def register(reg: Registry, info: ModelInfo, activate: bool, force: bool, replac
                         f"({current.id}). Use --force to override.")
             for m in models:
                 if m.task == info.task and m.lang == info.lang:
-                    if m.active:
+                    if m.active and not m.engine:
                         info.replaced = m.id
-                    m.active = False
+                    m.active = False        # an ONNX copy of the model replaced is stale too: convert the new one again
             info.active = True
         reg.save(models + [info])
         audit.event("model_registered", model=info.id, task=info.task, lang=info.lang, active=info.active, replaced=info.replaced,
@@ -87,7 +88,9 @@ def activate_existing(reg: Registry, model_id: str) -> tuple[str, str]:
         previous = ""
         for m in models:
             if m.active and m.task == target.task and m.lang == target.lang:
-                previous, m.active = m.id, False
+                if not m.engine:
+                    previous = m.id
+                m.active = False
         target.active, target.replaced = True, previous
         reg.save(models)
         audit.event("model_activated", model=target.id, task=target.task, lang=target.lang, replaced=previous)

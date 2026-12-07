@@ -275,6 +275,27 @@ def _fix_doc_code(line: str, line_no: int, st: _State, card: bool = False) -> st
     return "".join(chars)
 
 
+def _fix_states(la: str, pa: int, lb: str, pb: int, st: _State) -> tuple[str, str]:
+    """The issuing state (la[pa:pa+3]) and the nationality (lb[pb:pb+3]). No check digit covers either, and on most
+    passports they are the same. When one is not a country code at all and is a misreading of the other (at most two
+    letters differ and the first is the same: FAM for FRA), it is set to the other. The change is listed; the field then
+    needs other evidence (the printed page, the form) to be confirmed, never the readers' agreement on what they read."""
+    from .countries import COUNTRIES
+    a, b = la[pa:pa + 3], lb[pb:pb + 3]
+    valid_a, valid_b = a.rstrip(FILLER) in COUNTRIES, b.rstrip(FILLER) in COUNTRIES
+    if valid_a == valid_b or len(a) < 3 or len(b) < 3:
+        return la, lb
+    wrong, right = (a, b) if valid_b else (b, a)
+    diffs = sum(1 for x, y in zip(wrong, right) if x != y)
+    if not (diffs == 1 or (diffs == 2 and wrong[0] == right[0])):
+        return la, lb
+    if valid_b:
+        st.corrected.append(f"issuingState:{a}->{b} (not a country code; the nationality)")
+        return la[:pa] + b + la[pa + 3:], lb
+    st.corrected.append(f"nationality:{b}->{a} (not a country code; the issuing state)")
+    return la, lb[:pb] + a + lb[pb + 3:]
+
+
 def _tidy_names(line: str, start: int, line_no: int, st: _State) -> str:
     """After the last name there are only fillers. A few stray letters inside that run are misread fillers."""
     field_ = line[start:]
@@ -371,6 +392,7 @@ def _parse_td3(lines: list[str], today: date) -> MrzResult:
     st = _State()
     l1 = _tidy_names(_fix_alpha(_fix_doc_code(lines[0], 1, st), 2, 44, 1, st), 5, 1, st)
     l2 = _fix_alpha(_fix(lines[1], [*_TWO_LINE_NUMERIC, 42, 43], 2, st), 10, 13, 2, st)
+    l1, l2 = _fix_states(l1, 2, l2, 10, st)
     l2 = l2[:0] + _repair_field(l2[0:9], l2[9], "documentNumber", st) + l2[9:]
     if l2[42].isdigit():
         l2 = l2[:28] + _repair_field(l2[28:42], l2[42], "optionalData", st) + l2[42:]
@@ -387,6 +409,7 @@ def _parse_mrva(lines: list[str], today: date) -> MrzResult:
     st = _State()
     l1 = _tidy_names(_fix_alpha(_fix_doc_code(lines[0], 1, st), 2, 44, 1, st), 5, 1, st)
     l2 = _fix_alpha(_fix(lines[1], _TWO_LINE_NUMERIC, 2, st), 10, 13, 2, st)
+    l1, l2 = _fix_states(l1, 2, l2, 10, st)
     l2 = _repair_field(l2[0:9], l2[9], "documentNumber", st) + l2[9:]
     f = _two_line_common(l2, st, today)
     surname, given = _split_names(l1[5:44])
@@ -399,6 +422,7 @@ def _parse_td2(lines: list[str], today: date) -> MrzResult:
     st = _State()
     l1 = _tidy_names(_fix_alpha(_fix_doc_code(lines[0], 1, st), 2, 36, 1, st), 5, 1, st)
     l2 = _fix_alpha(_fix(lines[1], [*_TWO_LINE_NUMERIC, 35], 2, st), 10, 13, 2, st)
+    l1, l2 = _fix_states(l1, 2, l2, 10, st)
     overflowed = l2[9] == FILLER
     doc_no, chk, opt = _overflow(l2[0:9], l2[9], l2[28:35])
     if chk.isdigit():
@@ -422,6 +446,7 @@ def _parse_mrvb(lines: list[str], today: date) -> MrzResult:
     st = _State()
     l1 = _tidy_names(_fix_alpha(_fix_doc_code(lines[0], 1, st), 2, 36, 1, st), 5, 1, st)
     l2 = _fix_alpha(_fix(lines[1], _TWO_LINE_NUMERIC, 2, st), 10, 13, 2, st)
+    l1, l2 = _fix_states(l1, 2, l2, 10, st)
     l2 = _repair_field(l2[0:9], l2[9], "documentNumber", st) + l2[9:]
     f = _two_line_common(l2, st, today)
     surname, given = _split_names(l1[5:36])
@@ -435,6 +460,7 @@ def _parse_td1(lines: list[str], today: date) -> MrzResult:
     l1 = _fix_alpha(_fix_doc_code(_fix(lines[0], [14], 1, st), 1, st, card=True), 2, 5, 1, st)
     l2 = _fix_alpha(_fix(lines[1], [*range(0, 7), *range(8, 15), 29], 2, st), 15, 18, 2, st)
     l3 = _tidy_names(_fix_alpha(lines[2], 0, 30, 3, st), 0, 3, st)
+    l1, l2 = _fix_states(l1, 2, l2, 15, st)
 
     doc_no, chk, opt1 = _overflow(l1[5:14], l1[14], l1[15:30])
     if chk.isdigit():

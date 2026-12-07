@@ -284,6 +284,7 @@ class MrzParseRequest(BaseModel):
     expected_document_number: str | None = Field(None, max_length=30)
     expected_birth_date: str | None = Field(None, max_length=10, description="YYYY-MM-DD")
     expected_expiry_date: str | None = Field(None, max_length=10, description="YYYY-MM-DD")
+    expected_sex: str | None = Field(None, max_length=1, description="M, F or X")
 
 
 def _applicant(**kw) -> Applicant:
@@ -303,7 +304,8 @@ def mrz_parse(body: MrzParseRequest, request: Request, owner: str = Depends(secu
         raise HTTPException(status_code=422, detail={"code": "mrz_unsupported", "message": str(exc)})
     applicant = _applicant(nationality=body.expected_nationality, surname=body.expected_surname,
                            given_names=body.expected_given_names, document_number=body.expected_document_number,
-                           birth_date=body.expected_birth_date, expiry_date=body.expected_expiry_date)
+                           birth_date=body.expected_birth_date, expiry_date=body.expected_expiry_date,
+                           sex=body.expected_sex)
     a_flags, _ = compare_applicant(result["document"], applicant)
     result["flags"] += [f.to_dict() for f in a_flags]
     result["needsReview"] = any(f["severity"] == "error" for f in result["flags"])
@@ -395,6 +397,8 @@ async def extract(
     expected_expiry_date: str | None = Form(None, max_length=10),
     expected_name_arabic: str | None = Form(None, max_length=150, description="the applicant's full name in Arabic, as "
                                             "typed on the form: compared with the Arabic name printed on the page"),
+    expected_sex: str | None = Form(None, max_length=1, description="M, F or X as on the form: confirms the MRZ's sex, "
+                                    "which no check digit covers"),
     owner: str = Depends(security.authenticate),
 ) -> dict:
     security.limiter.check(security.client_id(request, owner))
@@ -443,7 +447,8 @@ async def extract(
                                           "retake": quality.retake(clarity.issues), "quality": clarity.to_dict()})
         applicant = _applicant(nationality=expected_nationality, surname=expected_surname, given_names=expected_given_names,
                                document_number=expected_document_number, birth_date=expected_birth_date,
-                               expiry_date=expected_expiry_date, name_arabic=expected_name_arabic)
+                               expiry_date=expected_expiry_date, name_arabic=expected_name_arabic,
+                               sex=expected_sex)
         if getattr(store, "queue", False):
             store.submit(job.id, images, doc_type_hint, worker.applicant_dict(applicant))
         else:
@@ -500,6 +505,8 @@ async def extract_passport(
     expected_expiry_date: str | None = Form(None, max_length=10),
     expected_name_arabic: str | None = Form(None, max_length=150, description="the applicant's full name in Arabic, as "
                                             "typed on the form: compared with the Arabic name printed on the page"),
+    expected_sex: str | None = Form(None, max_length=1, description="M, F or X as on the form: confirms the MRZ's sex, "
+                                    "which no check digit covers"),
     owner: str = Depends(security.authenticate),
 ) -> dict:
     """Passports only, MRZ only. The upload is taken in and read like any other (same checks, same job, same result
@@ -508,7 +515,7 @@ async def extract_passport(
     for every kind of document."""
     return await extract(request, files, pipeline.PASSPORT_MRZ, expected_nationality, expected_surname,
                          expected_given_names, expected_document_number, expected_birth_date, expected_expiry_date,
-                         expected_name_arabic, owner)
+                         expected_name_arabic, expected_sex, owner)
 
 
 @app.post("/v1/cards/extract", responses=_UPLOAD_ANSWERS)
@@ -523,6 +530,8 @@ async def extract_card(
     expected_expiry_date: str | None = Form(None, max_length=10),
     expected_name_arabic: str | None = Form(None, max_length=150, description="the applicant's full name in Arabic, as "
                                             "typed on the form: compared with the Arabic name printed on the page"),
+    expected_sex: str | None = Form(None, max_length=1, description="M, F or X as on the form: confirms the MRZ's sex, "
+                                    "which no check digit covers"),
     owner: str = Depends(security.authenticate),
 ) -> dict:
     """Cards with no MRZ only: the printed front of a Gulf ID or of a European, UK or US residence card. The upload is
@@ -532,7 +541,7 @@ async def extract_card(
     POST /v1/documents/extract stays the endpoint for every kind of document."""
     return await extract(request, files, pipeline.CARD_TEXT, expected_nationality, expected_surname,
                          expected_given_names, expected_document_number, expected_birth_date, expected_expiry_date,
-                         expected_name_arabic, owner)
+                         expected_name_arabic, expected_sex, owner)
 
 
 def _language(request: Request, lang: str | None) -> str:

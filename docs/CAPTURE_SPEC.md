@@ -57,7 +57,10 @@ whether the photo is worth sending.
 - One data page per upload (`POST /v1/passports/extract`). A scan: PDF or image at 300 dpi.
 - Send what the applicant typed on the form, so TrueZone can confirm what no check digit covers: `expected_surname`,
   `expected_given_names`, `expected_nationality`, `expected_document_number`, `expected_birth_date`,
-  `expected_expiry_date` and, for passports with Arabic print, `expected_name_arabic`.
+  `expected_expiry_date`, `expected_sex` and, for passports with Arabic print, `expected_name_arabic`. On 230 real
+  passports, the form's names, nationality, number and sex would have let 174 of the 213 with every check digit passing
+  through without a person, against 68 without the form (71 of the 174 are expired test passports: read correctly,
+  refused by policy).
 
 ## 6. Answers to act on
 

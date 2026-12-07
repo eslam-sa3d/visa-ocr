@@ -90,7 +90,9 @@ def enforce(result: dict) -> dict:
     broken = failed_rules(result)
     if broken:
         result["needsReview"] = True
-        result.setdefault("flags", []).append({
+        if not isinstance(result.get("flags"), list):
+            result["flags"] = []                    # a result of an unexpected shape still gets its flag
+        result["flags"].append({
             "code": "acceptance_rule_failed", "severity": "error",
             "message": "A result accepted by the readers broke an acceptance rule: " + ", ".join(broken)
                        + ". A person must check it."})

@@ -13,6 +13,19 @@ Measured on 230 real passports on the build Mac (96 of them Tunisian): median 9.
 Arabic name found on 78 Tunisian passports (58 before), place of birth in Arabic on 41 (5 before), authority on 9 (2).
 
 ### Added
+- `expected_sex` on the upload calls and `/v1/mrz/parse`: the form confirms the MRZ's sex, which no check digit covers
+  (on 230 real passports, 47 went to review only for it); a different one raises `applicant_sex_mismatch`.
+- A misread issuing-state or nationality code (no country code at all, at most two letters off the other one, FAM for
+  FRA) is set to the other and listed in `correctedFields`; it is then confirmed only by the printed page or the form,
+  never by the readers' agreement on what they read. On 230 real passports about 28 went to review for this.
+- `mrz_name_letters_removed` becomes a warning when the form or the printed page has the name as cleaned.
+- `tools/read_folder.py`: a production view in the summary (accepted once the form is sent, expired counted apart,
+  what is left for a person and why), and `--with-form labels.json` to read with the confirmed values as the form.
+- `PADDLE_ENGINE=onnxruntime` with `tools/make_onnx_models.py`: PaddleOCR's models run by ONNX Runtime, each converted
+  copy registered and checksummed; PaddlePaddle stays the default. `tools/speed_check.py --only current,onnx` measures it.
+- Arabic values steered by known words (`ARABIC_LEXICON_DECODING`, `app/ctc.py`): the reader's own letter probabilities
+  pick a known place, profession or military status when it hesitated between look-alike letters.
+  `tools/check_paddle_hooks.py` shows whether this PaddleOCR version gives the probabilities.
 - `expected_name_arabic` on the upload calls: the Arabic name typed on the form is compared with the one printed on the
   page; it confirms it, puts right one or two misread letters per word, or raises `applicant_arabic_name_mismatch`.
   The test page has the field.

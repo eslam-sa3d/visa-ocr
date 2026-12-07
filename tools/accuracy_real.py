@@ -102,7 +102,8 @@ def run(folder: Path, engine_name: str | None = None, with_form: bool = False, l
         # --with-form: what the portal does in production, sending what the applicant typed. Fields no check digit covers
         # (name, nationality) are then confirmed by the form instead of waiting for a person.
         form = Applicant(surname=truth.get("surname"), given_names=truth.get("givenNames"), nationality=truth.get("nationality"),
-                         document_number=truth.get("documentNumber"), name_arabic=truth.get("nameArabic")) if with_form else Applicant()
+                         document_number=truth.get("documentNumber"), name_arabic=truth.get("nameArabic"),
+                         sex=truth.get("sex")) if with_form else Applicant()
         status, result = pipeline.run([(folder / name).read_bytes()], truth.get("hint"), form, engine)
         kind = truth.get("type", "document")
         types[kind]["documents"] += 1

@@ -559,6 +559,24 @@ def _spot(line: dict) -> list[float]:
     return [min(xs) - h, min(ys) - 0.35 * h, max(xs) + h, max(ys) + 0.35 * h]
 
 
+def _steer_by_known_words(field: str, pieces: list, probs: list | None) -> str | None:
+    """For a field whose values come from a list (place, profession, military status): the known value that the Arabic
+    reader's own letter probabilities make nearly as likely as what it read (app/ctc.py). Only for a value read as one
+    piece: the probabilities of one line say nothing about a value split over two."""
+    kind = arabic_fix._FIELD_KIND.get(field)
+    if kind not in ("place", "profession", "military") or len(pieces) != 1 or not probs or not probs[0]:
+        return None
+    if arabic_fix.fix_value(field, pieces[0][0])[1] == "known":
+        return None                                 # read as a known value already
+    from . import ctc
+    matrix, characters, flipped = probs[0]
+    known = list(arabic_fix._vocab(kind)[0].values())
+    found = ctc.best_known(matrix, characters, [k[::-1] for k in known] if flipped else known)
+    if not found:
+        return None
+    return found[0][::-1] if flipped else found[0]
+
+
 def _take(printed: dict, field: str, other: str, score: float, way: str, doc: dict) -> bool:
     """Keeps another reading of an Arabic value when the lists or the MRZ support it better, or when the value was missing
     and the reading fits the field. True when it was kept."""
@@ -606,7 +624,9 @@ def _read_arabic_again(images: list[bytes], printed: dict, sources: dict, region
                     pieces = reader.read_region(images[index], box, 2.5, lang="ar")
                     other = _arabic_value(f, " ".join(t for t, _ in pieces))
                     score = sum(sc for _, sc in pieces) / len(pieces) if pieces else 0.0
-                    _take(printed, f, other, score, "enlarged", doc)
+                    steered = _steer_by_known_words(f, pieces, getattr(reader, "last_probs", None))
+                    if not (steered and _take(printed, f, steered, score, "enlarged+lexicon", doc)):
+                        _take(printed, f, other, score, "enlarged", doc)
                     if arabic_fix.supports(f, printed.get("fields", {}).get(f, ""), doc) >= 2.0:
                         todo.pop(f)
         except Exception as exc:  # noqa: BLE001 - the main reader's values stand

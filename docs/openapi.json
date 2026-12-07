@@ -133,6 +133,19 @@
             ],
             "title": "Expected Nationality"
           },
+          "expected_sex": {
+            "anyOf": [
+              {
+                "maxLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "M, F or X as on the form: confirms the MRZ's sex, which no check digit covers",
+            "title": "Expected Sex"
+          },
           "expected_surname": {
             "anyOf": [
               {
@@ -234,6 +247,19 @@
               }
             ],
             "title": "Expected Nationality"
+          },
+          "expected_sex": {
+            "anyOf": [
+              {
+                "maxLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "M, F or X as on the form: confirms the MRZ's sex, which no check digit covers",
+            "title": "Expected Sex"
           },
           "expected_surname": {
             "anyOf": [
@@ -349,6 +375,19 @@
             ],
             "title": "Expected Nationality"
           },
+          "expected_sex": {
+            "anyOf": [
+              {
+                "maxLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "M, F or X as on the form: confirms the MRZ's sex, which no check digit covers",
+            "title": "Expected Sex"
+          },
           "expected_surname": {
             "anyOf": [
               {
@@ -452,6 +491,19 @@
             ],
             "description": "Declared nationality, 3-letter ISO code (optional)",
             "title": "Expected Nationality"
+          },
+          "expected_sex": {
+            "anyOf": [
+              {
+                "maxLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "M, F or X",
+            "title": "Expected Sex"
           },
           "expected_surname": {
             "anyOf": [

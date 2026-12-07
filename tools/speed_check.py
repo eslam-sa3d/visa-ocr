@@ -34,6 +34,7 @@ SETTINGS = {
     "fast": ({"PADDLE_CPU_THREADS": str(CORES), "WORK_MAX_SIDE": "1600", "PRINTED_FIELDS_SECONDS": "4",
               "OCR_HANDOVER_SECONDS": "6"}, "all cores, 1600 px, 4 s page re-read, 6 s second opinion"),
     "cores": ({"PADDLE_CPU_THREADS": str(CORES)}, f"PaddleOCR uses all {CORES} cores"),
+    "onnx": ({"PADDLE_ENGINE": "onnxruntime"}, "PaddleOCR's models run by ONNX Runtime (tools/make_onnx_models.py first)"),
     "no-quick-look": ({"OCR_FAST_FIRST_SECONDS": "0"}, "PaddleOCR reads first, no quick look by the pair"),
     "quick-look-2s": ({"OCR_FAST_FIRST_SECONDS": "2"}, "a shorter quick look (2 s instead of 3 s)"),
     "both-languages": ({"PADDLE_ONE_LANGUAGE": "0"}, "every box read in English and Arabic (slower; for comparison)"),

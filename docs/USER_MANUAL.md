@@ -134,7 +134,8 @@ Main parts of the answer:
 
 Form fields for upload: `files` (1 to 4), `doc_type_hint` (`passport`, `visa`, `id_card`, `iqama`, `gcc_id`),
 `expected_nationality`, `expected_surname`, `expected_given_names`, `expected_document_number`,
-`expected_birth_date`, `expected_expiry_date` (dates as `YYYY-MM-DD`), `expected_name_arabic` (the full name in Arabic
+`expected_birth_date`, `expected_expiry_date` (dates as `YYYY-MM-DD`), `expected_sex` (`M`, `F` or `X`: confirms
+the MRZ's sex, which no check digit covers; a different one raises `applicant_sex_mismatch`), `expected_name_arabic` (the full name in Arabic
 as typed on the form: the same words as the printed Arabic name confirm it (`printed.confirmedBy.nameArabic`); one or
 two misread letters per word keep the form's spelling (`printed.corrected.nameArabic: applicantForm`); a different
 name raises `applicant_arabic_name_mismatch`, an error when the printed name also matches the MRZ). The upload screen
@@ -201,6 +202,8 @@ Examples of each are in `docs/API_EXAMPLES.md`.
 | `ARABIC_SECOND_READER` | 1 | Arab-state documents: an Arabic value that the known-value lists or the MRZ name do not support is read again with Tesseract's Arabic model, and the better-supported reading is kept. Known places, professions and military status are put right when one or two letters were misread, and the Arabic name is compared with the MRZ name (`arabic_name_differs_from_mrz` when fewer than half its words match). What was changed is named in `printed.corrected` (field and way, never a value). `0` turns the second reading off |
 | `ARABIC_SECOND_READER_SECONDS` | 2 | Time allowed for that second reading per document |
 | `ARABIC_ENLARGED_READING` | 1 | Arab-state documents: an Arabic value the lists or the MRZ do not support, or a value the state's layout says is printed but was not read, is read again on its own spot, enlarged 2.5 times, with the main reader's Arabic model, before the second reader. `0` turns it off |
+| `ARABIC_LEXICON_DECODING` | 1 | In that enlarged reading, a place, profession or military status from the known lists that the Arabic reader's own letter probabilities make nearly as likely as what it read is taken (`printed.corrected: enlarged+lexicon`). Needs the probabilities, which `tools/check_paddle_hooks.py` shows; without them nothing changes. `0` turns it off |
+| `PADDLE_ENGINE` | `paddle` | `onnxruntime` runs PaddleOCR's models with ONNX Runtime: convert them first with `tools/make_onnx_models.py` (each copy is registered with its own checksum) and measure with `tools/speed_check.py --only current,onnx`. When a copy is missing, PaddlePaddle is used |
 | `PASSPORT_LAYOUTS` | 1 | Take a value from where the state prints it (`config/passport_layouts.json`: places in mm measured from the MRZ, learned by `tools/learn_layouts.py`) before looking for its label. A state not in the file is read by its labels. `0` turns it off |
 | `PASSPORT_LAYOUTS_FILE` | `config/passport_layouts.json` | Another layouts file |
 | `TRAINING_STORE_DIR` | none | The training store. Since 2.0.0 the API adds nothing to it; it is kept for purging data saved by earlier versions |

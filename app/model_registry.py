@@ -223,6 +223,7 @@ class ModelInfo:
     source: str = ""
     metrics: dict = field(default_factory=dict)
     replaced: str = ""           # id of the model this one took over from; what --rollback returns to
+    engine: str = ""             # "" (PaddlePaddle) or "onnxruntime" (the same model converted to ONNX)
 
     def architecture(self) -> str:
         return self.arch or self.id
@@ -307,8 +308,11 @@ class Registry:
                 pass
             yield
 
-    def active(self, task: str, lang: str) -> ModelInfo | None:
-        return next((m for m in self.models() if m.active and m.task == task and m.lang == lang), None)
+    def active(self, task: str, lang: str, engine: str = "") -> ModelInfo | None:
+        """The model in use for a task and language, for one inference engine ("" or "paddle": PaddlePaddle's own)."""
+        want = "" if engine in ("", "paddle") else engine
+        return next((m for m in self.models() if m.active and m.task == task and m.lang == lang
+                     and (m.engine or "") == want), None)
 
     def full_path(self, m: ModelInfo) -> Path:
         """The model's folder. A path that leaves the models folder ('../x', an absolute path) is refused."""

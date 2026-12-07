@@ -95,6 +95,57 @@ def _mrz_line_boxes(mrz: list[str] | None, lines: list[dict]) -> list[dict] | No
     return boxes if len({b["image"] for b in boxes}) == 1 else None
 
 
+class _ProbsCapture:
+    """Stands in for a recogniser's CTC decoder and keeps the per-slice probabilities it was given (app/ctc.py uses them).
+    Everything else is the decoder's own."""
+
+    def __init__(self, op) -> None:
+        self.op = op
+        self.last = None
+
+    def __getattr__(self, name):
+        return getattr(self.op, name)
+
+    def __call__(self, pred, *args, **kwargs):
+        try:
+            import numpy as np  # noqa: WPS433
+            self.last = np.asarray(pred[0] if isinstance(pred, (list, tuple)) else pred)
+        except Exception:  # noqa: BLE001 - only a help; the reading goes on
+            self.last = None
+        return self.op(pred, *args, **kwargs)
+
+
+def capture_probs(recogniser) -> _ProbsCapture | None:
+    """Puts a _ProbsCapture in front of a PaddleOCR recogniser's CTC decoder. None when it is not where expected (another
+    PaddleOCR version): the readings are then simply not steered by the known words."""
+    seen: set[int] = set()
+
+    def search(obj, depth):
+        if depth > 4 or id(obj) in seen:
+            return None
+        seen.add(id(obj))
+        attrs = getattr(obj, "__dict__", None)
+        if not isinstance(attrs, dict):
+            return None
+        for name, value in list(attrs.items()):
+            if isinstance(value, _ProbsCapture):
+                return value
+            if "CTCLabelDecode" in type(value).__name__ and hasattr(value, "character"):
+                cap = _ProbsCapture(value)
+                setattr(obj, name, cap)
+                return cap
+        for value in list(attrs.values()):
+            if hasattr(value, "__dict__") and not isinstance(value, (str, bytes, int, float)):
+                found = search(value, depth + 1)
+                if found:
+                    return found
+        return None
+    try:
+        return search(recogniser, 0)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 class SharedReader:
     """One text detector and one recogniser per language: the text boxes are found once and each recogniser reads the same
     crops. The usual pipeline (one PaddleOCR object per language) finds the boxes again for every language, which is most
@@ -291,11 +342,12 @@ class PaddleOcrEngine:
             raise EngineUnavailable("paddleocr is not installed on this host") from exc
         return PaddleOCR
 
-    def _checked(self, task: str, lang: str):
+    def _checked(self, task: str, lang: str, engine: str = ""):
         try:
-            m = self.registry.active(task, lang)
+            m = self.registry.active(task, lang, engine)
             if m is None:
-                raise EngineUnavailable(f"No active {task} model registered for language '{lang}'")
+                raise EngineUnavailable(f"No active {task} model registered for language '{lang}'"
+                                        + (f" with engine {engine}" if engine else ""))
             ok, status = self.registry.usable(m)            # every file is hashed again before a model is loaded
         except ManifestError as exc:
             raise EngineUnavailable(f"Model manifest refused: {exc}") from exc
@@ -366,18 +418,30 @@ class PaddleOcrEngine:
             from paddlex.inference.pipelines.components import CropByPolys, SortQuadBoxes  # noqa: WPS433
         except ImportError as exc:
             raise EngineUnavailable("paddleocr is not installed on this host") from exc
-        det = self._checked("text_detection", "any")
+        engine = "onnxruntime" if config.paddle_engine() == "onnxruntime" else ""
+        if engine:
+            try:            # every model must be there converted; otherwise all run on PaddlePaddle, as before
+                self._checked("text_detection", "any", engine)
+                for lang in self.langs:
+                    self._checked("text_recognition", lang, engine)
+            except EngineUnavailable as exc:
+                log.warning("PADDLE_ENGINE=onnxruntime but %s; using PaddlePaddle (run tools/make_onnx_models.py)", exc)
+                engine = ""
+        det = self._checked("text_detection", "any", engine)
         used: dict[str, dict] = {}
         recs = {}
-        # oneDNN off unless PADDLE_MKLDNN=1, as in the usual path: it failed on some x86 CPU builds with these very models
-        threads = {"cpu_threads": config.paddle_cpu_threads()} if config.paddle_cpu_threads() else {}     # a reader's share
-        detector = TextDetection(model_name=det.architecture(), model_dir=str(self.registry.full_path(det)), enable_mkldnn=config.paddle_mkldnn(),
-                                 **PIPELINE_DETECTION, **threads)
+        if engine:
+            run = {"engine": engine, "engine_config": {"device_type": "cpu"}}
+        else:
+            # oneDNN off unless PADDLE_MKLDNN=1, as in the usual path: it failed on some x86 CPU builds with these very models
+            threads = {"cpu_threads": config.paddle_cpu_threads()} if config.paddle_cpu_threads() else {}  # a reader's share
+            run = dict(enable_mkldnn=config.paddle_mkldnn(), **threads)
+        detector = TextDetection(model_name=det.architecture(), model_dir=str(self.registry.full_path(det)),
+                                 **PIPELINE_DETECTION, **run)
         for lang in self.langs:
-            rec = self._checked("text_recognition", lang)
-            recs[lang] = TextRecognition(model_name=rec.architecture(), model_dir=str(self.registry.full_path(rec)),
-                                         enable_mkldnn=config.paddle_mkldnn(), **threads)
-            used[lang] = {"id": rec.id, "version": rec.version, "detector": det.id}
+            rec = self._checked("text_recognition", lang, engine)
+            recs[lang] = TextRecognition(model_name=rec.architecture(), model_dir=str(self.registry.full_path(rec)), **run)
+            used[lang] = {"id": rec.id, "version": rec.version, "detector": det.id, **({"engine": engine} if engine else {})}
         return SharedReader(detector, recs, CropByPolys(det_box_type="quad"), SortQuadBoxes()), used
 
     def _shared_reader(self) -> tuple[SharedReader, dict] | None:
@@ -558,22 +622,34 @@ class PaddleOcrEngine:
         rec = shared[0].recognisers.get(lang)
         if rec is None:
             return []
+        cap = capture_probs(rec) if lang == "ar" and config.arabic_lexicon_decoding() else None
+        self.last_probs = []
         with self._infer, timing.step("paddle.lookAgain"):
             kept, crops = shared[0]._detect(np.array(page))
             if not crops:
                 return []
+            if cap is not None:
+                cap.last = None
             results = list(rec.predict(crops))
+            batch = getattr(cap, "last", None) if cap is not None else None
         out = []
-        for poly, res in zip(kept, results):
+        for i, (poly, res) in enumerate(zip(kept, results)):
             d = _result_dict(res)
             text, score = d.get("rec_text", ""), d.get("rec_score")
             text = str(text[0] if isinstance(text, (list, tuple)) and text else text).strip()
             score = score[0] if isinstance(score, (list, tuple)) and score else score
             if text:
-                out.append((text, float(score or 0.0), -min(float(p[0]) for p in poly) if lang == "ar" else 0.0))
+                out.append((text, float(score or 0.0), -min(float(p[0]) for p in poly) if lang == "ar" else 0.0,
+                            batch[i] if batch is not None and getattr(batch, "ndim", 0) == 3 and i < len(batch) else None))
         if lang == "ar":
             out.sort(key=lambda t: t[2])            # right to left
-        return [(t, sc) for t, sc, _ in out]
+        # the recogniser's per-slice probabilities of each piece, in the same order, with its characters (app/ctc.py)
+        chars = list(getattr(cap, "character", []) or []) if cap is not None else []
+        # Arabic is read left to right, slice by slice, and the decoder then reverses the text: words compared with the
+        # probabilities must be reversed the same way
+        flipped = bool(getattr(getattr(cap, "op", None), "reverse", False))
+        self.last_probs = [(p, chars, flipped) if p is not None and chars else None for *_, p in out]
+        return [(t, sc) for t, sc, _, _ in out]
 
     def mrz_retries(self, images: list[bytes], straighten: bool = True) -> tuple[list[str] | None, float | None]:
         """The last-chance MRZ searches on their own, for a page already read with deep=False. straighten=False leaves out

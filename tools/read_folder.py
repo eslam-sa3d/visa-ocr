@@ -71,8 +71,9 @@ def _images(folder: Path) -> list[Path]:
     return sorted(p for p in folder.rglob("*") if p.suffix.lower() in IMAGE_TYPES and not p.name.startswith("."))
 
 
-def _read_one(path: Path, engine) -> tuple[dict, dict]:
-    """(row with no personal data, the fields read)."""
+def _read_one(path: Path, engine, form: dict | None = None) -> tuple[dict, dict]:
+    """(row with no personal data, the fields read). form: the confirmed values of this document (labels.json), sent as
+    the applicant's form, as the portal does in production."""
     from app import pipeline
     from app.review import Applicant
     from app.uploads import shrink_for_ocr, validate_image
@@ -84,7 +85,11 @@ def _read_one(path: Path, engine) -> tuple[dict, dict]:
         except Exception as exc:  # noqa: BLE001 - a rejected upload is a result, not a crash
             status, res = "rejected", {"code": getattr(exc, "code", None) or type(exc).__name__}
         else:
-            status, res = pipeline.run([shrink_for_ocr(data)], None, Applicant(), engine)
+            f = form or {}
+            applicant = Applicant(surname=f.get("surname"), given_names=f.get("givenNames"), nationality=f.get("nationality"),
+                                  document_number=f.get("documentNumber"), name_arabic=f.get("nameArabic"),
+                                  sex=f.get("sex"))
+            status, res = pipeline.run([shrink_for_ocr(data)], None, applicant, engine)
     except Exception as exc:  # noqa: BLE001 - one bad image must not stop the run
         status, res = "crash", {"code": type(exc).__name__}
     doc = res.get("document") or {}
@@ -102,6 +107,38 @@ def _read_one(path: Path, engine) -> tuple[dict, dict]:
     fields = {k: doc.get(k) or printed.get(k, "") for k in SHEET_FIELDS}
     fields["type"] = row["kind"] or ""
     return row, fields
+
+
+# Reasons for review that the portal's form settles (the applicant's names, nationality and document number), and the one
+# that is policy, not reading (an expired passport).
+_FORM_SETTLES = {"unprotected_fields_unverified", "document_number_ambiguous_characters", "mrz_name_letters_removed"}
+_FORM_CONFIRMS = {"names", "nationality", "sex"}
+
+
+def production_view(rows: dict[str, dict]) -> list[str]:
+    """What the same readings would give in production, where the portal sends the form: a document whose only reasons
+    for review are ones the form settles is accepted there. Expired passports are counted apart: the service reads them
+    correctly and refuses them by policy."""
+    ok = [r for r in rows.values() if r.get("format") in MRZ_FORMATS and r.get("checksPass")]
+    if not ok:
+        return []
+    now = [r for r in ok if r.get("needsReview") is False]
+    later, rest = [], Counter()
+    for r in ok:
+        if r.get("needsReview") is False:
+            continue
+        errors = set(r.get("errors") or []) - {"document_expired"}
+        unverified = {k for k, v in (r.get("fieldStatus") or {}).items() if v == "unverified"}
+        if errors <= _FORM_SETTLES and unverified <= _FORM_CONFIRMS:
+            later.append(r)
+        else:
+            rest.update(errors - _FORM_SETTLES or {"unverified: " + ", ".join(sorted(unverified - _FORM_CONFIRMS))})
+    expired = sum(1 for r in now + later if "document_expired" in (r.get("errors") or []))
+    reading = len(now) + len(later)
+    return ["", f"production view: of {len(ok)} MRZs passing every check digit, {len(now)} accepted as read here; "
+                f"{reading} ({reading * 100 // len(ok)}%) with the applicant's form sent as the portal does "
+                f"({expired} of them expired: read correctly, refused by policy); {len(ok) - reading} still for a person"
+                + (" because of: " + ", ".join(f"{k} {v}" for k, v in rest.most_common()) if rest else "")]
 
 
 def summarise(rows: dict[str, dict]) -> str:
@@ -125,6 +162,7 @@ def summarise(rows: dict[str, dict]) -> str:
         out.append(f"{g:<{width}}  " + "  ".join(f"{groups[g][c]:>12}" for c in cols))
         total.update(groups[g])
     out.append(f"{'TOTAL':<{width}}  " + "  ".join(f"{total[c]:>12}" for c in cols))
+    out += production_view(rows)
     mrz_rows = [r for r in rows.values() if r.get("format") in MRZ_FORMATS]
     if mrz_rows:
         found = Counter(f for r in mrz_rows for f in r.get("printedFound") or [])
@@ -247,6 +285,9 @@ def main() -> int:
     ap.add_argument("--minutes", type=float, default=0, help="stop after this long (0 = until finished)")
     ap.add_argument("--make-labels", action="store_true", help="turn the confirmed rows of sheet.csv into labels.json")
     ap.add_argument("--review-page", action="store_true", help="write review.html: each image beside what was read, to confirm")
+    ap.add_argument("--with-form", type=Path, metavar="LABELS",
+                    help="send the confirmed values in this labels.json as the applicant's form (as the portal does); "
+                         "only the confirmed documents are read")
     a = ap.parse_args()
     import os
     os.umask(0o077)               # results, sheet.csv and review.html hold what was read from identity documents
@@ -266,6 +307,9 @@ def main() -> int:
             r = json.loads(line)
             rows[r["file"]] = r
     todo = [p for p in _images(a.folder) if p.relative_to(a.folder).as_posix() not in rows]
+    forms = json.loads(a.with_form.read_text(encoding="utf-8")) if a.with_form else None
+    if forms is not None:
+        todo = [p for p in todo if p.relative_to(a.folder).as_posix() in forms]
     print(f"{len(rows)} already read, {len(todo)} to read", flush=True)
     if todo:
         from app.engines import get_engine, get_engine_by_name
@@ -281,7 +325,7 @@ def main() -> int:
                     print("time is up; run the same command again to continue")
                     break
                 name = path.relative_to(a.folder).as_posix()
-                row, fields = _read_one(path, engine)
+                row, fields = _read_one(path, engine, (forms or {}).get(name))
                 rows[name] = {"file": name, **row}
                 rf.write(json.dumps(rows[name], ensure_ascii=False) + "\n")
                 rf.flush()

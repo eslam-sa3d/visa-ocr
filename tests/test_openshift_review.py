@@ -453,7 +453,7 @@ def test_cpu_onednn_is_a_switch_off_by_default(monkeypatch):
     monkeypatch.delenv("PADDLE_MKLDNN", raising=False)
     assert config.paddle_mkldnn() is False
     src = (ROOT / "app" / "engines" / "paddle_ocr.py").read_text()
-    assert "enable_mkldnn=False" not in src and src.count("enable_mkldnn=config.paddle_mkldnn()") == 3
+    assert "enable_mkldnn=False" not in src and src.count("enable_mkldnn=config.paddle_mkldnn()") == 2   # the pipeline, and the shared detector and recognisers
 
 
 # ---------------------------------------------------------------------------------------------------------- S10

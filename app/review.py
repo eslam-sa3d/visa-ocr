@@ -25,6 +25,7 @@ class Applicant:
     birth_date: str | None = None     # YYYY-MM-DD
     expiry_date: str | None = None    # YYYY-MM-DD
     name_arabic: str | None = None    # the full name in Arabic, as typed on the form (checked against the printed page)
+    sex: str | None = None            # M, F or X, as on the form
 
     def any(self) -> bool:
         return any(v for v in self.__dict__.values())
@@ -67,7 +68,7 @@ def _clip(s: str, n: int = 40) -> str:
 def compare_applicant(doc: dict, applicant: Applicant, name_field_full: bool = False) -> tuple[list[Flag], dict[str, bool]]:
     """Compare form data with the document. Returns (flags, which unprotected groups the form confirms)."""
     flags: list[Flag] = []
-    verified = {"names": False, "nationality": False}
+    verified = {"names": False, "nationality": False, "sex": False}
     if not applicant.any():
         return flags, verified
 
@@ -94,6 +95,16 @@ def compare_applicant(doc: dict, applicant: Applicant, name_field_full: bool = F
             verified["nationality"] = True
         elif not found.startswith("XX"):
             flags.append(Flag("nationality_mismatch", "error", f"Declared nationality {code} does not match the document ({found})"))
+    if applicant.sex:
+        given = applicant.sex.strip().upper()[:1]
+        found = (doc.get("sex") or "").strip().upper()[:1]
+        if given not in ("M", "F", "X"):
+            flags.append(Flag("applicant_data_invalid", "warning", "Form sex must be M, F or X; check skipped"))
+        elif found in ("M", "F", "X"):
+            if given == found:
+                verified["sex"] = True
+            else:
+                flags.append(Flag("applicant_sex_mismatch", "error", f"Form says sex {given}, document says {found}"))
     if applicant.surname or applicant.given_names:
         a_tokens = _tokens(applicant.surname, applicant.given_names)
         d_tokens = _tokens(doc.get("surname"), doc.get("givenNames")) or _tokens(doc.get("nameEn"))
@@ -228,13 +239,16 @@ def _fixed_by_format(doc: dict, corroborated: bool) -> set[str]:
 
 
 def _field_status(doc: dict, verified: dict, readers: set[str], on_page: set[str], by_format: set[str],
-                  confident: bool) -> tuple[dict, list[str]]:
-    """How each field without a check digit is confirmed, strongest evidence first, and the ones nothing confirms."""
+                  confident: bool, repaired: set[str] = frozenset()) -> tuple[dict, list[str]]:
+    """How each field without a check digit is confirmed, strongest evidence first, and the ones nothing confirms. A field
+    the parser changed (repaired) is not confirmed by the readers' agreement or confidence: they read something else."""
     status: dict[str, str] = {}
 
     def decide(name: str, by_form: bool) -> bool:
         if by_form:
             status[name] = "confirmed by form"
+        elif name in repaired:
+            status[name] = "confirmed by printed page" if name in on_page else "unverified"
         elif name in readers:
             status[name] = "both readers agree"
         elif name in on_page:
@@ -248,7 +262,7 @@ def _field_status(doc: dict, verified: dict, readers: set[str], on_page: set[str
         return status[name] != "unverified"
 
     checked = [("names", decide("names", verified["names"])), ("nationality", decide("nationality", verified["nationality"])),
-               ("sex", decide("sex", False)), ("issuing state", decide("issuingState", False)),
+               ("sex", decide("sex", verified.get("sex", False))), ("issuing state", decide("issuingState", False)),
                ("document type", decide("documentType", False))]
     if doc.get("format") in ("MRVA", "MRVB") and doc.get("optionalData"):
         checked.append(("visa optional data", decide("visaOptionalData", False)))       # visa optional data has no check digit
@@ -267,6 +281,13 @@ def apply_mrz_policy(result: dict, mrz_confidence: float | None, text_lines: lis
 
     v_status, printed = visual_name_status(doc.get("surname", ""), doc.get("givenNames", ""), text_lines or [],
                                            name_field_full=name_field_full)
+    if verified["names"] or v_status == "match":
+        # Letters taken out of the MRZ name as misread fillers: the name as cleaned is the one on the form or on the page.
+        for f in result.get("flags") or []:
+            if f.get("code") == "mrz_name_letters_removed" and f.get("severity") == "error":
+                f["severity"] = "warning"
+                f["message"] = ("Stray letters were removed from the MRZ name as misread fillers; the name as cleaned matches "
+                                + ("the application form." if verified["names"] else "the name printed on the page."))
     if v_status == "mismatch":
         # When two independent readers read the same MRZ name, a near miss on the printed page is more likely a misread of the
         # page (small or decorative print) than of the MRZ: it is reported, and does not force a review.
@@ -281,7 +302,9 @@ def apply_mrz_policy(result: dict, mrz_confidence: float | None, text_lines: lis
     on_page = _printed_copies(doc, v_status, text_lines or [], mrz_lines, mrz_boxes)
     _confirm_repaired_number(result, doc, "documentNumber" in on_page, applicant)
     by_format = _fixed_by_format(doc, bool(readers or on_page))
-    status, unverified = _field_status(doc, verified, readers, on_page, by_format, confident)
+    repaired = {c.split(":", 1)[0] for c in doc.get("correctedFields") or []
+                if str(c).startswith(("issuingState:", "nationality:"))}
+    status, unverified = _field_status(doc, verified, readers, on_page, by_format, confident, repaired)
     result["fieldStatus"] = status
     result["confidence"] = {"mrz": mrz_confidence}
     agreed_or_printed = readers | on_page      # used below for the document number

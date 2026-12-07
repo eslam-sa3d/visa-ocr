@@ -95,6 +95,11 @@ def model_hot_swap() -> bool:
     """Running readers switch to a newly activated model when the manifest changes. Off in production by default: there a new
     model is a new image and a rolling update. MODEL_HOT_SWAP=1 turns it on (the single-host training set-up)."""
     return _flag("MODEL_HOT_SWAP", not production())
+def paddle_engine() -> str:
+    """How PaddleOCR's models are run: "paddle" (PaddlePaddle, the default) or "onnxruntime" (the same models converted to
+    ONNX by tools/make_onnx_models.py; used only when those are registered, else PaddlePaddle). PADDLE_ENGINE."""
+    v = os.environ.get("PADDLE_ENGINE", "paddle").strip().lower()
+    return v if v in ("paddle", "onnxruntime") else "paddle"
 def paddle_mkldnn() -> bool: return _flag("PADDLE_MKLDNN")   # oneDNN kernels for PaddleOCR: a trial switch, see docs/PERFORMANCE_TRIALS.md
 def rapidocr_threads() -> int:
     """Threads each RapidOCR (ONNX Runtime) session may use. Unset: this reader's share of the container's cores, split
@@ -185,6 +190,9 @@ def arabic_printed_fields() -> bool: return _flag("ARABIC_PRINTED_FIELDS", True)
 def passport_layouts() -> bool: return _flag("PASSPORT_LAYOUTS", True)
 def passport_layouts_file() -> str: return os.environ.get("PASSPORT_LAYOUTS_FILE", "").strip()
 def arabic_enlarged_reading() -> bool: return _flag("ARABIC_ENLARGED_READING", True)
+# In that enlarged reading, a known place, profession or military status that the Arabic reader's own letter
+# probabilities make nearly as likely as what it read is taken (app/ctc.py). ARABIC_LEXICON_DECODING=0: off
+def arabic_lexicon_decoding() -> bool: return _flag("ARABIC_LEXICON_DECODING", True)
 def arabic_second_reader() -> bool: return _flag("ARABIC_SECOND_READER", True)
 def arabic_second_reader_seconds() -> float: return max(0.0, _float("ARABIC_SECOND_READER_SECONDS", 2.0))
 

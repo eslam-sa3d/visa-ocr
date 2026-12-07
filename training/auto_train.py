@@ -225,7 +225,8 @@ def _cycle(args, runner, now: datetime, work: Path) -> dict:
         return run.finish("skipped_training_failed_before_on_this_data", attempts=failed["attempts"], lastError=failed.get("error"))
 
     run.reg = Registry(args.models_dir)
-    current = next((m for m in run.reg.models() if m.active and m.task == "text_recognition" and m.lang == args.lang), None)
+    current = next((m for m in run.reg.models() if m.active and m.task == "text_recognition" and m.lang == args.lang
+                    and not m.engine), None)
     start_from, stopped = _train(run, current, data_id, failed)
     if stopped:
         return stopped
