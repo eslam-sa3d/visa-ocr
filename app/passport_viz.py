@@ -118,14 +118,21 @@ def _ar_plain(word: str) -> str:
     return normalize_arabic(word).replace("ة", "ه").replace("ى", "ي").replace("إ", "ا").replace("أ", "ا")
 
 
+_FIELD_LABEL_WORDS = ("الميلاد", "الولاده", "العنوان", "الاصدار", "الانتهاء", "الوظيفه", "التجنيد", "الاقامه",
+                      "الجنسيه", "الصلاحيه", "الشخصيه")
+
+
 def _is_label_word(word: str) -> bool:
     from difflib import SequenceMatcher
     w = _ar_plain(word)
     if w in _LABEL_WORDS:
         return True
-    # a misread label differs by one letter in a long word; short words are too alike to compare ("الهرم", "الرقم")
-    return len(w) >= 6 and any(len(l) >= 6 and abs(len(l) - len(w)) <= 1 and SequenceMatcher(None, w, l).ratio() >= 0.85
-                               for l in _LABEL_WORDS)
+    # a misread label ("العبلاد" for "الميلاد", "لعدوان" for "العنوان") is compared only with the words that start a
+    # field: the state's name ("العربيه", "الهاشميه") and other words that are also names or places are left out, so
+    # "الغربيه", "الهاشمي" or "القاهره" stay values
+    return len(w) >= 6 and any(abs(len(l) - len(w)) <= 1 and (
+        SequenceMatcher(None, w, l).ratio() >= 0.85 or (w[-3:] == l[-3:] and SequenceMatcher(None, w, l).ratio() >= 0.7))
+        for l in _FIELD_LABEL_WORDS)
 
 
 def _latin_part(text: str) -> str | None:
@@ -192,6 +199,7 @@ def _arabic_name(page: _VizPage, document: dict | None = None) -> tuple[str, dic
         if near:
             best = min(near, key=distance)
             return str(best["text"]).strip(), best
+        return None     # the name was not read near the Latin name: a line further away is a stamp or a heading
     labelled = page.value("nameArabic", lambda t: t.strip() if has_arabic(t) and _is_arabic_name(t) else None, single_lines=True)
     if labelled:
         return labelled
@@ -202,6 +210,8 @@ def _arabic_name(page: _VizPage, document: dict | None = None) -> tuple[str, dic
 
 
 def _is_arabic_name(text: str) -> bool:
+    if len(re.findall(r"[\u064b-\u0652]", str(text))) >= 2:
+        return False    # printed names carry no vowel marks; marks come from reading a stamp or a seal
     t = normalize_arabic(str(text)).replace("ة", "ه").strip(" :")
     words = t.split()
     return (2 <= len(words) <= 7 and all(re.fullmatch(r"[\u0621-\u064a]+", w) for w in words)

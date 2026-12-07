@@ -147,3 +147,29 @@ def test_egyptian_layout_picks_the_right_arabic_values():
     assert "placeOfIssueArabic" not in f and f.get("authorityArabic") is None   # the office label is never a value
     assert f["placeOfBirthArabic"] == "الجيزة"
     assert f["issueDate"] == "2025-07-14" and f["printedExpiryDate"] == "2032-07-13"   # two dates on one row, in label order
+
+
+def _egypt_page_read_badly():
+    # The same layout when the reader missed the Arabic name line and the profession value, and misread two labels
+    # ("العبلاد" for "الميلاد", "لعدوان" for "العنوان"). Only the stamp with its vowel marks is left as a name-like line.
+    return [_line("Full Name", 340, 740, 90), _line("SAMI TAMER KAMAL NOUR", 340, 765, 400),
+            _line("Date Of Birth Place Of Birth", 340, 820, 280), _line("مكان", 640, 820, 50),
+            _line("العبلاد", 640, 845, 80), _line("08/02/1992 GIZA", 340, 870, 200),
+            _line("الوظيفة/المهنة:", 700, 1015, 200),
+            _line("لعدوان ش التجربة عثمان محرم هرم", 520, 1040, 380),
+            _line("حَمهَوالمَم مصِ لعَبُ", 60, 200, 200)]
+
+
+def test_a_badly_read_page_leaves_arabic_fields_empty_rather_than_wrong():
+    f = passport_viz.read(_egypt_page_read_badly(), EGY_DOC, today=date(2026, 12, 6))["fields"]
+    assert "nameArabic" not in f                         # the stamp is never the name
+    assert f.get("placeOfBirthArabic") != "العبلاد"     # a misread label is not a place
+    assert "التجربة" not in (f.get("professionArabic") or "")   # the address line is not the profession
+
+
+def test_misread_labels_are_told_apart_from_real_places_and_names():
+    for word in ("العبلاد", "لعدوان", "الاصدر"):
+        assert passport_viz._is_label_word(word), word
+    for word in ("القاهرة", "الغربية", "الشرقية", "المدينة", "الشارقة", "الهاشمي", "الجيزة", "المحامية", "العتيبي"):
+        assert not passport_viz._is_label_word(word), word
+    assert not passport_viz._is_arabic_name("حَمهَوالمَم مصِ لعَبُ") and passport_viz._is_arabic_name("سامي تامر نور")
