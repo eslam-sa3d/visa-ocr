@@ -625,23 +625,90 @@ class PaddleOcrEngine:
         return lines
 
     def mrz_strip(self, images: list[bytes]) -> tuple[list[str] | None, float | None]:
-        """Only the MRZ: find its strip by its shape and read that strip alone, enlarged. About a second instead of reading
-        the whole page; used when the MRZ is all the answer needs. (None, None) when no strip is found or read."""
+        """Only the MRZ: find its strip by its shape and read that strip alone. About half a second instead of reading the
+        whole page; used when the MRZ is all the answer needs. Two ways, the better kept: the strip enlarged and read like a
+        page (the text finder, then the recogniser), and its rows cut out and given whole to the recogniser (the text
+        finder can cut a 44-character row into pieces, and pieces never make an MRZ line). (None, None) when no strip is
+        found or read."""
         from PIL import Image  # noqa: WPS433
+        from ..mrz import check_score
         from .mrz_band import find_bands
+        best, best_score = (None, None), (-2, False)
         for raw in images:
             try:
-                bands = find_bands(Image.open(io.BytesIO(raw)).convert("L"), limit=1)
+                bands = find_bands(Image.open(io.BytesIO(raw)).convert("L"), limit=2)
             except Exception:  # noqa: BLE001 - no strip found: the whole page is read instead
                 continue
-            if not bands or bands[0].quarter:
-                continue
-            got = self.read_region(raw, list(bands[0].box), enlarge=2.0)
-            texts, scores = [t for t, _ in got], [sc for _, sc in got]
-            found = find_mrz_lines(texts)
-            if found:
-                return found, _mrz_score(found, texts, scores)
-        return None, None
+            for band in bands:
+                if band.quarter:
+                    continue
+                got = self.read_region(raw, list(band.box), enlarge=2.0)
+                texts, scores = [t for t, _ in got], [sc for _, sc in got]
+                found = find_mrz_lines(texts)
+                if found and check_score(found) > best_score:
+                    best, best_score = (found, _mrz_score(found, texts, scores)), check_score(found)
+                if best_score[1]:
+                    return best
+                with timing.step("paddle.mrzRows"):
+                    rows = self._read_band_rows(band)
+                for texts, scores in rows:
+                    found = find_mrz_lines(texts)
+                    if found and check_score(found) > best_score:
+                        best, best_score = (found, _mrz_score(found, texts, scores)), check_score(found)
+                    if best_score[1]:
+                        return best
+        return best
+
+    def _read_band_rows(self, band) -> list[tuple[list[str], list[float]]]:
+        """The strip's text rows, each cut out and read whole by the English recogniser: [(texts, scores)] as the strip
+        lies and turned half round (a strip found upside down)."""
+        import numpy as np  # noqa: WPS433
+        from PIL import Image  # noqa: WPS433
+        shared = self._shared_reader()
+        rec = shared[0].recognisers.get("en") if shared is not None else None
+        if rec is None or band.image is None:
+            return []
+        grey = np.asarray(band.image.convert("L"), dtype=np.float32)
+        if grey.shape[0] < 10 or grey.shape[1] < 100:
+            return []
+        ink = grey < (grey.mean() - 0.5 * grey.std())
+        profile = ink.sum(axis=1)
+        on = profile > 0.04 * grey.shape[1]
+        runs, start = [], None
+        for y, v in enumerate(list(on) + [False]):
+            if v and start is None:
+                start = y
+            elif not v and start is not None:
+                runs.append((start, y))
+                start = None
+        if not runs:
+            return []
+        tallest = max(b - a for a, b in runs)
+        runs = [r for r in runs if r[1] - r[0] >= 0.4 * tallest][:3]
+        out = []
+        for flip in (False, True):
+            crops = []
+            for a, b in runs:
+                pad = max(2, (b - a) // 3)
+                row = Image.fromarray(grey[max(0, a - pad):min(grey.shape[0], b + pad)].astype("uint8")).convert("RGB")
+                if flip:
+                    row = row.rotate(180)
+                scale = 48 / max(1, row.height)
+                row = row.resize((max(8, int(row.width * scale)), 48), Image.LANCZOS)
+                crops.append(np.array(row))
+            if flip:
+                crops.reverse()                                  # turned half round, the last row is the first
+            with self._infer:
+                results = list(rec.predict(crops))
+            texts, scores = [], []
+            for res in results:
+                d = _result_dict(res)
+                text = d.get("rec_text", "")
+                texts.append(str(text[0] if isinstance(text, (list, tuple)) and text else text).replace(" ", ""))
+                sc = d.get("rec_score")
+                scores.append(float((sc[0] if isinstance(sc, (list, tuple)) and sc else sc) or 0.0))
+            out.append((texts, scores))
+        return out
 
     def read_region(self, image: bytes, box: list[float], enlarge: float = 3.0, lang: str = "en") -> list[tuple[str, float]]:
         """Read one small part of a page again, enlarged. A single printed letter (the sex on a card) is often too small for

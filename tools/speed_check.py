@@ -140,6 +140,9 @@ def main() -> int:
                 print(f"   {path:<14} {len(rs):>3} docs, median {statistics.median(ps):.1f} s, max {ps[-1]:.1f} s, "
                       f"<=5 s {sum(1 for x in ps if x <= 5)}, MRZ ok {ok}" + (f", not read: {codes}" if codes else ""))
                 print("      " + ", ".join(f"{k} {m:.2f}s ({n})" for m, k, n in top))
+                misses = {k.split(".", 1)[1]: len(v) for k, v in step_med.items() if k.startswith("stripMiss.")}
+                if misses:
+                    print("      why the MRZ strip did not answer: " + ", ".join(f"{k} {n}" for k, n in sorted(misses.items())))
     return 0
 
 

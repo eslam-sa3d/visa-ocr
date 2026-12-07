@@ -66,14 +66,20 @@ def _strip_answer(images, doc_type_hint):
             lines, conf = paddle.mrz_strip(images)
     except Exception:  # noqa: BLE001 - the readers run as usual
         return None
-    if not lines or not check_score(lines)[1]:
+    def missed(why):
+        with timing.step("stripMiss." + why):           # counted in the timings: why the strip did not answer
+            pass
         return None
+    if not lines:
+        return missed("noLines")
+    if not check_score(lines)[1]:
+        return missed("checkDigit")
     try:
         fmt = parse_mrz(lines).format
         if any(i.severity == "error" for i in icao9303.check(fmt, lines)):
-            return None
+            return missed("icao")
     except Exception:  # noqa: BLE001
-        return None
+        return missed("parse")
     out = EngineOutput(engine=PaddleOcrEngine.name, mrz_lines=lines, mrz_confidence=conf, fields={"stripFirst": True})
     out.mrz_searched = True
     if _arab_mrz(lines) and config.arabic_printed_fields() and hasattr(paddle, "page_text"):

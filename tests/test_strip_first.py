@@ -102,3 +102,29 @@ def test_no_slow_search_when_time_is_up(monkeypatch):
         started = time.monotonic()
         out = AutoEngine().extract([b""], None)
     assert pair.calls == 0 and out.mrz_searched and time.monotonic() - started < 1.0
+
+
+def test_the_strip_rows_are_cut_out_and_read_whole(monkeypatch):
+    from PIL import Image, ImageDraw
+    from app.engines.mrz_band import Band
+    from app.engines.paddle_ocr import PaddleOcrEngine
+    img = Image.new("L", (900, 120), 255)
+    d = ImageDraw.Draw(img)
+    d.rectangle([20, 20, 880, 45], fill=0)          # two rows of ink
+    d.rectangle([20, 70, 880, 95], fill=0)
+    seen = []
+
+    class Rec:
+        def predict(self, crops):
+            seen.append([c.shape for c in crops])
+            return [{"rec_text": TD3[i], "rec_score": 0.95} for i in range(len(crops))]
+
+    class Shared:
+        recognisers = {"en": Rec()}
+    eng = PaddleOcrEngine.__new__(PaddleOcrEngine)
+    import threading
+    eng._infer = threading.Lock()
+    monkeypatch.setattr(eng, "_shared_reader", lambda: (Shared(), {}), raising=False)
+    out = eng._read_band_rows(Band(image=img, quarter=0, score=1.0, box=(0, 0, 900, 120)))
+    assert len(out) == 2 and out[0][0] == TD3                       # as it lies, then turned half round
+    assert len(seen[0]) == 2 and all(h == 48 for h, w, _ in seen[0])
