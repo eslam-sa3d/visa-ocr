@@ -1,4 +1,6 @@
 """ISO 3166-1 alpha-3 country names plus ICAO 9303 special codes. Bundled so lookups work offline."""
+import re
+
 COUNTRIES = {
  "ABW": "Aruba",
  "AFG": "Afghanistan",
@@ -305,6 +307,47 @@ ARABIC_COUNTRIES = {
     "موريتانيا": "MRT", "جيبوتي": "DJI", "الصين": "CHN", "بريطانيا": "GBR", "امريكا": "USA",
     "الولايات المتحده": "USA", "الولايات المتحدة": "USA", "تشاد": "TCD", "الكاميرون": "CMR", "غانا": "GHA",
 }
+
+
+# Nationalities as GCC cards print them: an adjective, not the country's name (BAHRAINI, هندي). English as printed in capitals;
+# Arabic in its masculine form (the feminine adds ة/ه and is matched too). ISO alpha-3.
+DEMONYMS = {
+    "BAHRAINI": "BHR", "SAUDI": "SAU", "EMIRATI": "ARE", "KUWAITI": "KWT", "OMANI": "OMN", "QATARI": "QAT",
+    "YEMENI": "YEM", "EGYPTIAN": "EGY", "JORDANIAN": "JOR", "SYRIAN": "SYR", "LEBANESE": "LBN", "PALESTINIAN": "PSE",
+    "IRAQI": "IRQ", "SUDANESE": "SDN", "MOROCCAN": "MAR", "TUNISIAN": "TUN", "ALGERIAN": "DZA", "LIBYAN": "LBY",
+    "MAURITANIAN": "MRT", "SOMALI": "SOM", "DJIBOUTIAN": "DJI", "COMORIAN": "COM", "INDIAN": "IND", "PAKISTANI": "PAK",
+    "BANGLADESHI": "BGD", "FILIPINO": "PHL", "FILIPINA": "PHL", "PHILIPPINE": "PHL", "NEPALI": "NPL", "NEPALESE": "NPL",
+    "SRI LANKAN": "LKA", "INDONESIAN": "IDN", "ETHIOPIAN": "ETH", "ERITREAN": "ERI", "KENYAN": "KEN", "UGANDAN": "UGA",
+    "NIGERIAN": "NGA", "GHANAIAN": "GHA", "CAMEROONIAN": "CMR", "CHADIAN": "TCD", "TURKISH": "TUR", "IRANIAN": "IRN",
+    "AFGHAN": "AFG", "CHINESE": "CHN", "BRITISH": "GBR", "AMERICAN": "USA", "FRENCH": "FRA", "GERMAN": "DEU",
+    "CANADIAN": "CAN", "AUSTRALIAN": "AUS", "THAI": "THA", "VIETNAMESE": "VNM", "MYANMAR": "MMR", "BURMESE": "MMR",
+    "SOUTH AFRICAN": "ZAF", "TANZANIAN": "TZA", "RWANDAN": "RWA", "MALAYSIAN": "MYS", "RUSSIAN": "RUS",
+}
+ARABIC_DEMONYMS = {
+    "بحريني": "BHR", "سعودي": "SAU", "اماراتي": "ARE", "كويتي": "KWT", "عماني": "OMN", "قطري": "QAT", "يمني": "YEM",
+    "مصري": "EGY", "اردني": "JOR", "سوري": "SYR", "لبناني": "LBN", "فلسطيني": "PSE", "عراقي": "IRQ", "سوداني": "SDN",
+    "مغربي": "MAR", "تونسي": "TUN", "جزائري": "DZA", "ليبي": "LBY", "موريتاني": "MRT", "صومالي": "SOM", "جيبوتي": "DJI",
+    "هندي": "IND", "باكستاني": "PAK", "بنجلاديشي": "BGD", "بنغلاديشي": "BGD", "بنقلاديشي": "BGD", "فلبيني": "PHL",
+    "نيبالي": "NPL", "سريلانكي": "LKA", "اندونيسي": "IDN", "اثيوبي": "ETH", "اريتري": "ERI", "كيني": "KEN",
+    "اوغندي": "UGA", "نيجيري": "NGA", "غاني": "GHA", "كاميروني": "CMR", "تشادي": "TCD", "تركي": "TUR", "ايراني": "IRN",
+    "افغاني": "AFG", "صيني": "CHN", "بريطاني": "GBR", "امريكي": "USA", "فرنسي": "FRA", "الماني": "DEU",
+}
+
+
+def demonym_code(text: str) -> str:
+    """ISO code for a nationality printed as an adjective ("BAHRAINI", "هندي", "هندية"), as a whole word; "" otherwise."""
+    from .textutil import normalize_arabic
+    t = (text or "").strip()
+    up = " " + re.sub(r"[^A-Z ]+", " ", t.upper()) + " "
+    for word in sorted(DEMONYMS, key=len, reverse=True):
+        if f" {word} " in up:
+            return DEMONYMS[word]
+    n = normalize_arabic(t).replace("ة", "ه").replace("ى", "ي")
+    for word in sorted(ARABIC_DEMONYMS, key=len, reverse=True):
+        w = normalize_arabic(word)
+        if re.search(r"(?<![\u0600-\u06ff])(?:ال)?" + re.escape(w) + r"(?:ه)?(?![\u0600-\u06ff])", n):
+            return ARABIC_DEMONYMS[word]
+    return ""
 
 
 def arabic_country_code(text: str) -> str:

@@ -14,7 +14,7 @@ import re
 from datetime import date
 
 from . import gcc_ids
-from .countries import arabic_country_code, arabic_country_name, country_name
+from .countries import demonym_code, arabic_country_code, arabic_country_name, country_name
 from .textutil import HIJRI_MARGIN_DAYS, hijri_to_gregorian, normalize_arabic, to_ascii_digits
 from .validation import Flag
 
@@ -349,7 +349,7 @@ def _resolve_country(text: str) -> str:
     for code, name in sorted(COUNTRIES.items(), key=lambda kv: -len(kv[1])):
         if len(name) >= 4 and f" {name.lower()} " in low:
             return code
-    return ""
+    return demonym_code(t)                           # printed as an adjective: BAHRAINI, هندي
 
 
 def _row_neighbours(label: dict, lines: list[dict]) -> list[dict]:
@@ -612,6 +612,8 @@ def _read_dates(c: _Card, auto_accept: bool) -> None:
             issued, issued_date = (below[0][0], below[1]), below[0]
     if issued and issued_date:
         dates["issueDate"], c.scores["issueDate"] = issued_date, issued[1].get("score", 1.0)
+    if "birthDate" not in dates or "expiryDate" not in dates:
+        _dates_in_lines(c, dates)
     for field, (iso, cal) in dates.items():
         c.doc[field], c.doc[field.replace("Date", "Calendar")] = iso, cal
     for field in ("birthDate", "expiryDate"):
@@ -619,6 +621,94 @@ def _read_dates(c: _Card, auto_accept: bool) -> None:
             # With auto-accept on, an unreadable expiry must still reach a person
             sev = "error" if (auto_accept and field == "expiryDate") else "warning"
             c.flags.append(Flag(f"{field}_not_found", sev, f"Could not read {field}"))
+
+
+_LINE_LABELS = (("birthDate", r"الميلاد|ميلاد|birth"), ("expiryDate", r"الانتهاء|انتهاء|expir"),
+                ("issueDate", r"الاصدار|اصدار|الاصدا|issu"))
+_LINE_DATE = re.compile(r"(?<!\d)(?:(\d{4})[/\-.,،](\d{1,2})[/\-.,،](\d{1,2})|(\d{1,2})[/\-.,،](\d{1,2})[/\-.,،](\d{4})|(\d{8,9}))(?!\d)")
+
+
+def _plain_date(y: int, mo: int, d: int) -> tuple[str, str] | None:
+    """A real day of the Hijri (1300 to 1499) or Gregorian (1900 to 2099) calendar, as (ISO-style date, calendar)."""
+    if not (1 <= mo <= 12 and 1 <= d <= 31) or not (1300 <= y <= 1499 or 1900 <= y <= 2099):
+        return None
+    if y >= 1900:
+        try:
+            date(y, mo, d)
+        except ValueError:
+            return None
+    elif d > 30:
+        return None
+    return f"{y:04d}-{mo:02d}-{d:02d}", ("hijri" if y < 1700 else "gregorian")
+
+
+def _packed_date(digits: str) -> tuple[str, str] | None:
+    """Eight digits printed as one run (14460312: the "/" not read), or nine with one stray digit at either end."""
+    tries = [digits] if len(digits) == 8 else [digits[:8], digits[1:]]
+    found = {p for t in tries if (p := _plain_date(int(t[:4]), int(t[4:6]), int(t[6:8])))}
+    return found.pop() if len(found) == 1 else None
+
+
+def _line_dates(text: str) -> list[tuple[int, tuple[str, str]]]:
+    """The dates in one printed line, with where each starts: two dates often share a line on a Saudi residence card."""
+    t = to_ascii_digits(normalize_arabic(text))
+    out = []
+    for m in _LINE_DATE.finditer(t):
+        if m[1]:
+            parsed = _plain_date(int(m[1]), int(m[2]), int(m[3]))
+        elif m[4]:
+            parsed = _plain_date(int(m[6]), int(m[5]), int(m[4]))
+        else:
+            parsed = _packed_date(m[7])
+        if parsed:
+            out.append((m.start(), parsed))
+    return out
+
+
+def _years_ago(iso: str, cal: str, today: date) -> float:
+    y = int(iso[:4]) + int(iso[5:7]) / 12
+    return today.year - (y * 0.970229 + 621.57 if cal == "hijri" else y)
+
+
+def _dates_in_lines(c: _Card, dates: dict) -> None:
+    """Dates the labels alone did not give. Each date in a line takes the label printed just before it in that line
+    ("الانتهاء ١٤٤٦/٠٣/١٢ الميلاد ١٩٩٠/٠١/٠١", often read as one run). A date with no readable label is placed by when it
+    is: years ago is the birth date, near today or later the expiry. A card that shows a single plausible date (a Bahrain
+    identity card's front) takes it as the expiry. Dates placed without their label always reach a person."""
+    today = date.today()
+    guessed = []
+    plain = []
+    for ln in c.lines:
+        text = normalize_arabic(ln["text"]).lower()
+        found = _line_dates(ln["text"])
+        if not found:
+            continue
+        labels = sorted((m.end(), field) for field, pat in _LINE_LABELS for m in re.finditer(pat, text))
+        for i, (pos, parsed) in enumerate(found):
+            before = [f for end, f in labels if end <= pos and (i == 0 or end > found[i - 1][0])]
+            if before:
+                field = before[-1]
+                if field not in dates:
+                    dates[field], c.scores[field] = parsed, min(ln.get("score", 1.0), 0.9)
+            else:
+                plain.append((parsed, ln, len(found) > 1 or bool(re.search(r"[\u0600-\u06ff]", text))))
+    taken = {v for v in dates.values()}
+    plain = [(p, ln, ctx) for p, ln, ctx in plain if p not in taken]
+    if len(plain) == 1 and "expiryDate" not in dates and not dates and -12 <= -_years_ago(*plain[0][0], today) <= 12:
+        dates["expiryDate"], c.scores["expiryDate"] = plain[0][0], min(plain[0][1].get("score", 1.0), 0.5)
+        guessed.append("expiryDate")
+    else:
+        for parsed, ln, in_context in plain:
+            if not in_context:
+                continue                           # a lone number with no label or Arabic beside it: not taken as a date
+            ago = _years_ago(*parsed, today)
+            field = "birthDate" if ago >= 14 else "expiryDate" if ago <= 2 else None
+            if field and field not in dates:
+                dates[field], c.scores[field] = parsed, min(ln.get("score", 1.0), 0.5)
+                guessed.append(field)
+    if guessed:
+        c.flags.append(Flag("card_date_by_position", "error",
+                            "No readable label beside " + ", ".join(guessed) + ": the date was placed by when it is. Check it."))
 
 
 def _check_dates(c: _Card, today: date, auto_accept: bool) -> None:
@@ -674,6 +764,15 @@ def parse_gcc_id(raw_lines: list[dict], today: date | None = None, auto_accept: 
                       "This ID has no MRZ, so fields come from OCR of printed text only. "
                       + ("Review is recommended." if auto_accept else "A person must review it before approval.")))
     nat = doc.get("nationality", "")
+    if not nat:
+        # no "Nationality" label read: a line that is just a nationality ("BAHRAINI", "هندي") is taken
+        for ln in c.lines:
+            words = ln["text"].replace(":", " ").split()
+            state_name = re.search(r"arabia|kingdom|state|emirates|sultanate|republic|المملك|دول|سلطن|جمهوري", ln["text"], re.I)
+            if 1 <= len(words) <= 2 and not _is_header_text(ln["text"]) and not state_name and demonym_code(ln["text"]):
+                nat = ln["text"].strip()
+                doc["nationality"], c.scores["nationality"] = nat, min(ln.get("score", 1.0), 0.9)
+                break
     code = (nat.upper() if re.fullmatch(r"[A-Za-z]{3}", nat) else arabic_country_code(nat)) or _resolve_country(nat)
     doc["nationalityCode"] = code
     doc["nationalityName"] = country_name(code) if code else ""

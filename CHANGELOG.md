@@ -67,6 +67,13 @@ Arabic name found on 78 Tunisian passports (58 before), place of birth in Arabic
   printed on its page is returned there (`issueDateSource: printed page`; its confidence stays in `printed`). To read it
   for every state, `PRINTED_FIELDS_SCOPE` now defaults to `all` (requirement 1.1); `arab` answers other states from the
   MRZ alone, 1 to 3 s faster.
+- Gulf card fronts: dates printed together on one line are read (a Saudi residence card prints expiry and birth date
+  side by side, often read as one run without the "/"): each takes the label just before it; with no readable label a
+  date is placed by when it is (years ago: birth; near today or later: expiry) and flagged `card_date_by_position` for a
+  person. A front with a single plausible date (a Bahrain identity card) takes it as the expiry. Nationalities printed
+  as adjectives (BAHRAINI, INDIAN, هندي, باكستانية) get their country code; a line that is only such a word is taken
+  when no Nationality label is read. `tools/card_gaps.py` on 71 real Gulf cards (build Mac) before the change: birth and
+  expiry date empty on all 18 Saudi residence cards and all 10 Bahrain cards, nationality code empty on 32 cards.
 - The enlarged Arabic re-reading starts a spot only when the time one spot takes (timed on the first) is still left
   before the answer is due; it checked for 0.6 s, and one re-read of a large photo takes over a second. Run 12
   (MacBook, 30 real passports, daae71d): median 2.9 s, max 5.3 s, 29 of 30 within 5 s; the one over was an Arab
