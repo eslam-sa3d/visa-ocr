@@ -17,11 +17,19 @@ log = logging.getLogger("visa-ocr")
 def _run(job_id: str, images: list[bytes], hint: str | None, applicant: Applicant, engine_getter: Callable,
          queued_at: float | None = None) -> tuple[str, dict]:
     """Read one document and count it in the metrics (no document data in them)."""
+    due_at = None
     if queued_at:
-        metrics.observe("visa_ocr_queue_wait_seconds", max(0.0, time.time() - queued_at))
+        waited = max(0.0, time.time() - queued_at)
+        metrics.observe("visa_ocr_queue_wait_seconds", waited)
+        due_at = queued_at + config.reading_budget_seconds()
+        if config.response_deadline_seconds() <= 30 and due_at - time.time() < config.min_read_seconds():
+            # it waited so long that its answer is due before a reading could end: the caller is told the service is busy
+            # (or has had its 504 already), and the reader goes to an upload that can still be answered in time
+            metrics.inc("visa_ocr_jobs_total", outcome="failed", kind="none", needs_review="no", code="busy")
+            return "failed", {"code": "busy", "message": "The service is busy; try again shortly"}
     started = time.monotonic()
     with metrics.busy():
-        status, payload = _read(job_id, images, hint, applicant, engine_getter)
+        status, payload = _read(job_id, images, hint, applicant, engine_getter, due_at)
     doc_kind = metrics.kind(payload if status == "done" else None)
     metrics.observe("visa_ocr_read_seconds", time.monotonic() - started, kind=doc_kind)
     review = "yes" if status == "done" and (payload or {}).get("needsReview") else "no"
@@ -38,20 +46,22 @@ def _queued_at(job) -> float | None:
         return None
 
 
-def _read(job_id: str, images: list[bytes], hint: str | None, applicant: Applicant, engine_getter: Callable) -> tuple[str, dict]:
+def _read(job_id: str, images: list[bytes], hint: str | None, applicant: Applicant, engine_getter: Callable,
+          due_at: float | None = None) -> tuple[str, dict]:
     """Read one document: in a reader process when the service runs several, else here."""
     if readers.active():
         try:
-            return readers.read(job_id, images, hint, asdict(applicant), config.job_max_seconds())
+            return readers.read(job_id, images, hint, asdict(applicant), config.job_max_seconds(), due_at)
         except Exception as exc:  # noqa: BLE001 - type only: an error text can repeat a value from the document
             log.error("job %s failed in its reader process: %s", job_id, type(exc).__name__)
             return "failed", {"code": "internal_error", "message": "Processing failed"}
-    return run_here(job_id, images, hint, applicant, engine_getter)
+    return run_here(job_id, images, hint, applicant, engine_getter, due_at)
 
 
-def run_here(job_id: str, images: list[bytes], hint: str | None, applicant: Applicant, engine_getter: Callable) -> tuple[str, dict]:
+def run_here(job_id: str, images: list[bytes], hint: str | None, applicant: Applicant, engine_getter: Callable,
+             due_at: float | None = None) -> tuple[str, dict]:
     try:
-        return pipeline.run(images, hint, applicant, engine_getter())
+        return pipeline.run(images, hint, applicant, engine_getter(), due_at=due_at)
     except EngineUnavailable as exc:
         return "failed", {"code": "engine_unavailable", "message": str(exc)}
     except Exception as exc:  # noqa: BLE001 - type and place only: an error text can repeat a value from the document

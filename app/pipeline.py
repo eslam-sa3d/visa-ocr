@@ -230,10 +230,13 @@ def _fill_from_second_reader(result: dict, images: list[bytes], engine_name: str
     return result
 
 
-def run(images: list[bytes], hint: str | None, applicant: Applicant, engine: Engine) -> tuple[str, dict]:
-    """Read the document. The result says how long each step took ("timings", in seconds)."""
+def run(images: list[bytes], hint: str | None, applicant: Applicant, engine: Engine,
+        due_at: float | None = None) -> tuple[str, dict]:
+    """Read the document. The result says how long each step took ("timings", in seconds). due_at (wall clock) is when the
+    reading must be over: the upload's arrival plus the reading budget, so time spent waiting in the queue counts."""
     started = time.monotonic()
-    with timing.collect() as steps, config.answer_by(config.reading_budget_seconds()):
+    budget = config.reading_budget_seconds() if due_at is None else max(0.5, due_at - time.time())
+    with timing.collect() as steps, config.answer_by(budget):
         status, result = _run(images, hint, applicant, engine)
     if status == "done" and isinstance(result, dict):
         result["timings"] = {**steps, "total": round(time.monotonic() - started, 2)}

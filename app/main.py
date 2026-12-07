@@ -232,6 +232,10 @@ def readyz() -> dict:
             (warnings if engine == "auto" and p.endswith("is missing") else problems).append(p)
     if audit.write_failed:
         problems.append("the security event log (AUDIT_LOG_FILE) cannot be written")
+    from . import readers as _readers
+    if not _readers.warmed():
+        # the reader processes are still loading their models: an upload now would wait for that and miss its 5 seconds
+        problems.append("the readers are loading their models")
     # The face models: needed when face comparison is on; without them the photo check leaves out the landmark checks.
     faces = {k: ("ready" if v == "ready" else "missing" if "is not in" in v else "refused") for k, v in face_models.status().items()}
     if config.face_compare_enabled():
@@ -492,6 +496,11 @@ async def _answer(job_id: str, owner: str, arrived: float | None = None) -> dict
     if job is None or job.status in ("queued", "processing"):
         audit.event("upload_timed_out", job=job_id, key=owner)
         raise HTTPException(504, {"code": "timed_out", "message": "The reading took too long. Send the document again."})
+    if job.status == "failed" and (job.error or {}).get("code") == "busy":
+        # it waited in the queue until no reading could end in time: not read, as when the queue is full
+        metrics.inc("visa_ocr_uploads_refused_total", code="busy")
+        raise HTTPException(503, {"code": "busy", "message": "The service is busy; try again shortly"},
+                            headers={"Retry-After": "2"})
     return {"correlationId": job.correlation_id, "status": job.status, "result": job.result, "error": job.error}
 
 

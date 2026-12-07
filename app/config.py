@@ -112,6 +112,12 @@ def arabic_page_seconds() -> float:
     return max(0.0, _float("ARABIC_PAGE_SECONDS", 2.5))
 
 
+def min_read_seconds() -> float:
+    """The least time a reading needs (MIN_READ_SECONDS, default 1.5). An upload that waited in the queue until less than
+    this is left of its reading budget is not read: it is answered as busy, and the reader takes the next upload."""
+    return max(0.0, _float("MIN_READ_SECONDS", 1.5))
+
+
 def reading_budget_seconds() -> float:
     """The reading's own share of the deadline: what is left after taking in the upload and answering (0.6 s)."""
     return max(1.0, response_deadline_seconds() - 0.6)

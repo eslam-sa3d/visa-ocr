@@ -57,6 +57,15 @@ Arabic name found on 78 Tunisian passports (58 before), place of birth in Arabic
   the MRZ answers and the Arabic details go to a person. The first enlarged re-read is reckoned at 1.5 s until timed.
   Run 13 (MacBook, `current` and `2-cores`): median 2.8 s and 2.7 s, 29 of 30 within 5 s, one Arab passport at 5.2 s.
   `speed_check --steps` prints the steps of every document over 5 s (names and seconds only).
+- The 5-second answer counts from the upload's arrival, queue wait included: the reading gets what is left of its budget
+  (`due_at`, carried to the reader processes). An upload that waited until less than `MIN_READ_SECONDS` (default 1.5) is
+  left is not read and is answered 503 busy (Retry-After 2), so no reader is spent on an answer that is already late.
+  Before, a queued upload got the full budget and kept its reader after its 504: on the release image with 2 CPUs and
+  one reader (MacBook, Rosetta), 2 clients at once gave 11 timeouts in 12.
+- The service is ready only when every reader has loaded its models (each reader process reads a blank page as it
+  starts); before, the first upload to each reader waited for the models and could miss its 5 seconds.
+- 2 CPUs, 2 readers, generated passports, from a cold start: 1 and 2 clients at once, 18 of 18 within 5 s, slowest
+  4.2 s, about 72 a minute.
 - `tools/vendor_benchmark.py`: TrueZone against international services (Azure Document Intelligence, Google Document
   AI, AWS Textract AnalyzeID, Regula, Microblink, and any on-premises SDK through `command:`), field by field, with time
   per document, review share and price per 1,000. `make` draws documents of made-up people with their true values; only

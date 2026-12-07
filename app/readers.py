@@ -143,12 +143,28 @@ def _child_ping(seconds: float) -> int:
     return os.getpid()
 
 
-def _child_read(job_id: str, images: list[bytes], hint: str | None, applicant: dict) -> tuple[str, dict]:
+def _child_warm() -> int:
+    """In a reader process at start-up: load its models by reading a blank page, so its first upload does not wait."""
+    warm_here()
+    return os.getpid()
+
+
+_warming: list = []                         # what start() set loading: the readers are ready when it has all finished
+
+
+def warmed() -> bool:
+    """True when every reader has loaded its models (or no warm-up was started)."""
+    return all(w.done() if hasattr(w, "done") else not w.is_alive() for w in list(_warming))
+
+
+def _child_read(job_id: str, images: list[bytes], hint: str | None, applicant: dict,
+                due_at: float | None = None) -> tuple[str, dict]:
     from . import worker
     from .engines import get_engine
     from .review import Applicant
     known = Applicant.__dataclass_fields__
-    return worker.run_here(job_id, images, hint, Applicant(**{k: v for k, v in applicant.items() if k in known}), get_engine)
+    return worker.run_here(job_id, images, hint, Applicant(**{k: v for k, v in applicant.items() if k in known}), get_engine,
+                           due_at)
 
 
 def active() -> bool:
@@ -214,7 +230,8 @@ def _replace(i: int, broken: ProcessPoolExecutor) -> None:
     _end(broken)
 
 
-def read(job_id: str, images: list[bytes], hint: str | None, applicant: dict, timeout: float) -> tuple[str, dict]:
+def read(job_id: str, images: list[bytes], hint: str | None, applicant: dict, timeout: float,
+         due_at: float | None = None) -> tuple[str, dict]:
     """Read one document in a reader process. A reader that died while reading it is replaced by a fresh one and the document
     is read once more there; the other readers and their documents are not affected. A document that makes the fresh reader
     die too is given up with reader_stopped, so it cannot take readers down again and again."""
@@ -224,7 +241,7 @@ def read(job_id: str, images: list[bytes], hint: str | None, applicant: dict, ti
             with _pool_lock:
                 pool = _pools[i]
             try:
-                return pool.submit(_child_read, job_id, images, hint, applicant).result(timeout=timeout)
+                return pool.submit(_child_read, job_id, images, hint, applicant, due_at).result(timeout=timeout)
             except BrokenProcessPool:
                 log.error("reader %d stopped while reading job %s (attempt %d); starting a fresh reader", i, job_id, attempt)
                 _replace(i, pool)
@@ -243,10 +260,12 @@ def start() -> None:
         with _pool_lock:
             _ensure_pools_locked()
             pools = list(_pools)
-        for pool in pools:
-            pool.submit(_child_ping, 0.1)          # starts each reader process now, so it loads its models before the first upload
+        # each reader process starts now and reads a blank page, so its models are loaded before the first upload
+        _warming[:] = [pool.submit(_child_warm) for pool in pools]
     else:
-        threading.Thread(target=warm_here, name="warm-up", daemon=True).start()
+        t = threading.Thread(target=warm_here, name="warm-up", daemon=True)
+        _warming[:] = [t]
+        t.start()
 
 
 def stop() -> None:

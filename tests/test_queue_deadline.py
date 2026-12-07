@@ -1,0 +1,72 @@
+"""The 5-second answer counts from the upload's arrival: time waiting in the queue is part of it. An upload that waited until
+no reading could end in time is not read (answered busy), so a reader is never spent on an answer that is already late."""
+import time
+
+from app import config, pipeline, worker
+from app.review import Applicant
+
+
+def test_waiting_in_the_queue_shortens_the_reading_budget(monkeypatch):
+    seen = {}
+
+    def fake_run(images, hint, applicant, engine, due_at=None):
+        seen["due_at"] = due_at
+        with config.answer_by(max(0.5, due_at - time.time())):
+            seen["left"] = config.time_left()
+        return "done", {}
+
+    monkeypatch.setattr(pipeline, "run", fake_run)
+    monkeypatch.delenv("RESPONSE_DEADLINE_SECONDS", raising=False)
+    worker._run("j1", [b""], None, Applicant(), lambda: None, queued_at=time.time() - 2.0)
+    assert 2.0 < seen["left"] < config.reading_budget_seconds() - 1.9
+
+
+def test_an_upload_whose_answer_is_already_due_is_not_read(monkeypatch):
+    called = []
+    monkeypatch.setattr(pipeline, "run", lambda *a, **k: called.append(1) or ("done", {}))
+    monkeypatch.delenv("RESPONSE_DEADLINE_SECONDS", raising=False)
+    status, payload = worker._run("j2", [b""], None, Applicant(), lambda: None, queued_at=time.time() - 4.0)
+    assert status == "failed" and payload["code"] == "busy" and not called
+
+
+def test_a_long_deadline_reads_even_after_a_long_wait(monkeypatch):
+    called = []
+    monkeypatch.setattr(pipeline, "run", lambda *a, **k: called.append(1) or ("done", {}))
+    monkeypatch.setenv("RESPONSE_DEADLINE_SECONDS", "85")
+    worker._run("j3", [b""], None, Applicant(), lambda: None, queued_at=time.time() - 4.0)
+    assert called
+
+
+def test_pipeline_run_counts_down_from_due_at():
+    class Engine:
+        name = "x"
+
+    left = {}
+
+    def fake(images, hint, applicant, engine):
+        left["s"] = config.time_left()
+        return "failed", {}
+
+    orig = pipeline._run
+    pipeline._run = fake
+    try:
+        pipeline.run([b""], None, Applicant(), Engine(), due_at=time.time() + 1.0)
+    finally:
+        pipeline._run = orig
+    assert 0.5 <= left["s"] <= 1.0
+
+
+def test_not_ready_while_the_readers_load_their_models(monkeypatch):
+    import threading
+
+    from app import readers
+    gate = threading.Event()
+    t = threading.Thread(target=gate.wait, daemon=True)
+    t.start()
+    monkeypatch.setattr(readers, "_warming", [t])
+    assert not readers.warmed()
+    gate.set()
+    t.join(2)
+    assert readers.warmed()
+    monkeypatch.setattr(readers, "_warming", [])
+    assert readers.warmed()
