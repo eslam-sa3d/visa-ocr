@@ -25,7 +25,12 @@ CORES = os.cpu_count() or 4
 
 # name: (environment, what it tries)
 SETTINGS = {
-    "current": ({}, "the settings as shipped (PaddleOCR beside the quick look with 4+ cores)"),
+    "current": ({}, "the settings as shipped (the MRZ strip first, 5-second answer)"),
+    "before-strip-first": ({"STRIP_FIRST": "0", "RESPONSE_DEADLINE_SECONDS": "110"},
+                           "run 7's reading: the quick look first, no deadline"),
+    "arabic-page-en-ar": ({"ARABIC_PAGE_LANGS": "en,ar"}, "an Arab state's page read in English and Arabic"),
+    "2-cores": ({"PADDLE_CPU_THREADS": "2", "OMP_NUM_THREADS": "2", "QUICK_LOOK_PARALLEL": "0"},
+                "PaddleOCR on 2 threads and no parallel quick look, as on a 2-CPU server (Docker --cpus 2 is the true test)"),
     "previous": ({"OCR_HANDOVER_SECONDS": "12", "PRINTED_FIELDS_SECONDS": "8",
                   "QUICK_LOOK_PARALLEL": "0", "MRZ_ONLY_NON_ARAB": "0"}, "the settings of run 3 (before the speed defaults)"),
     "work-1600": ({"WORK_MAX_SIDE": "1600"}, "current, but photos at 1600 px (tried: reads worse)"),
@@ -88,7 +93,8 @@ def main() -> int:
     sample = files[::step][:a.sample]
     names = [n.strip() for n in a.only.split(",")] if a.only else list(SETTINGS)
     print(f"{len(sample)} documents, {CORES} cores. Each setting is read in a fresh process.\n")
-    head = f"{'setting':<18} {'mean s':>7} {'median':>7} {'p90':>7}  {'MRZ ok':>6} {'accepted':>8} {'arabic':>6}  what it tries"
+    head = (f"{'setting':<18} {'mean s':>7} {'median':>7} {'p90':>7} {'max':>6} {'<=5 s':>6}  {'MRZ ok':>6} {'accepted':>8} "
+            f"{'arabic':>6}  what it tries")
     print(head)
     print("-" * len(head))
     for name in names:
@@ -102,7 +108,8 @@ def main() -> int:
             continue
         secs = sorted(r["seconds"] for r in rows)
         p90 = secs[min(len(secs) - 1, int(0.9 * len(secs)))]
-        print(f"{name:<18} {statistics.mean(secs):>7.2f} {statistics.median(secs):>7.2f} {p90:>7.2f}  "
+        print(f"{name:<18} {statistics.mean(secs):>7.2f} {statistics.median(secs):>7.2f} {p90:>7.2f} {secs[-1]:>6.1f} "
+              f"{sum(1 for x in secs if x <= 5.0):>6}  "
               f"{sum(r['checksPass'] for r in rows):>6} {sum(r['accepted'] for r in rows):>8} "
               f"{sum(r['arabic'] for r in rows):>6}  {what}", flush=True)
     return 0

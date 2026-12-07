@@ -13,6 +13,13 @@ Measured on 230 real passports on the build Mac (96 of them Tunisian): median 9.
 Arabic name found on 78 Tunisian passports (58 before), place of birth in Arabic on 41 (5 before), authority on 9 (2).
 
 ### Added
+- Every upload is answered within 5 seconds of its arrival (`RESPONSE_DEADLINE_SECONDS`; `EXTRACT_WAIT_SECONDS` now
+  defaults to it, was 85). The MRZ strip is read first (`STRIP_FIRST`, about 0.1 s): with every check digit passing and
+  the zone conforming to ICAO 9303, a document of a state that is not an Arab one is answered from it alone, and an Arab
+  state's page is read once with the Arabic model only (`ARABIC_PAGE_LANGS`). The slower searches run only while time
+  is left; a document with no MRZ found in time gets the retake advice. Run 7 (MacBook, 230 real passports) had a median
+  of 7.7 s for other states and 8.8 s for Arab ones, 30 of 223 within 5 s. `tools/speed_check.py` and
+  `tools/capacity_test.py` now count the answers within 5 s and the slowest.
 - `tools/vendor_benchmark.py`: TrueZone against international services (Azure Document Intelligence, Google Document
   AI, AWS Textract AnalyzeID, Regula, Microblink, and any on-premises SDK through `command:`), field by field, with time
   per document, review share and price per 1,000. `make` draws documents of made-up people with their true values; only

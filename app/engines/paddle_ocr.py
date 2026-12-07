@@ -230,7 +230,8 @@ class SharedReader:
         def read(lang, rec):
             with timing.step("paddle.read:" + lang):
                 return list(rec.predict(crops))
-        if len(self.recognisers) > 1 and "en" in self.recognisers and config.paddle_one_language():
+        if config.current_page_langs() or (len(self.recognisers) > 1 and "en" in self.recognisers
+                                           and config.paddle_one_language()):
             return self._read_once(crops, read)
         if len(self.recognisers) < 2 or not config.paddle_parallel_languages():
             return {lang: read(lang, rec) for lang, rec in self.recognisers.items()}
@@ -245,6 +246,19 @@ class SharedReader:
         (an MRZ, a name, a number, a date) comes back with a high score and is not read again; only the boxes English
         could not read well, which is what Arabic print looks like to it, go to the other recognisers. A passport page is
         then read about once instead of twice, and a card about one and a half times."""
+        only = config.current_page_langs()
+        if only and "en" not in only and all(lang in self.recognisers for lang in only):
+            # The MRZ is already known (read from its strip): the page is read for its printed details only, in these
+            # languages. The MRZ lines themselves (far longer than wide) are left out.
+            keep = [i for i, c in enumerate(crops) if getattr(c, "shape", None) is None or c.shape[1] < 18 * max(1, c.shape[0])]
+            out = {}
+            for lang in only:
+                results: list = [None] * len(crops)
+                with timing.step("paddle.read:" + lang):
+                    for i, res in zip(keep, self.recognisers[lang].predict([crops[i] for i in keep]) if keep else []):
+                        results[i] = res
+                out[lang] = results
+            return out
         first = read("en", self.recognisers["en"])
         out = {"en": first}
         if config.arabic_only_when_needed() and _mrz_of_another_state(first):
@@ -594,6 +608,21 @@ class PaddleOcrEngine:
 
         with self._infer:
             return self._extract(images, np, Image, ImageOps, deep)
+
+    def page_text(self, images: list[bytes], langs) -> list[dict]:
+        """The text lines of the pages, read in these languages only, with no MRZ search: for a document whose MRZ is
+        already read from its strip. [] when the shared reader is not available."""
+        import numpy as np  # noqa: WPS433
+        from PIL import Image, ImageOps  # noqa: WPS433
+        shared = self._shared_reader()
+        if shared is None:
+            return []
+        lines: list[dict] = []
+        with self._infer, config.page_langs(langs):
+            for index, raw in enumerate(images):
+                page_lines, _ = shared[0].read_upright(self._array(raw, np, Image, ImageOps), index, np)
+                lines += page_lines
+        return lines
 
     def mrz_strip(self, images: list[bytes]) -> tuple[list[str] | None, float | None]:
         """Only the MRZ: find its strip by its shape and read that strip alone, enlarged. About a second instead of reading

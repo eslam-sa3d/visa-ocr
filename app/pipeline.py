@@ -233,7 +233,7 @@ def _fill_from_second_reader(result: dict, images: list[bytes], engine_name: str
 def run(images: list[bytes], hint: str | None, applicant: Applicant, engine: Engine) -> tuple[str, dict]:
     """Read the document. The result says how long each step took ("timings", in seconds)."""
     started = time.monotonic()
-    with timing.collect() as steps:
+    with timing.collect() as steps, config.answer_by(config.reading_budget_seconds()):
         status, result = _run(images, hint, applicant, engine)
     if status == "done" and isinstance(result, dict):
         result["timings"] = {**steps, "total": round(time.monotonic() - started, 2)}
@@ -460,6 +460,7 @@ def _read_mrz(job: _Job) -> Outcome:
         result["readers"] = output.fields["readers"]
     result["fields"].pop("readers", None)
     result["fields"].pop("mrzOnly", None)
+    result["fields"].pop("stripFirst", None)
     _mark_reader_differences(result)
     _read_printed_fields(job, result)
     if result.get("needsReview"):
@@ -497,11 +498,12 @@ def _read_printed_fields(job: _Job, result: dict) -> None:
         return
     arab = config.arabic_printed_fields() and of_arab_state
     no_arabic = not any(has_arabic(str(l.get("text", ""))) for l in lines or [] if isinstance(l, dict))
-    if ((not lines and config.printed_fields_required()) or (arab and no_arabic)) and config.printed_fields_seconds() > 0:
+    budget = min(config.printed_fields_seconds(), config.time_left() - 0.4)
+    if ((not lines and config.printed_fields_required()) or (arab and no_arabic)) and budget >= 0.5:
         try:
             from .engines.tesseract_text import read_text_lines
             with timing.step("printedFields"):
-                again = read_text_lines(job.images, budget_seconds=config.printed_fields_seconds())
+                again = read_text_lines(job.images, budget_seconds=budget)
             lines = (lines or []) + (again or [])
         except Exception as exc:  # noqa: BLE001 - the MRZ reading stands; the missing fields are flagged below
             log.info("printed fields: the page could not be read again: %s", type(exc).__name__)
@@ -626,6 +628,8 @@ def _read_arabic_again(images: list[bytes], printed: dict, sources: dict, region
             reader = get_engine_by_name("paddle-ocr")
             with timing.step("arabicEnlarged"):
                 for f, (index, box) in list(todo.items()):
+                    if config.time_left() < 0.6:
+                        break                       # the answer is due: what was read stands
                     pieces = reader.read_region(images[index], box, 2.5, lang="ar")
                     other = _arabic_value(f, " ".join(t for t, _ in pieces))
                     score = sum(sc for _, sc in pieces) / len(pieces) if pieces else 0.0
@@ -636,7 +640,8 @@ def _read_arabic_again(images: list[bytes], printed: dict, sources: dict, region
                         todo.pop(f)
         except Exception as exc:  # noqa: BLE001 - the main reader's values stand
             log.info("arabic enlarged reading skipped: %s", type(exc).__name__)
-    if todo and config.arabic_second_reader() and config.arabic_second_reader_seconds() > 0:
+    second_budget = min(config.arabic_second_reader_seconds(), config.time_left() - 0.3)
+    if todo and config.arabic_second_reader() and second_budget >= 0.5:
         try:
             from .engines.tesseract_text import read_arabic_lines
             by_image: dict = {}
@@ -644,7 +649,7 @@ def _read_arabic_again(images: list[bytes], printed: dict, sources: dict, region
                 by_image.setdefault(index, []).append((f, box))
             with timing.step("arabicSecondReader"):
                 for index, items in by_image.items():
-                    texts = read_arabic_lines(images[index], [b for _, b in items], config.arabic_second_reader_seconds())
+                    texts = read_arabic_lines(images[index], [b for _, b in items], second_budget)
                     for (f, _), text in zip(items, texts):
                         _take(printed, f, _arabic_value(f, text), 0.0, "secondReader", doc)
         except Exception as exc:  # noqa: BLE001 - the main reader's values stand

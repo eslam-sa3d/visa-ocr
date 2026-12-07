@@ -134,7 +134,7 @@ FOR THE PORTAL TEAM
   a passport, a visa or the MRZ side of a card fails with not_a_card, an unreadable photo with card_not_found.
   Send an Idempotency-Key header (any unique value per document, for example the portal's own upload id) with each
   upload: a retry after a time-out then gets the same answer instead of reading the document twice.
-  Uploads answer with the result in the same call (200), waiting up to 85 seconds (EXTRACT_WAIT_SECONDS). A longer
+  Uploads answer with the result in the same call (200), within 5 seconds (RESPONSE_DEADLINE_SECONDS). A longer
   reading answers 504 with detail.code timed_out: send the document again. There is no job id and no second call.
   Keep the proxy or Route timeout above 90 seconds (the OpenShift Route is set to 120 s).
   POST /v1/photos/check checks the applicant's personal photo at once: one face, large enough, centred, sharp, well lit,

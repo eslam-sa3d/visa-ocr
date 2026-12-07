@@ -86,10 +86,73 @@ def text_read_seconds() -> float: return max(1.0, _float("OCR_TEXT_SECONDS", 20.
 def max_text_lines() -> int: return max(20, _int("MAX_TEXT_LINES", 250))    # OCR lines parsed per card job
 def job_max_seconds() -> int: return max(30, _int("JOB_MAX_SECONDS", 600))  # a job still running after this is marked failed
 def idempotency_seconds() -> int: return max(0, _int("IDEMPOTENCY_SECONDS", 24 * 3600))   # an Idempotency-Key is remembered this long (at most the job's life)
+def response_deadline_seconds() -> float:
+    """The most an upload may take, from the moment it arrives to its answer (RESPONSE_DEADLINE_SECONDS, default 5).
+    The reading plans its steps inside it: the quick MRZ strip first, the slower searches only while time is left, and
+    whatever was read by then is the answer (what was not read goes to a person)."""
+    return min(110.0, max(2.0, _float("RESPONSE_DEADLINE_SECONDS", 5.0)))
+
+
 def extract_wait_seconds() -> float:
-    """How long an upload waits for its own reading. The upload answers with the result; a reading that takes longer is
-    answered 504 timed_out. The router's timeout must exceed it (the OpenShift Route sets 120 s)."""
-    return min(110.0, max(5.0, _float("EXTRACT_WAIT_SECONDS", 85.0)))
+    """How long an upload waits for its own reading, counted from its arrival: RESPONSE_DEADLINE_SECONDS unless
+    EXTRACT_WAIT_SECONDS says otherwise. A reading still not finished is answered 504 timed_out."""
+    return min(110.0, max(2.0, _float("EXTRACT_WAIT_SECONDS", response_deadline_seconds())))
+
+
+def reading_budget_seconds() -> float:
+    """The reading's own share of the deadline: what is left after taking in the upload and answering (0.6 s)."""
+    return max(1.0, response_deadline_seconds() - 0.6)
+
+
+# The MRZ strip, read alone and enlarged by PaddleOCR (about 0.1 s), answers first: every check digit passing and the
+# zone conforming to ICAO 9303 is the answer for a document of a state that is not an Arab one; an Arab state's page is
+# then read for its Arabic details. STRIP_FIRST=0: the readers run as before (the quick look first).
+def strip_first() -> bool: return _flag("STRIP_FIRST", True)
+
+
+def arabic_page_langs() -> tuple[str, ...]:
+    """Languages the page of an Arab state's passport is read in once its MRZ is known (ARABIC_PAGE_LANGS, default "ar":
+    the Arabic recogniser reads Latin print too; "en,ar" reads every box in English first, as before)."""
+    v = tuple(x.strip() for x in os.environ.get("ARABIC_PAGE_LANGS", "ar").split(",") if x.strip())
+    return v or ("ar",)
+
+
+_answer_by: contextvars.ContextVar[float | None] = contextvars.ContextVar("answer_by", default=None)
+
+
+@contextlib.contextmanager
+def answer_by(seconds: float | None):
+    """The work inside this block must be done within `seconds` (None: no limit); time_left() says how much remains."""
+    import time as _time
+    token = _answer_by.set(None if seconds is None else _time.monotonic() + max(0.0, seconds))
+    try:
+        yield
+    finally:
+        _answer_by.reset(token)
+
+
+def time_left() -> float:
+    """Seconds left before the answer is due (infinite outside answer_by)."""
+    import time as _time
+    at = _answer_by.get()
+    return float("inf") if at is None else at - _time.monotonic()
+
+
+_page_langs: contextvars.ContextVar[tuple | None] = contextvars.ContextVar("page_langs", default=None)
+
+
+@contextlib.contextmanager
+def page_langs(langs):
+    """PaddleOCR reads the page in these languages only, inside this block."""
+    token = _page_langs.set(tuple(langs) if langs else None)
+    try:
+        yield
+    finally:
+        _page_langs.reset(token)
+
+
+def current_page_langs() -> tuple | None:
+    return _page_langs.get()
 def single_host() -> bool: return _flag("SINGLE_HOST")      # operator confirms one host: SQLite or memory jobs allowed in production
 def model_hot_swap() -> bool:
     """Running readers switch to a newly activated model when the manifest changes. Off in production by default: there a new

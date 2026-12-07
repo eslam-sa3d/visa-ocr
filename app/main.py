@@ -401,6 +401,7 @@ async def extract(
                                     "which no check digit covers"),
     owner: str = Depends(security.authenticate),
 ) -> dict:
+    arrived = time.monotonic()                 # the answer is due RESPONSE_DEADLINE_SECONDS from here
     security.limiter.check(security.client_id(request, owner))
     security.allow(request, "upload", owner)
     if not 1 <= len(files) <= config.max_files():
@@ -423,7 +424,7 @@ async def extract(
     if job.reused:
         # The same Idempotency-Key was sent before: a retry. The document is not read a second time.
         audit.event("job_reused", job=job.id, key=owner)
-        return await _answer(job.id, owner)
+        return await _answer(job.id, owner, arrived)
     try:
         images: list[bytes] = []
         for f in files:
@@ -466,7 +467,7 @@ async def extract(
         store.discard(job.id)                      # give the slot back; nothing was queued
         raise
     audit.event("job_created", job=job.id, key=owner, images=len(images))
-    return await _answer(job.id, owner)
+    return await _answer(job.id, owner, arrived)
 
 
 def _job(job_id: str):
@@ -479,13 +480,14 @@ def _job(job_id: str):
         return None
 
 
-async def _answer(job_id: str, owner: str) -> dict:
+async def _answer(job_id: str, owner: str, arrived: float | None = None) -> dict:
     """The upload's answer: it waits for its own reading and answers with the result. Nothing to call afterwards; the
-    reading's internal id is never shown. A reading that does not finish within EXTRACT_WAIT_SECONDS answers 504."""
-    deadline = time.monotonic() + config.extract_wait_seconds()
+    reading's internal id is never shown. A reading not finished EXTRACT_WAIT_SECONDS after the upload arrived (default
+    RESPONSE_DEADLINE_SECONDS, 5) answers 504."""
+    deadline = (arrived or time.monotonic()) + config.extract_wait_seconds()
     job = await run_in_threadpool(_job, job_id)
     while job is not None and job.status in ("queued", "processing") and time.monotonic() < deadline:
-        await asyncio.sleep(0.2)
+        await asyncio.sleep(0.05)
         job = await run_in_threadpool(_job, job_id)
     if job is None or job.status in ("queued", "processing"):
         audit.event("upload_timed_out", job=job_id, key=owner)

@@ -45,6 +45,48 @@ def _strip_first(paddle, images):
     return EngineOutput(engine=PaddleOcrEngine.name, mrz_lines=lines, mrz_confidence=conf, fields={"mrzOnly": True})
 
 
+def _strip_answer(images, doc_type_hint):
+    """STRIP_FIRST: PaddleOCR reads the MRZ strip alone (about 0.1 s). When every check digit passes and the zone conforms
+    to ICAO 9303, that is the MRZ: a document of a state that is not an Arab one is answered from it alone, and an Arab
+    state's page is read once for its Arabic details (ARABIC_PAGE_LANGS). Fields no check digit covers (names, sex,
+    nationality) are confirmed later by the applicant's form or the printed page, or go to a person. None otherwise."""
+    from .. import config
+    from ..mrz import check_score, parse_mrz
+    from .. import icao9303
+    if not config.strip_first():
+        return None
+    try:
+        paddle = get_engine_by_name(PaddleOcrEngine.name)
+    except EngineUnavailable:
+        return None
+    if not hasattr(paddle, "mrz_strip"):
+        return None
+    try:
+        with timing.step("paddle.mrzStrip"):
+            lines, conf = paddle.mrz_strip(images)
+    except Exception:  # noqa: BLE001 - the readers run as usual
+        return None
+    if not lines or not check_score(lines)[1]:
+        return None
+    try:
+        fmt = parse_mrz(lines).format
+        if any(i.severity == "error" for i in icao9303.check(fmt, lines)):
+            return None
+    except Exception:  # noqa: BLE001
+        return None
+    out = EngineOutput(engine=PaddleOcrEngine.name, mrz_lines=lines, mrz_confidence=conf, fields={"stripFirst": True})
+    out.mrz_searched = True
+    if _arab_mrz(lines) and config.arabic_printed_fields() and hasattr(paddle, "page_text"):
+        try:
+            with timing.step("paddle.arabicPage"):
+                text = paddle.page_text(images, config.arabic_page_langs())
+            if text:
+                out.fields["textLines"] = text
+        except Exception as exc:  # noqa: BLE001 - the MRZ answer stands; the Arabic details are then not read
+            log.info("the Arab state's page could not be read (%s)", type(exc).__name__)
+    return out
+
+
 def _agrees_with_quick_look(strip, seen):
     """The strip read by PaddleOCR is the answer only when the quick look's readers read exactly the same lines: two
     independent readers agreeing on the whole MRZ, every check digit passing. The printed page is then not read (no
@@ -93,6 +135,10 @@ class AutoEngine:
             doc_type_hint = "gcc_id"
         wants_mrz = doc_type_hint not in ("iqama", "gcc_id")
         from .. import config as _config
+        if wants_mrz and not text_only:
+            fast = _strip_answer(images, doc_type_hint)
+            if fast is not None:
+                return fast
         early = None
         if wants_mrz and _config.quick_look_parallel() and _config.fast_first_seconds() > 0:
             # PaddleOCR starts reading at the same time as the quick look instead of after it: when the quick look has no
@@ -175,13 +221,21 @@ class AutoEngine:
                 # readers and the slow searches only look for an MRZ, and here they cost half a minute to find none.
                 out.mrz_searched = True
                 return out
+            if _config.time_left() < 1.5:
+                # No time left for the slower searches before the answer is due: what was read is the answer.
+                out.mrz_searched = True
+                return out
             try:
                 # The pair gets a time limit only when the page is already known to be a card front with no MRZ (a Gulf
                 # card or a residence-card front): a full search there finds nothing and costs twenty seconds. On any other
                 # page the pair searches in full: with a limit it reads less thoroughly, and that lost passports it could read.
                 from .. import config
                 limited = _card_front(out)
-                with timing.step("secondPair"), config.limited_read(config.handover_seconds() if limited else 0):
+                left = config.time_left()
+                budget = config.handover_seconds() if limited else 0
+                if left != float("inf"):
+                    budget = max(0.5, min(budget or left, left - 0.5))
+                with timing.step("secondPair"), config.limited_read(budget):
                     second = get_engine_by_name(EnsembleEngine.name).extract(images, doc_type_hint)
             except EngineUnavailable:
                 second = None
@@ -192,7 +246,7 @@ class AutoEngine:
                     second.fields = {**(second.fields or {}), "secondMrz": True}
                 return second
             out.mrz_searched = second is not None and not limited      # the pair searched in full: no one need look again
-            if staged:
+            if staged and _config.time_left() > 3.0:
                 try:
                     # the slowest search (straightening the page) only when something on the page looks like an MRZ
                     trace = _mrz_trace(out) or (second is not None and _mrz_trace(second))
@@ -204,7 +258,7 @@ class AutoEngine:
                 return second
             if second is None:
                 return out
-        if out.mrz_lines:
+        if out.mrz_lines and _config.time_left() > 1.0:
             with timing.step("secondOpinion"):
                 out = self._second_opinion(out, images, doc_type_hint, seen[0] if seen else None)
         return out
@@ -218,6 +272,8 @@ class AutoEngine:
         limit = config.fast_first_seconds()
         if limit <= 0:
             return None
+        if config.time_left() != float("inf"):
+            limit = max(0.5, min(limit, config.time_left() - 1.0))     # leave time for the answer
         try:
             get_engine_by_name(PaddleOcrEngine.name)          # no PaddleOCR: the pair is the whole reader anyway, unlimited
             with config.quick_look(limit):

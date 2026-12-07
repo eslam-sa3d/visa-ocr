@@ -6,6 +6,7 @@ images (your own photos of documents give the true figure; generated ones read f
 
     python tools/capacity_test.py --url https://<host> --key <portal key> --images /path/to/sample/images
     options: --levels 1,4,16,64   clients uploading at the same time, one test for each number
+             --deadline 5         count the answers within this many seconds (the service's RESPONSE_DEADLINE_SECONDS)
              --uploads 6          uploads per client at each level
              --insecure           accept a self-signed certificate
              --json result.json   also write the figures to a file
@@ -64,7 +65,9 @@ def level(a, images: list[tuple[str, bytes]], clients: int) -> dict:
             "other": {k: v for k, v in counts.items() if k not in ("read", "turned back", "busy", "unclear")},
             "perMinute": round(len(answered) / wall * 60, 1) if wall else 0.0,
             "medianSeconds": round(statistics.median(answered), 1) if answered else None,
-            "p95Seconds": round(answered[max(0, int(len(answered) * 0.95) - 1)], 1) if answered else None}
+            "p95Seconds": round(answered[max(0, int(len(answered) * 0.95) - 1)], 1) if answered else None,
+            # every answer counts here, a refusal or a 504 too: what the applicant waited
+            "withinDeadline": sum(1 for _, t in results if t <= a.deadline), "slowestSeconds": round(max(t for _, t in results), 1)}
 
 
 def main() -> int:
@@ -78,6 +81,7 @@ def main() -> int:
     ap.add_argument("--timeout", type=int, default=900)
     ap.add_argument("--insecure", action="store_true")
     ap.add_argument("--json", type=Path)
+    ap.add_argument("--deadline", type=float, default=5.0, help="seconds an answer must come within (RESPONSE_DEADLINE_SECONDS)")
     a = ap.parse_args()
     a.url = a.url.rstrip("/")
     if a.insecure:
@@ -95,12 +99,13 @@ def main() -> int:
     print(f"service: {ready.get('status')}, readers: {ready.get('readers', 'not reported')} | sample images: {len(images)}")
     one(a, requests.Session(), *images[0])                                 # the first read after a start is not typical
     rows = []
-    print(f"{'clients':>8} {'uploads':>8} {'read':>6} {'turned back':>12} {'busy':>6} {'unclear':>8} {'per minute':>11} {'median s':>9} {'95% within s':>13}")
+    print(f"{'clients':>8} {'uploads':>8} {'read':>6} {'turned back':>12} {'busy':>6} {'unclear':>8} {'per minute':>11} {'median s':>9} {'95% within s':>13} {'within ' + str(a.deadline) + ' s':>12} {'slowest s':>10}")
     for clients in [int(v) for v in a.levels.split(",") if v.strip()]:
         row = level(a, images, clients)
         rows.append(row)
         print(f"{row['clients']:>8} {row['uploads']:>8} {row['read']:>6} {row['turnedBack']:>12} {row['busy']:>6} {row['unclear']:>8} "
-              f"{row['perMinute']:>11} {str(row['medianSeconds']):>9} {str(row['p95Seconds']):>13}" + (f"  {row['other']}" if row["other"] else ""))
+              f"{row['perMinute']:>11} {str(row['medianSeconds']):>9} {str(row['p95Seconds']):>13} "
+              f"{row['withinDeadline']:>6}/{row['uploads']:<5} {row['slowestSeconds']:>10}" + (f"  {row['other']}" if row["other"] else ""))
     best = max((r["perMinute"] for r in rows), default=0.0)
     print(f"\ncapacity: about {best} documents a minute. Plan for a peak of about {round(best * 0.6, 1)} a minute (60% of it).")
     if a.json:

@@ -107,7 +107,7 @@ Response `200 OK` with four keys: `correlationId`, `status` (`done` or `failed`)
 }
 ```
 
-A reading that does not finish within `EXTRACT_WAIT_SECONDS` (85 seconds by default) answers HTTP `504`:
+A reading that does not finish within `EXTRACT_WAIT_SECONDS` (5 seconds from arrival by default, `RESPONSE_DEADLINE_SECONDS`) answers HTTP `504`:
 
 ```json
 {"detail": {"code": "timed_out", "message": "The reading took too long. Send the document again."}}

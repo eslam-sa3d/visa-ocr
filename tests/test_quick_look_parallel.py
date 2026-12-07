@@ -81,6 +81,7 @@ def test_an_arab_passport_answered_by_the_quick_look_takes_the_page_text_paddle_
                         lambda n: {"paddle-ocr": paddle, "ensemble": Pair(), "tesseract-mrz": Tess()}[n])
     monkeypatch.setenv("QUICK_LOOK_PARALLEL", "1")
     monkeypatch.setenv("OCR_FAST_FIRST_SECONDS", "3")
+    monkeypatch.setenv("STRIP_FIRST", "0")          # these tests are about the readers' path behind the strip
     out = AutoEngine().extract([b""], None)
     assert out.engine == "ensemble" and out.fields["textLines"] == [{"text": "عمان"}]
 
@@ -144,6 +145,7 @@ def _setup(monkeypatch, paddle, pair):
     monkeypatch.setattr(engines, "get_engine_by_name", lambda n: {"paddle-ocr": paddle, "ensemble": pair}[n])
     monkeypatch.setenv("QUICK_LOOK_PARALLEL", "1")
     monkeypatch.setenv("OCR_FAST_FIRST_SECONDS", "3")
+    monkeypatch.setenv("STRIP_FIRST", "0")          # the readers' path behind the strip
 
 
 def test_a_document_of_another_state_is_answered_from_the_mrz_when_two_readers_agree(monkeypatch):

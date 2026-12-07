@@ -1,0 +1,104 @@
+"""STRIP_FIRST and the 5-second answer: the MRZ strip read alone answers a document of a state that is not an Arab one;
+an Arab state's page is read once, in Arabic only; the slower searches run only while time is left. Made-up documents."""
+import time
+
+from app import config
+from app.engines import AutoEngine
+from app.engines.base import EngineOutput
+
+TD3 = ["P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<", "L898902C36UTO7408122F1204159ZE184226B<<<<<10"]
+JOR = ["P<JORSAMPLE<<NORA<TEST<<<<<<<<<<<<<<<<<<<<<<", "A1234567<6JOR9003152F3106143<<<<<<<<<<<<<<04"]
+
+
+class Paddle:
+    name = "paddle-ocr"
+
+    def __init__(self, strip):
+        self.strip, self.pages, self.page_langs = strip, 0, None
+
+    def mrz_strip(self, images):
+        return self.strip, 0.93
+
+    def page_text(self, images, langs):
+        self.page_langs = langs
+        return [{"text": "سامي تامر", "box": [[0, 0], [10, 0], [10, 5], [0, 5]], "score": 0.9, "image": 0}]
+
+    def extract(self, images, hint, deep=True):
+        self.pages += 1
+        return EngineOutput(engine="paddle-ocr", mrz_lines=self.strip, mrz_confidence=0.9, fields={"textLines": []})
+
+
+class Pair:
+    name = "ensemble"
+
+    def __init__(self):
+        self.calls = 0
+
+    def extract(self, images, hint):
+        self.calls += 1
+        return EngineOutput(engine="ensemble", mrz_lines=None)
+
+
+def _setup(monkeypatch, paddle, pair):
+    import app.engines as engines
+    monkeypatch.setattr(engines, "get_engine_by_name", lambda n: {"paddle-ocr": paddle, "ensemble": pair}[n])
+    monkeypatch.setenv("OCR_FAST_FIRST_SECONDS", "3")
+    monkeypatch.delenv("STRIP_FIRST", raising=False)
+
+
+def test_another_state_is_answered_from_the_strip_alone(monkeypatch):
+    paddle, pair = Paddle(TD3), Pair()
+    _setup(monkeypatch, paddle, pair)
+    out = AutoEngine().extract([b""], None)
+    assert out.mrz_lines == TD3 and out.fields.get("stripFirst") and out.mrz_searched
+    assert paddle.pages == 0 and pair.calls == 0 and "textLines" not in out.fields   # no page, no quick look
+
+
+def test_an_arab_state_has_its_page_read_once_in_arabic(monkeypatch):
+    paddle, pair = Paddle(JOR), Pair()
+    _setup(monkeypatch, paddle, pair)
+    out = AutoEngine().extract([b""], None)
+    assert out.mrz_lines == JOR and paddle.page_langs == ("ar",) and out.fields["textLines"]
+    assert paddle.pages == 0 and pair.calls == 0
+
+
+def test_a_strip_that_fails_a_check_digit_goes_the_usual_way(monkeypatch):
+    bad = [TD3[0], TD3[1][:9] + "9" + TD3[1][10:]]
+    paddle, pair = Paddle(bad), Pair()
+    _setup(monkeypatch, paddle, pair)
+    AutoEngine().extract([b""], None)
+    assert paddle.pages == 1 or pair.calls >= 1
+
+
+def test_switched_off(monkeypatch):
+    paddle, pair = Paddle(TD3), Pair()
+    _setup(monkeypatch, paddle, pair)
+    monkeypatch.setenv("STRIP_FIRST", "0")
+    out = AutoEngine().extract([b""], None)
+    assert not (out.fields or {}).get("stripFirst")
+
+
+def test_the_deadline_and_its_settings(monkeypatch):
+    monkeypatch.delenv("RESPONSE_DEADLINE_SECONDS", raising=False)
+    monkeypatch.delenv("EXTRACT_WAIT_SECONDS", raising=False)
+    assert config.response_deadline_seconds() == 5.0 and config.extract_wait_seconds() == 5.0
+    assert config.reading_budget_seconds() == 4.4
+    assert config.time_left() == float("inf")
+    with config.answer_by(2.0):
+        assert 1.9 < config.time_left() <= 2.0
+    assert config.arabic_page_langs() == ("ar",)
+    monkeypatch.setenv("ARABIC_PAGE_LANGS", "en,ar")
+    assert config.arabic_page_langs() == ("en", "ar")
+
+
+def test_no_slow_search_when_time_is_up(monkeypatch):
+    """No MRZ in the strip or on the page, and the answer is due: the second pair's long search is not started."""
+    paddle, pair = Paddle(None), Pair()
+    paddle.extract = lambda images, hint, deep=True: EngineOutput(engine="paddle-ocr", mrz_lines=None,
+                                                                   fields={"textLines": [{"text": "x"}]})
+    _setup(monkeypatch, paddle, pair)
+    monkeypatch.setenv("OCR_FAST_FIRST_SECONDS", "0")
+    with config.answer_by(1.0):
+        started = time.monotonic()
+        out = AutoEngine().extract([b""], None)
+    assert pair.calls == 0 and out.mrz_searched and time.monotonic() - started < 1.0

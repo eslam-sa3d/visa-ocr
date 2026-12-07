@@ -104,7 +104,7 @@ metadata:
   name: visa-ocr
   annotations:
     haproxy.router.openshift.io/hsts_header: max-age=31536000;includeSubDomains
-    haproxy.router.openshift.io/timeout: 120s   # uploads wait up to 85 s for their result (EXTRACT_WAIT_SECONDS)
+    haproxy.router.openshift.io/timeout: 120s   # uploads answer within 5 s (RESPONSE_DEADLINE_SECONDS); the margin covers a raised EXTRACT_WAIT_SECONDS
 spec:
   # DECIDE: the internal host name; the Route serves /v1 only, so /healthz, /readyz and /metrics are not reachable through it
   host: visa-ocr.apps.example.internal

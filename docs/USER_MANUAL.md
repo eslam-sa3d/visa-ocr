@@ -116,7 +116,7 @@ Tips for a good photo: flat, sharp, well lit, no glare, the whole page in frame 
 curl -k -H "X-API-Key: $KEY" -F files=@passport.jpg -F doc_type_hint=passport \
   -F expected_nationality=EGY https://server/v1/documents/extract
 # 200 {"correlationId":"...","status":"done","result":{...},"error":null}
-# 504 {"detail":{"code":"timed_out",...}} when the reading took longer than EXTRACT_WAIT_SECONDS: send it again
+# 504 {"detail":{"code":"timed_out",...}} when the reading took longer than EXTRACT_WAIT_SECONDS (5 s): send it again
 ```
 
 Main parts of the answer:
@@ -234,7 +234,7 @@ Line crops and label files made for a training run are deleted when the run ends
 | `413 too_large` | Image over 10 MB | Reduce it or raise `MAX_UPLOAD_BYTES` |
 | `503 busy` | Too many jobs waiting | With PostgreSQL: add workers or raise `MAX_PENDING_JOBS`. One container: give it more cores and memory (it starts more readers), or raise `MAX_PENDING_JOBS` (default: 32 for each reader) |
 | Service does not start: `contains no usable key` | `API_KEYS` holds only commas or spaces | Set a real key. A blank value no longer turns authentication off |
-| `504 timed_out` on an upload | The reading took longer than `EXTRACT_WAIT_SECONDS` (85 s) | Send the document again with the same `Idempotency-Key`; if it keeps happening, add readers or workers |
+| `504 timed_out` on an upload | The reading took longer than `EXTRACT_WAIT_SECONDS` (5 s from arrival by default) | Send the document again with the same `Idempotency-Key`; if it keeps happening, add readers or workers |
 | `429 rate_limited` | More than `RATE_LIMIT_PER_MIN` requests from one client | Raise the limit or set it to 0 behind the portal |
 | `mrz_not_found` | No MRZ visible, or blurred, cut off or sideways | Retake the photo; for cards without an MRZ choose "Iqama / GCC ID" |
 | `image_unclear` | The photo is blurred, too dark, washed out, too small or blank | Show `error.retake.message` to the applicant and ask for another photo. Thresholds: `QUALITY_<NAME>` (see `app/config.py`); `IMAGE_QUALITY_CHECK=0` turns the check off. A plainly unusable photo is refused on the upload call itself with HTTP 422 and the same code and `retake` block (in `detail`); `UPLOAD_CLARITY_CHECK=0` goes back to a job that fails |
@@ -300,7 +300,10 @@ New answers a caller can receive: `403 forbidden` (the key's role does not allow
 | `MAX_PENDING_PER_KEY` | half the queue with several uploading keys | Uploads one key may have waiting or being read; beyond it `429 key_busy`. `0`: no limit of its own. A key's `max_pending` in `API_KEYS_FILE` overrides it. |
 | `tenant` in `API_KEYS_FILE` | `default` | The tenant a key's uploads belong to. |
 | `Idempotency-Key` header | none | On an upload: a retry with the same value from the same key gets the same answer instead of reading the document again (after a `504`, the retry waits for the first reading). Kept for `IDEMPOTENCY_SECONDS` (24 h, at most `JOB_TTL_MINUTES`). |
-| `EXTRACT_WAIT_SECONDS` | 85 | How long an upload waits for its reading (5 to 110). It answers 200 with the result, or `504 timed_out` when the reading takes longer. The Route timeout (120 s) must stay above it. |
+| `RESPONSE_DEADLINE_SECONDS` | 5 | The most an upload may take, from its arrival to its answer. The reading plans inside it: the MRZ strip first (about 0.1 s), then, for an Arab state, the page in Arabic; the slower searches (second reader pair, straightened page, second opinion, Arabic re-reads) run only while time is left. What was not read by then is left for a person. A document with no MRZ found in time is answered with the retake advice. |
+| `EXTRACT_WAIT_SECONDS` | `RESPONSE_DEADLINE_SECONDS` | How long an upload waits for its reading, counted from its arrival (2 to 110). It answers 200 with the result, or `504 timed_out` when the reading takes longer (for example a long queue at peak: add readers). |
+| `STRIP_FIRST` | 1 | Read the MRZ strip alone first. When every check digit passes and the zone conforms to ICAO 9303, a document of a state that is not an Arab one is answered from it without reading the page; names, sex and nationality (no check digit) are confirmed by the form's `expected_*` fields or go to review. `0`: the quick look first, as before. |
+| `ARABIC_PAGE_LANGS` | `ar` | Languages an Arab state's page is read in once its MRZ is known from the strip. `ar` reads every box (Latin print too) with the Arabic model only; `en,ar` reads in English first, then Arabic, as before (slower). |
 | `METRICS_ENABLED`, `METRICS_TOKEN` / `METRICS_TOKEN_FILE` | off | Prometheus metrics at `/metrics` (API) and on the worker's health port. Production requires the token. Labels hold no document data. |
 | `WORKER_HEALTH_PORT` | 8081 | Stand-alone worker (`python -m app.worker`): `/healthz`, `/readyz` and `/metrics` for probes. `0` turns it off. |
 | `WORKER_LIVENESS_SECONDS` | 120 | The worker's `/healthz` fails when its loop has not turned for this long. |
