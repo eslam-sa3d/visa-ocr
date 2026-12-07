@@ -118,6 +118,12 @@ def min_read_seconds() -> float:
     return max(0.0, _float("MIN_READ_SECONDS", 1.5))
 
 
+def page_max_side() -> int:
+    """PAGE_MAX_SIDE (default 1600): a page with no MRZ in its strip (a card front on the documents endpoint) has its text
+    found on a copy at most this many pixels on its long side; a 12-megapixel phone photo took 3.5 s at full size."""
+    return int(max(0.0, _float("PAGE_MAX_SIDE", 1600)))
+
+
 def reading_budget_seconds() -> float:
     """The reading's own share of the deadline: what is left after taking in the upload and answering (0.6 s)."""
     return max(1.0, response_deadline_seconds() - 0.6)

@@ -45,6 +45,45 @@ def _strip_first(paddle, images):
     return EngineOutput(engine=PaddleOcrEngine.name, mrz_lines=lines, mrz_confidence=conf, fields={"mrzOnly": True})
 
 
+def _at_most(images, side: int):
+    """Each page made at most `side` pixels on its long side (a phone photo is 4032 px; a card's print is still large
+    enough at 2000), with the factor to take its boxes back to the upload's size."""
+    import io
+
+    from PIL import Image, ImageOps
+    out, scales = [], []
+    for raw in images:
+        try:
+            page = ImageOps.exif_transpose(Image.open(io.BytesIO(raw)))
+        except Exception:  # noqa: BLE001
+            out.append(raw)
+            scales.append(1.0)
+            continue
+        f = min(1.0, side / max(page.size)) if side > 0 else 1.0
+        if f >= 1.0 and not getattr(page, "_exif_transposed", False):
+            out.append(raw)
+            scales.append(1.0)
+            continue
+        if f < 1.0:
+            page = page.resize((max(1, int(page.width * f)), max(1, int(page.height * f))), Image.LANCZOS)
+        buf = io.BytesIO()
+        page.convert("RGB").save(buf, format="JPEG", quality=92)
+        out.append(buf.getvalue())
+        scales.append(f)
+    return out, scales
+
+
+def _boxes_back(output, scales) -> None:
+    """Text boxes found on the smaller pages, put back to the upload's own size (later steps cut spots out of it)."""
+    lines = (output.fields or {}).get("textLines") or []
+    for line in lines:
+        f = scales[int(line.get("image") or 0)] if 0 <= int(line.get("image") or 0) < len(scales) else 1.0
+        if f < 1.0 and line.get("box"):
+            line["box"] = [[int(round(x / f)), int(round(y / f))] for x, y in line["box"]]
+    if any(f < 1.0 for f in scales) and getattr(output, "upright_images", None):
+        output.upright_images = None              # the smaller copies are not the upload: later steps use the upload
+
+
 def _strip_answer(images, doc_type_hint):
     """STRIP_FIRST: PaddleOCR reads the MRZ strip alone (about 0.1 s). When every check digit passes and the zone conforms
     to ICAO 9303, that is the MRZ: a document of a state that is not an Arab one is answered from it alone, and an Arab
@@ -82,10 +121,12 @@ def _strip_answer(images, doc_type_hint):
             # no MRZ, and the page may be a card front (the documents endpoint takes cards too): its printed text is read
             # once by PaddleOCR, without the slower MRZ searches, and the pipeline reads the card from it
             try:
+                small, scales = _at_most(images, config.page_max_side())
                 with timing.step("paddle"):
-                    page = paddle.extract(images, doc_type_hint, deep=False)
+                    page = paddle.extract(small, doc_type_hint, deep=False)
             except Exception:  # noqa: BLE001 - the readers run as usual
                 return None
+            _boxes_back(page, scales)
             page.mrz_searched = True
             with timing.step("stripMiss.pageReadInTime"):
                 pass

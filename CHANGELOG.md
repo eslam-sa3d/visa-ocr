@@ -48,7 +48,12 @@ Arabic name found on 78 Tunisian passports (58 before), place of birth in Arabic
   goes to a person, and no MRZ found is answered as not found with the retake advice. Before, such a photo was read
   whole (10 to 17 s on run 11) and the API answered 504. On the documents endpoint (which takes cards too) a page with
   no MRZ in the strip has its printed text read once by PaddleOCR, so a card front is still read; only the passport
-  endpoint answers not found at once. With `RESPONSE_DEADLINE_SECONDS` above about 8, the whole
+  endpoint answers not found at once.
+- A card front on the documents endpoint answers within 5 s: the strip found by its shape is skipped when the answer is
+  due soon (2 to 3 s, seldom finding what the rows missed), Tesseract reads the rows again only when they look like an MRZ,
+  and the page's text is found on a copy at most `PAGE_MAX_SIDE` (default 1600) pixels long, its boxes put back to the
+  upload's size. Build Mac test page: EU residence permits read right but in 7.3 and 7.8 s (504). 2 CPUs, generated card
+  front in a 4032x3024 photo: 6.3 s to 4.6 s (3.6 to 4.0 s at 1280), every field the same as at full size. With `RESPONSE_DEADLINE_SECONDS` above about 8, the whole
   page is still read. Run 11 (MacBook, 30 real passports): median 3.7 s, 23 of 30 within 5 s; the 6 photos the strip
   could not read now answer in time (4 of them were read right by the whole-page read).
 - The enlarged Arabic re-reading starts a spot only when the time one spot takes (timed on the first) is still left

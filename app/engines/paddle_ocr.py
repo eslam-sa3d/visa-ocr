@@ -650,6 +650,12 @@ class PaddleOcrEngine:
         best_score = check_score(best[0]) if best[0] else (-2, False)
         if best_score[1]:
             return best
+        if config.time_left() < config.page_read_seconds():
+            # the strip found by its shape costs 2 to 3 s and seldom finds what the rows missed: with the answer due soon,
+            # that time goes to reading the page instead (a card front has no MRZ at all)
+            with timing.step("stripRows.shapeSearchSkipped"):
+                pass
+            return best
         for raw in images:                                   # the strip found by its shape: the rows method missed it
             try:
                 bands = find_bands(Image.open(io.BytesIO(raw)).convert("L"), limit=2)
@@ -716,7 +722,7 @@ class PaddleOcrEngine:
                     break
                 arr = np.asarray(page)
                 crops = _straight_rows(arr, long_rows, tilt)
-                found, texts = None, []
+                found, texts, any_like = None, [], False
                 for flip in (False, True):
                     batch = [c[::-1, ::-1] for c in reversed(crops)] if flip else crops
                     order = list(reversed(long_rows)) if flip else long_rows
@@ -729,6 +735,7 @@ class PaddleOcrEngine:
                         texts.append(str(text[0] if isinstance(text, (list, tuple)) and text else text).replace(" ", ""))
                         sc = d.get("rec_score")
                         scores.append(float((sc[0] if isinstance(sc, (list, tuple)) and sc else sc) or 0.0))
+                    any_like = any_like or any(_mrz_like(t) for t in texts)
                     got = find_mrz_lines(texts)
                     if got and check_score(got) > best_score:
                         best, best_score = (got, _mrz_score(got, texts, scores)), check_score(got)
@@ -736,6 +743,9 @@ class PaddleOcrEngine:
                     if best_score[1]:
                         _remember_page(raw, turn, flip, tilt, [r for r, t in zip(order, texts) if _mrz_like(t)])
                         return best
+                if not any_like:
+                    _marker("stripRows.notMrz")         # nothing read looks like an MRZ line: no second reader for it
+                    break
                 # the second reader: Tesseract's OCR-B model on the same straight rows at printed width
                 got, flip = _tesseract_rows(_straight_rows(arr, long_rows, tilt, height=40, stretch=1.0))
                 if got and check_score(got) > best_score:
