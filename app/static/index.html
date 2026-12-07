@@ -79,7 +79,7 @@
     <h2>1. Upload a document image</h2>
     <div id="drop">Drop a JPEG, PNG or PDF here, or click to choose<br>
       <span class="muted">Passport data page, visa sticker, or the back of an ID / green card (the side with the two or three lines of &lt;&lt;&lt;)</span></div>
-    <input id="file" type="file" accept="image/jpeg,image/png,application/pdf,.pdf" hidden>
+    <input id="file" type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" hidden>
     <div id="thumbs"></div>
     <div class="row">
       <label for="mode">Check</label>
@@ -178,12 +178,14 @@ const CHECKS = { document_number: "Document number", birth_date: "Date of birth"
 
 function setFiles(list) {
   const isPdf = (f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name);
-  files = [...list].filter((f) => f.type === "image/jpeg" || f.type === "image/png" || isPdf(f)).slice(0, 1);      // one file per read
+  // Any file is sent: the service checks its content and answers a wrong type with its own message (the type gate)
+  files = [...list].slice(0, 1);      // one file per read
+  const isImage = (f) => /^image\/(jpeg|png|webp)$/.test(f.type);
   const thumbs = $("#thumbs"); thumbs.replaceChildren();
-  files.forEach((f) => thumbs.append(isPdf(f) ? el("div", { className: "pdfname" }, "PDF: " + f.name)
-                                              : el("img", { src: URL.createObjectURL(f), alt: f.name })));
+  files.forEach((f) => thumbs.append(isImage(f) ? el("img", { src: URL.createObjectURL(f), alt: f.name })
+                                                : el("div", { className: "pdfname" }, (isPdf(f) ? "PDF: " : "File: ") + f.name)));
   $("#go").disabled = files.length === 0;
-  $("#status").textContent = list.length && !files.length ? "Only JPEG, PNG and PDF are accepted (iPhone HEIC photos must be exported as JPEG first)." : "";
+  $("#status").textContent = "";
 }
 
 const drop = $("#drop");
@@ -195,6 +197,8 @@ drop.addEventListener("drop", (e) => setFiles(e.dataTransfer.files));
 
 function errText(body) {
   const d = body && body.detail;
+  const m = d && (d.messages || (d.retake && d.retake.messages));
+  if (m && m.en && m.ar) return m.en + "\n" + m.ar;
   if (d && d.message) return d.message;
   if (typeof d === "string") return d;
   return "Request failed";
@@ -203,8 +207,8 @@ function errText(body) {
 function showError(message, code) {
   $("#result").hidden = false;
   const out = $("#out"); out.replaceChildren();
-  out.append(el("div", { className: "banner review" }, code === "image_unclear" || code === "mrz_not_found" || code === "multiple_documents" || code === "not_a_passport" || code === "not_a_card" || code === "card_not_found" ? "Please take the photo again" : "Could not read the document"));
-  out.append(el("p", {}, message));
+  out.append(el("div", { className: "banner review" }, code === "bad_type" || code === "type_mismatch" ? "The file type is not correct / نوع الملف غير صحيح" : code === "image_unclear" || code === "mrz_not_found" || code === "multiple_documents" || code === "not_a_passport" || code === "not_a_card" || code === "card_not_found" ? "Please take the photo again" : "Could not read the document"));
+  String(message).split("\n").forEach((line) => out.append(el("p", { dir: "auto" }, line)));
   const tips = { unauthorized: "Enter a valid API key above.", rate_limited: "Too many requests; wait a moment.", busy: "The service is busy; try again shortly.",
     invalid_image: "The file is not a readable image.", type_mismatch: "The file content does not match its type.",
     image_too_many_pixels: "The image is too large; resize it.", image_too_small: "The image is too small to read." };

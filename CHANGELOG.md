@@ -13,6 +13,13 @@ Measured on 230 real passports on the build Mac (96 of them Tunisian): median 9.
 Arabic name found on 78 Tunisian passports (58 before), place of birth in Arabic on 41 (5 before), authority on 9 (2).
 
 ### Added
+- Three gates on every upload, in order. (1) File type by content: JPEG, PNG, WebP (new) or PDF; anything else is
+  refused at once with HTTP 415 `bad_type` and the message in English and Arabic (`detail.messages`; every upload
+  refusal now carries both). (2) Clarity, measured from the pixels before any reading: an unclear photo is answered
+  with 422 `image_unclear` and the retake advice in both languages, well within 2 seconds. (3) Documents of Arab
+  states get their Arabic details with the MRZ; every other document is answered from its MRZ alone
+  (`PRINTED_FIELDS_SCOPE`, default `arab`; `all` reads the printed fields of every state, as before).
+  The test page sends any file, so the type gate's answer is what is shown.
 - `expected_sex` on the upload calls and `/v1/mrz/parse`: the form confirms the MRZ's sex, which no check digit covers
   (on 230 real passports, 47 went to review only for it); a different one raises `applicant_sex_mismatch`.
 - A misread issuing-state or nationality code (no country code at all, at most two letters off the other one, FAM for

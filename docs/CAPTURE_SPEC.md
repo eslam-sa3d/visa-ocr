@@ -52,7 +52,7 @@ whether the photo is worth sending.
 
 ## 5. Sending
 
-- JPEG, quality 90 or more; do not shrink below 1,600 px on the long side; 10 MB at most (`MAX_UPLOAD_BYTES`).
+- JPEG (or PNG, WebP), quality 90 or more; do not shrink below 1,600 px on the long side; 10 MB at most (`MAX_UPLOAD_BYTES`).
 - Upright: apply the EXIF orientation, or send it unchanged (TrueZone applies it).
 - One data page per upload (`POST /v1/passports/extract`). A scan: PDF or image at 300 dpi.
 - Send what the applicant typed on the form, so TrueZone can confirm what no check digit covers: `expected_surname`,
@@ -66,6 +66,7 @@ whether the photo is worth sending.
 
 | Answer | Do |
 | --- | --- |
+| HTTP 415 `bad_type` or `type_mismatch` | Show `detail.messages.ar` or `.en` ("the file type is not accepted"); let the applicant choose a photo or PDF |
 | HTTP 422 `image_unclear` | Show `detail.retake.messages.ar` or `.en`, reopen the camera |
 | 200 with `result.retake` | Show `result.retake.messages.ar` or `.en`, reopen the camera |
 | 200, `needsReview: true`, no `retake` | Nothing for the applicant: the application goes to a reviewer |

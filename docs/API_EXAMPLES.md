@@ -404,7 +404,11 @@ Rejected upload (HTTP 415):
 {
   "detail": {
     "code": "bad_type",
-    "message": "Only JPEG, PNG and PDF files are accepted"
+    "message": "This file type is not accepted. Upload a photo (JPEG, PNG or WebP) or a PDF.",
+    "messages": {
+      "en": "This file type is not accepted. Upload a photo (JPEG, PNG or WebP) or a PDF.",
+      "ar": "نوع الملف غير مقبول. ارفع صورة (JPEG أو PNG أو WebP) أو ملف PDF."
+    }
   }
 }
 ```

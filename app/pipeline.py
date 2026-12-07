@@ -490,7 +490,12 @@ def _read_printed_fields(job: _Job, result: dict) -> None:
     doc = result.get("document") or {}
     # A passport of an Arab state prints the holder's details in Arabic too. When the readers gave no Arabic text (the quick
     # path read the MRZ only, or read English only), the page is read once more in Arabic and English for them.
-    arab = config.arabic_printed_fields() and (is_arab_state(doc.get("issuingState", "")) or is_arab_state(doc.get("nationality", "")))
+    of_arab_state = is_arab_state(doc.get("issuingState", "")) or is_arab_state(doc.get("nationality", ""))
+    if not of_arab_state and config.printed_fields_scope() == "arab" and not config.printed_fields_required():
+        # Not a document of an Arab state: answered from its MRZ alone (PRINTED_FIELDS_SCOPE=all reads the page for all)
+        result["printed"] = {"status": "not_read", "fields": {}, "confidence": {}, "scope": "mrz_only"}
+        return
+    arab = config.arabic_printed_fields() and of_arab_state
     no_arabic = not any(has_arabic(str(l.get("text", ""))) for l in lines or [] if isinstance(l, dict))
     if ((not lines and config.printed_fields_required()) or (arab and no_arabic)) and config.printed_fields_seconds() > 0:
         try:

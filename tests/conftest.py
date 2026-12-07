@@ -27,6 +27,7 @@ def _no_clarity_check(monkeypatch, request):
 def pytest_configure(config):
     config.addinivalue_line("markers", "clarity: run with the image clarity check on")
     config.addinivalue_line("markers", "fastfirst: run with the quick first look by the pair on")
+    config.addinivalue_line("markers", "mrz_only_scope: run with the default printed-field scope (Arab states only)")
 
 
 @pytest.fixture(autouse=True)
@@ -35,6 +36,14 @@ def _no_fast_first(monkeypatch, request):
     tested on its own with @pytest.mark.fastfirst."""
     if "fastfirst" not in request.keywords:
         monkeypatch.setenv("OCR_FAST_FIRST_SECONDS", "0")
+
+
+@pytest.fixture(autouse=True)
+def _printed_fields_for_all(monkeypatch, request):
+    """Tests of the printed-field reading use pages of every state; the default scope (Arab states only, others from their
+    MRZ alone) is tested with @pytest.mark.mrz_only_scope."""
+    if "mrz_only_scope" not in request.keywords:
+        monkeypatch.setenv("PRINTED_FIELDS_SCOPE", "all")
 
 
 @pytest.fixture(autouse=True)

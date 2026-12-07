@@ -8,11 +8,26 @@ from fastapi import HTTPException
 from . import config
 
 _MAGIC = {"image/jpeg": b"\xff\xd8\xff", "image/png": b"\x89PNG\r\n\x1a\n"}
+_FORMATS = ("JPEG", "PNG", "WEBP")
+
+
+def _sniff(data: bytes) -> str | None:
+    """The image type the bytes are, whatever the file is called: JPEG, PNG or WebP (RIFF....WEBP)."""
+    found = next((t for t, magic in _MAGIC.items() if data.startswith(magic)), None)
+    if found is None and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        found = "image/webp"
+    return found
 
 
 class UploadError(HTTPException):
+    """A refused upload: its code, and the message in English and Arabic (messages.en, messages.ar) for the applicant."""
+
     def __init__(self, status: int, code: str, message: str) -> None:
-        super().__init__(status_code=status, detail={"code": code, "message": message})
+        from .messages_ar import UPLOAD
+        detail = {"code": code, "message": message}
+        if code in UPLOAD:
+            detail["messages"] = {"en": message, "ar": UPLOAD[code]}
+        super().__init__(status_code=status, detail=detail)
 
 
 def validate_image(data: bytes, claimed_type: str | None) -> tuple[int, int]:
@@ -22,12 +37,12 @@ def validate_image(data: bytes, claimed_type: str | None) -> tuple[int, int]:
     if len(data) > config.max_bytes():
         raise UploadError(413, "too_large", f"Image exceeds {config.max_bytes() // (1024 * 1024)} MB")
     # The label sent by a browser or chat app is often wrong (a JPEG named .png, "image/jpg", no label at all), so the bytes
-    # decide. Only real JPEG or PNG content gets through, and Pillow checks the format again below.
-    sniffed = next((t for t, magic in _MAGIC.items() if data.startswith(magic)), None)
+    # decide. Only real JPEG, PNG or WebP content gets through, and Pillow checks the format again below.
+    sniffed = _sniff(data)
     if sniffed is None:
-        if claimed_type in _MAGIC:
+        if claimed_type in (*_MAGIC, "image/webp"):
             raise UploadError(415, "type_mismatch", "The file content is not the image type it claims to be")
-        raise UploadError(415, "bad_type", "Only JPEG, PNG and PDF files are accepted")
+        raise UploadError(415, "bad_type", "This file type is not accepted. Upload a photo (JPEG, PNG or WebP) or a PDF.")
     try:
         with Image.open(io.BytesIO(data)) as img:     # reads the header only, does not decode pixels
             width, height = img.size
@@ -36,8 +51,8 @@ def validate_image(data: bytes, claimed_type: str | None) -> tuple[int, int]:
         raise UploadError(413, "image_too_many_pixels", "The image is too large to process") from None
     except Exception:  # noqa: BLE001 - corrupt, truncated or not an image
         raise UploadError(422, "invalid_image", "The file could not be opened as an image") from None
-    if fmt not in ("JPEG", "PNG"):
-        raise UploadError(415, "type_mismatch", "The file content is not a JPEG or PNG image")
+    if fmt not in _FORMATS:
+        raise UploadError(415, "type_mismatch", "The file content is not a JPEG, PNG or WebP image")
     if width * height > config.max_pixels():
         raise UploadError(413, "image_too_many_pixels",
                           f"The image has {width * height // 1_000_000} megapixels; the limit is {config.max_pixels() // 1_000_000}")
