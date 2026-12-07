@@ -78,6 +78,18 @@ def _strip_answer(images, doc_type_hint):
         missed(why)
         if config.time_left() >= config.page_read_seconds():
             return None
+        if not held and doc_type_hint != "passport":
+            # no MRZ, and the page may be a card front (the documents endpoint takes cards too): its printed text is read
+            # once by PaddleOCR, without the slower MRZ searches, and the pipeline reads the card from it
+            try:
+                with timing.step("paddle"):
+                    page = paddle.extract(images, doc_type_hint, deep=False)
+            except Exception:  # noqa: BLE001 - the readers run as usual
+                return None
+            page.mrz_searched = True
+            with timing.step("stripMiss.pageReadInTime"):
+                pass
+            return page
         out = EngineOutput(engine=PaddleOcrEngine.name, mrz_lines=held or None, mrz_confidence=conf if held else None,
                            fields={"stripHeldForReview": True} if held else {})
         out.mrz_searched = True

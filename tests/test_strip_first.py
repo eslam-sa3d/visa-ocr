@@ -294,13 +294,21 @@ def test_a_failing_check_digit_is_answered_for_a_person_when_the_page_read_would
     assert paddle.pages == 0 and pair.calls == 0
 
 
-def test_no_mrz_in_the_strip_is_answered_as_not_found_when_the_page_read_would_be_late(monkeypatch):
+def test_a_passport_with_no_mrz_in_the_strip_is_answered_as_not_found_when_the_page_read_would_be_late(monkeypatch):
+    paddle, pair = Paddle(None), Pair()
+    _setup(monkeypatch, paddle, pair)
+    with config.answer_by(4.4):
+        out = AutoEngine().extract([b""], "passport")
+    assert not out.mrz_lines and out.mrz_searched
+    assert paddle.pages == 0 and pair.calls == 0
+
+
+def test_a_card_front_on_the_documents_endpoint_has_its_page_read_once(monkeypatch):
     paddle, pair = Paddle(None), Pair()
     _setup(monkeypatch, paddle, pair)
     with config.answer_by(4.4):
         out = AutoEngine().extract([b""], None)
-    assert not out.mrz_lines and out.mrz_searched
-    assert paddle.pages == 0 and pair.calls == 0
+    assert paddle.pages == 1 and pair.calls == 0 and out.mrz_searched and "textLines" in out.fields
 
 
 def test_with_a_longer_deadline_the_page_is_read_after_a_miss(monkeypatch):

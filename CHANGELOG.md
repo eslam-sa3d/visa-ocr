@@ -46,7 +46,9 @@ Arabic name found on 78 Tunisian passports (58 before), place of birth in Arabic
 - Every passport upload is answered within the deadline. When the MRZ strip does not settle it and less than
   `PAGE_READ_SECONDS` is left, the answer is given at once with what the strip has: a reading with a failing check digit
   goes to a person, and no MRZ found is answered as not found with the retake advice. Before, such a photo was read
-  whole (10 to 17 s on run 11) and the API answered 504. With `RESPONSE_DEADLINE_SECONDS` above about 8, the whole
+  whole (10 to 17 s on run 11) and the API answered 504. On the documents endpoint (which takes cards too) a page with
+  no MRZ in the strip has its printed text read once by PaddleOCR, so a card front is still read; only the passport
+  endpoint answers not found at once. With `RESPONSE_DEADLINE_SECONDS` above about 8, the whole
   page is still read. Run 11 (MacBook, 30 real passports): median 3.7 s, 23 of 30 within 5 s; the 6 photos the strip
   could not read now answer in time (4 of them were read right by the whole-page read).
 - The enlarged Arabic re-reading starts a spot only when the time one spot takes (timed on the first) is still left
