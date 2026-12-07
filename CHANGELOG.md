@@ -13,6 +13,10 @@ Measured on 230 real passports on the build Mac (96 of them Tunisian): median 9.
 Arabic name found on 78 Tunisian passports (58 before), place of birth in Arabic on 41 (5 before), authority on 9 (2).
 
 ### Added
+- `tools/vendor_benchmark.py`: TrueZone against international services (Azure Document Intelligence, Google Document
+  AI, AWS Textract AnalyzeID, Regula, Microblink, and any on-premises SDK through `command:`), field by field, with time
+  per document, review share and price per 1,000. `make` draws documents of made-up people with their true values; only
+  those can go to a cloud service (checked by SHA-256). Real documents can only be read by services on this machine.
 - Face comparison (`POST /v1/faces/compare`, passport portrait against the personal photo) is on by default
   (`FACE_COMPARE=0` turns it off). In production, until the thresholds are measured with `tools/face_benchmark.py`,
   every comparison is answered `review` with `decisionHeld: true` and the score: a person decides. Production no
