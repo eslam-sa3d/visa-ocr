@@ -74,6 +74,11 @@ Arabic name found on 78 Tunisian passports (58 before), place of birth in Arabic
   as adjectives (BAHRAINI, INDIAN, هندي, باكستانية) get their country code; a line that is only such a word is taken
   when no Nationality label is read. `tools/card_gaps.py` on 71 real Gulf cards (build Mac) before the change: birth and
   expiry date empty on all 18 Saudi residence cards and all 10 Bahrain cards, nationality code empty on 32 cards.
+- A broken image file no longer switches the reader to its slower path for every later upload: the pages are decoded
+  before the shared text detection runs, so the broken file fails alone (invalid_image). Found by the go-live check: after
+  one corrupt JPEG, the next card fronts took up to 9.3 s instead of 6.6 s until the service restarted.
+- `tools/go_live_check.py`: every folder of real test documents read the way the API reads them, summed up per folder
+  (read, turned back and why, sent to a person, empty key fields, MRZ check digits, seconds); counts and field names only.
 - The enlarged Arabic re-reading starts a spot only when the time one spot takes (timed on the first) is still left
   before the answer is due; it checked for 0.6 s, and one re-read of a large photo takes over a second. Run 12
   (MacBook, 30 real passports, daae71d): median 2.9 s, max 5.3 s, 29 of 30 within 5 s; the one over was an Arab

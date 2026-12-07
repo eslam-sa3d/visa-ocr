@@ -347,3 +347,22 @@ def test_an_arab_page_is_not_read_when_it_would_end_after_the_deadline(monkeypat
     with config.answer_by(1.0):
         out = AutoEngine().extract([b""], None)
     assert out.mrz_lines == JOR and paddle.page_langs is None and "textLines" not in out.fields
+
+
+def test_a_broken_image_does_not_switch_off_the_shared_reader():
+    import pytest
+
+    from app.engines.paddle_ocr import PaddleOcrEngine
+    eng = PaddleOcrEngine.__new__(PaddleOcrEngine)
+    eng._shared_off = False
+
+    class Shared:
+        def read_upright(self, *a):
+            raise AssertionError("not reached: the page could not be decoded")
+
+    eng._shared_reader = lambda: (Shared(), {})
+    import numpy as np
+    from PIL import Image, ImageOps
+    with pytest.raises(Exception):
+        eng._extract([b"\xff\xd8\xff\xe0 broken"], np, Image, ImageOps)
+    assert eng._shared_off is False

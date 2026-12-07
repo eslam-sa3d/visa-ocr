@@ -882,11 +882,13 @@ class PaddleOcrEngine:
         readers: dict = {}
         shared = self._shared_reader()
         if shared is not None:
+            # the pages are decoded first: a broken image file fails its own upload (invalid_image), and is never taken for
+            # a fault of the shared reader, which would switch every later upload to the slower path
+            arrays = [self._array(raw, np, Image, ImageOps) for raw in images]
             try:
                 lines = []
                 images = list(images)
-                for index, raw in enumerate(images):
-                    array = self._array(raw, np, Image, ImageOps)
+                for index, array in enumerate(arrays):
                     page_lines, read_as = shared[0].read_upright(array, index, np)
                     lines += page_lines
                     if read_as is not array:                  # photographed sideways: later steps work on the upright page
