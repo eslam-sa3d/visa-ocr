@@ -70,10 +70,18 @@ def child(files: list[str]) -> None:
         doc = res.get("document") or {}
         checks = doc.get("checks") or {}
         printed = ((res.get("printed") or {}).get("fields") or {}) if status == "done" else {}
+        steps = res.get("timings") or {}
+        from app.countries import is_arab_state
+        arab = is_arab_state(str(doc.get("issuingState") or ""))
+        path = ("strip" if "paddle.mrzStrip" in steps and "quickLook" not in steps and "paddle" not in steps
+                else "fallback")
         print(json.dumps({"seconds": round(sec, 2), "status": status,
                           "checksPass": bool(checks) and all(checks.values()),
                           "accepted": status == "done" and res.get("needsReview") is False,
-                          "arabic": sum(1 for k in printed if k.endswith("Arabic"))}), flush=True)
+                          "arabic": sum(1 for k in printed if k.endswith("Arabic")),
+                          # which way it was read and the time of each step: names and seconds only
+                          "path": path + ("/arab" if arab else ""), "code": res.get("code") if status != "done" else None,
+                          "steps": {k: v for k, v in steps.items() if isinstance(v, (int, float))}}), flush=True)
 
 
 def main() -> int:
@@ -81,6 +89,7 @@ def main() -> int:
     ap.add_argument("folder", type=Path)
     ap.add_argument("--sample", type=int, default=30, help="documents to read per setting (default 30)")
     ap.add_argument("--only", help="comma-separated settings: " + ", ".join(SETTINGS))
+    ap.add_argument("--steps", action="store_true", help="also show, per setting, the way each document was read and its slowest steps")
     ap.add_argument("--child", nargs="*", help=argparse.SUPPRESS)
     a = ap.parse_args()
     if a.child is not None:
@@ -112,6 +121,25 @@ def main() -> int:
               f"{sum(1 for x in secs if x <= 5.0):>6}  "
               f"{sum(r['checksPass'] for r in rows):>6} {sum(r['accepted'] for r in rows):>8} "
               f"{sum(r['arabic'] for r in rows):>6}  {what}", flush=True)
+        if a.steps:
+            by_path: dict = {}
+            for r in rows:
+                by_path.setdefault(r.get("path", "?"), []).append(r)
+            for path, rs in sorted(by_path.items()):
+                ps = sorted(r["seconds"] for r in rs)
+                ok = sum(r["checksPass"] for r in rs)
+                step_med = {}
+                for r in rs:
+                    for k, v in (r.get("steps") or {}).items():
+                        step_med.setdefault(k, []).append(v)
+                top = sorted(((statistics.median(v), k, len(v)) for k, v in step_med.items() if k != "total"), reverse=True)[:7]
+                codes = {}
+                for r in rs:
+                    if r.get("code"):
+                        codes[r["code"]] = codes.get(r["code"], 0) + 1
+                print(f"   {path:<14} {len(rs):>3} docs, median {statistics.median(ps):.1f} s, max {ps[-1]:.1f} s, "
+                      f"<=5 s {sum(1 for x in ps if x <= 5)}, MRZ ok {ok}" + (f", not read: {codes}" if codes else ""))
+                print("      " + ", ".join(f"{k} {m:.2f}s ({n})" for m, k, n in top))
     return 0
 
 
