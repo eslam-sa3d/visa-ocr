@@ -657,6 +657,74 @@ class PaddleOcrEngine:
                         best, best_score = (found, _mrz_score(found, texts, scores)), check_score(found)
                     if best_score[1]:
                         return best
+        if not best_score[1]:
+            with timing.step("paddle.mrzRowsFound"):
+                found, conf = self._mrz_rows_by_detector(images)
+            if found and check_score(found) > best_score:
+                best, best_score = (found, conf), check_score(found)
+        return best
+
+    def _mrz_rows_by_detector(self, images: list[bytes], side: int = 1024) -> tuple[list[str] | None, float | None]:
+        """The MRZ rows found by the text finder on a small copy of the page (about four times faster than the full-size
+        read), then cut out of the full-size photo and read whole: the lowest long rows of text are the MRZ."""
+        import numpy as np  # noqa: WPS433
+        from PIL import Image, ImageOps  # noqa: WPS433
+        from ..mrz import check_score
+        shared = self._shared_reader()
+        rec = shared[0].recognisers.get("en") if shared is not None else None
+        if rec is None:
+            return None, None
+        best, best_score = (None, None), (-2, False)
+        for raw in images:
+            page = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
+            scale = min(1.0, side / max(page.size))
+            small = page.resize((max(64, int(page.width * scale)), max(64, int(page.height * scale)))) if scale < 1 else page
+            with self._infer:
+                polys = []
+                for res in shared[0].detector.predict(np.array(small)):
+                    polys += list(_result_dict(res).get("dt_polys", []))
+            boxes = []
+            for poly in polys:
+                xs, ys = [float(p[0]) / scale for p in poly], [float(p[1]) / scale for p in poly]
+                boxes.append([min(xs), min(ys), max(xs), max(ys)])
+            # boxes side by side on one row are pieces of one printed line: joined
+            rows: list[list[float]] = []
+            for b in sorted(boxes, key=lambda b: (b[1] + b[3]) / 2):
+                mid, h = (b[1] + b[3]) / 2, b[3] - b[1]
+                for r in rows:
+                    if abs((r[1] + r[3]) / 2 - mid) <= 0.6 * max(h, r[3] - r[1]):
+                        r[0], r[1], r[2], r[3] = min(r[0], b[0]), min(r[1], b[1]), max(r[2], b[2]), max(r[3], b[3])
+                        break
+                else:
+                    rows.append(list(b))
+            if not rows:
+                continue
+            widest = max(r[2] - r[0] for r in rows)
+            long_rows = [r for r in rows if (r[2] - r[0]) >= 0.7 * widest and (r[2] - r[0]) >= 12 * max(1.0, r[3] - r[1])]
+            long_rows = sorted(long_rows, key=lambda r: r[1])[-4:]          # the MRZ is the lowest long print
+            if not long_rows:
+                continue
+            crops = []
+            for x0, y0, x1, y1 in long_rows:
+                pad = 0.25 * (y1 - y0)
+                row = page.crop((max(0, int(x0 - pad)), max(0, int(y0 - pad)), min(page.width, int(x1 + pad)),
+                                 min(page.height, int(y1 + pad))))
+                ratio = 48 / max(1, row.height)
+                crops.append(np.array(row.resize((max(8, int(row.width * ratio)), 48), Image.LANCZOS)))
+            with self._infer:
+                results = list(rec.predict(crops))
+            texts, scores = [], []
+            for res in results:
+                d = _result_dict(res)
+                text = d.get("rec_text", "")
+                texts.append(str(text[0] if isinstance(text, (list, tuple)) and text else text).replace(" ", ""))
+                sc = d.get("rec_score")
+                scores.append(float((sc[0] if isinstance(sc, (list, tuple)) and sc else sc) or 0.0))
+            found = find_mrz_lines(texts)
+            if found and check_score(found) > best_score:
+                best, best_score = (found, _mrz_score(found, texts, scores)), check_score(found)
+            if best_score[1]:
+                break
         return best
 
     def _read_band_rows(self, band) -> list[tuple[list[str], list[float]]]:

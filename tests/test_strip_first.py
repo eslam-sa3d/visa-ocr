@@ -128,3 +128,37 @@ def test_the_strip_rows_are_cut_out_and_read_whole(monkeypatch):
     out = eng._read_band_rows(Band(image=img, quarter=0, score=1.0, box=(0, 0, 900, 120)))
     assert len(out) == 2 and out[0][0] == TD3                       # as it lies, then turned half round
     assert len(seen[0]) == 2 and all(h == 48 for h, w, _ in seen[0])
+
+
+def test_the_mrz_rows_are_found_by_the_text_finder_on_a_small_copy(monkeypatch):
+    import io as _io
+    import threading
+    from PIL import Image
+    from app.engines.paddle_ocr import PaddleOcrEngine
+    page = Image.new("RGB", (2000, 1400), "white")
+    raw = _io.BytesIO()
+    page.save(raw, "JPEG")
+    sizes = []
+
+    class Det:
+        def predict(self, array):
+            sizes.append(array.shape[:2])
+            s = array.shape[1] / 2000
+            def poly(x0, y0, x1, y1):
+                return [[x0 * s, y0 * s], [x1 * s, y0 * s], [x1 * s, y1 * s], [x0 * s, y1 * s]]
+            # a name line, then each MRZ row cut in two pieces by the text finder
+            return [{"dt_polys": [poly(300, 400, 900, 440), poly(100, 1150, 1000, 1190), poly(1010, 1152, 1900, 1192),
+                                  poly(100, 1230, 1000, 1270), poly(1010, 1231, 1900, 1271)]}]
+
+    class Rec:
+        def predict(self, crops):
+            return [{"rec_text": TD3[i - (len(crops) - 2)] if i >= len(crops) - 2 else "SAMPLE", "rec_score": 0.97}
+                    for i in range(len(crops))]
+
+    class Shared:
+        detector, recognisers = Det(), {"en": Rec()}
+    eng = PaddleOcrEngine.__new__(PaddleOcrEngine)
+    eng._infer = threading.Lock()
+    monkeypatch.setattr(eng, "_shared_reader", lambda: (Shared(), {}), raising=False)
+    lines, conf = eng._mrz_rows_by_detector([raw.getvalue()])
+    assert lines == TD3 and conf and max(sizes[0]) <= 1024          # found on the small copy, read at full size
