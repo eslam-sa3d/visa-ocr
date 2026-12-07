@@ -21,7 +21,7 @@ from __future__ import annotations
 import re
 from datetime import date
 
-from . import config
+from . import arabic_fix, config
 from .permits import _Page, _plain, parse_date
 from .textutil import has_arabic, normalize_arabic, to_ascii_digits
 
@@ -180,7 +180,8 @@ def _days(text: str) -> str | None:
 
 
 def _arabic_name(page: _VizPage, document: dict | None = None) -> tuple[str, dict] | None:
-    """The holder's name in Arabic. When the page prints the Latin name (the MRZ name's words), the Arabic name is the
+    """The holder's name in Arabic. A line that holds at least half of the MRZ name's words (compared by their sounds,
+    app/arabic_fix.py) is taken first. Otherwise, when the page prints the Latin name, the Arabic name is the
     name-like Arabic line nearest to it, above it first: that is where every Arab data page prints it, and it keeps away
     from the state's name on a stamp or a cover. Otherwise the value of an Arabic name label, else the name-like line
     nearest the top of the personal details."""
@@ -188,6 +189,22 @@ def _arabic_name(page: _VizPage, document: dict | None = None) -> tuple[str, dic
     words = set(re.findall(r"[A-Z]+", f"{(document or {}).get('surname', '')} {(document or {}).get('givenNames', '')}".upper()))
     latin = [l for l in page.lines if len(words) >= 2
              and len(words & set(re.findall(r"[A-Z]+", str(l["text"]).upper()))) >= min(2, len(words))]
+    # The MRZ name is the best evidence: a line that holds most of its words (by their sounds) is the Arabic name, wherever
+    # it is printed. Position decides only between lines the MRZ cannot tell apart.
+    d = document or {}
+    mrz_backed = False
+    if candidates and (d.get("surname") or d.get("givenNames")):
+        def mrz_share(l):
+            c = arabic_fix.check_name(str(l["text"]), d.get("surname", ""), d.get("givenNames", ""))
+            return c["matched"] / max(1, c["of"])
+        shares = {id(l): mrz_share(l) for l in candidates}
+        top = max(shares.values())
+        mrz_backed = top >= 0.5
+        if mrz_backed:
+            candidates = [l for l in candidates if shares[id(l)] >= top - 1e-9]
+            if len(candidates) == 1 or not latin:
+                best = min(candidates, key=lambda l: l["_b"][1])
+                return str(best["text"]).strip(), best
     if latin and candidates:
         anchor = latin[0]["_b"]
         h = max(anchor[3] - anchor[1], page.h)
@@ -198,6 +215,9 @@ def _arabic_name(page: _VizPage, document: dict | None = None) -> tuple[str, dic
         near = [l for l in candidates if distance(l) <= 4 * h]
         if near:
             best = min(near, key=distance)
+            return str(best["text"]).strip(), best
+        if mrz_backed:
+            best = min(candidates, key=distance)
             return str(best["text"]).strip(), best
         return None     # the name was not read near the Latin name: a line further away is a stamp or a heading
     labelled = page.value("nameArabic", lambda t: t.strip() if has_arabic(t) and _is_arabic_name(t) else None, single_lines=True)
@@ -236,9 +256,12 @@ def read(text_lines: list[dict] | None, document: dict, today: date | None = Non
     page = _VizPage([l for l in text_lines if isinstance(l, dict)][:config.max_text_lines()])
     fields, conf = out["fields"], out["confidence"]
 
+    found_in: dict = {}
+
     def put(name: str, found) -> None:
         if found:
             fields[name] = found[0]
+            found_in[name] = found[1]
             conf[name] = round(float(found[1].get("score") or 0.0), 3)
 
     us_visa = kind == "visa" and document.get("issuingState") == "USA"
@@ -266,6 +289,13 @@ def read(text_lines: list[dict] | None, document: dict, today: date | None = Non
         put("nameArabic", _arabic_name(page, document))
     if kind != "visa":
         _dates_on_one_row(page, fields, conf)
+        sources = {k: found_in[k] for k in fields if k.endswith("Arabic") and k in found_in}
+        if sources:
+            out["_sources"] = sources               # the lines the Arabic values came from, for a second reading (pipeline)
+        corrected, name_flags = arabic_fix.apply(fields, document)
+        if corrected:
+            out["corrected"] = corrected
+        out["flags"].extend(name_flags)
     _check(out, document, today)
     _required(out, required)
     found = [k for k in fields if k != "printedExpiryDate"]

@@ -10,7 +10,7 @@ import re
 import time
 import traceback
 
-from . import acceptance, config, passport_viz, quality, timing
+from . import acceptance, arabic_fix, config, passport_viz, quality, timing
 from .uploads import shrink_for_ocr
 from .countries import is_arab_state
 from .textutil import has_arabic
@@ -500,10 +500,53 @@ def _read_printed_fields(job: _Job, result: dict) -> None:
         except Exception as exc:  # noqa: BLE001 - the MRZ reading stands; the missing fields are flagged below
             log.info("printed fields: the page could not be read again: %s", type(exc).__name__)
     printed = passport_viz.read(lines or None, doc)
+    sources = printed.pop("_sources", None)
+    if arab and sources and config.arabic_second_reader() and config.arabic_second_reader_seconds() > 0:
+        _second_arabic_reading(job.images, printed, sources, doc)
     result["printed"] = {k: v for k, v in printed.items() if k != "flags"}
     result.setdefault("flags", []).extend(printed["flags"])
     if any(f.get("severity") == "error" for f in printed["flags"]):
         result["needsReview"] = True
+
+
+def _arabic_value(field: str, text: str) -> str:
+    """The value in a line read again: its Arabic words without the label words."""
+    words = [w for w in re.split(r"[\s:/|]+", text) if w and has_arabic(w) and not passport_viz._is_label_word(w)]
+    return " ".join(words)
+
+
+def _second_arabic_reading(images: list[bytes], printed: dict, sources: dict, doc: dict) -> None:
+    """Reads the lines of the Arabic values that the lists and the MRZ do not support again with Tesseract's Arabic model,
+    and keeps the reading they support better (app/arabic_fix.py). The main reader's value stays when neither is better."""
+    fields = printed.get("fields") or {}
+    weak = {f: line for f, line in sources.items()
+            if f in fields and arabic_fix.supports(f, fields[f], doc) < 2.0 and line.get("box") is not None
+            and 0 <= int(line.get("image") or 0) < len(images)}
+    if not weak:
+        return
+    try:
+        from .engines.tesseract_text import read_arabic_lines
+        by_image: dict = {}
+        for f, line in weak.items():
+            by_image.setdefault(int(line.get("image") or 0), []).append((f, line["box"]))
+        with timing.step("arabicSecondReader"):
+            for index, items in by_image.items():
+                texts = read_arabic_lines(images[index], [b for _, b in items], config.arabic_second_reader_seconds())
+                for (f, _), text in zip(items, texts):
+                    other = _arabic_value(f, text)
+                    if f == "nameArabic" and not passport_viz._is_arabic_name(other):
+                        continue
+                    chosen, i = arabic_fix.best_reading(f, [fields[f], other], doc)
+                    if i == 1 and chosen != fields[f]:
+                        fixed = {f: chosen}
+                        how, flags = arabic_fix.apply(fixed, doc)
+                        fields[f] = fixed[f]
+                        if f == "nameArabic":           # the name check is about the name now kept
+                            printed["flags"] = [x for x in printed.get("flags", [])
+                                                if x.get("code") != "arabic_name_differs_from_mrz"] + flags
+                        printed.setdefault("corrected", {})[f] = "secondReader" + ("+" + how[f] if f in how else "")
+    except Exception as exc:  # noqa: BLE001 - the main reader's values stand
+        log.info("arabic second reading skipped: %s", type(exc).__name__)
 
 
 def _mark_reader_differences(result: dict) -> None:

@@ -179,6 +179,10 @@ def printed_fields_seconds() -> float: return max(0.0, _float("PRINTED_FIELDS_SE
 def printed_fields_enabled() -> bool: return _flag("PRINTED_FIELDS", True)
 # Passports and cards of Arab states: read the page in Arabic too when the readers gave no Arabic text (ARABIC_PRINTED_FIELDS=0: off)
 def arabic_printed_fields() -> bool: return _flag("ARABIC_PRINTED_FIELDS", True)
+# Arab-state documents: an Arabic value that the known-value lists or the MRZ do not support is read again with Tesseract's
+# Arabic model, and the reading they support better is kept (app/arabic_fix.py). ARABIC_SECOND_READER=0: off.
+def arabic_second_reader() -> bool: return _flag("ARABIC_SECOND_READER", True)
+def arabic_second_reader_seconds() -> float: return max(0.0, _float("ARABIC_SECOND_READER_SECONDS", 2.0))
 
 
 # Face comparison (POST /v1/faces/compare, app/face_match.py). Off until the programme has settled consent, retention and the

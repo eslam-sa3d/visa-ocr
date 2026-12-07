@@ -139,3 +139,26 @@ set, made from generated cards only:
 3. `training/finetune.sh` on the training machine (step 5), then `predict_lines.py` and `evaluate.py` (step 6).
 4. Take the model only when `tools/accuracy_gate.py` shows TD1 at 85% or more fully correct, the other families no worse,
    and still no silent wrong read; then `register_model.py --activate` (step 7).
+
+## Arabic model: training on the words of Arab passports
+
+The service already corrects the Arabic it reads (app/arabic_fix.py: known places, professions and military status, the
+name checked against the MRZ, and a second reading with Tesseract's Arabic model). Training makes the reader itself better.
+Everything below runs on the machine that holds the documents; no image or crop leaves it.
+
+1. Confirm documents: `tools/read_folder.py <images> --out <results> --review-page`, confirm in review.html (correct the
+   Arabic values too), save the sheet, then `tools/read_folder.py <images> --out <results> --make-labels`.
+2. Cut the confirmed Arabic lines: `.venv/bin/python tools/arabic_training_lines.py <images> --results <results>
+   --out <arabic-lines>`. Each crop is written with the confirmed text; only lines that hold the value alone are used.
+3. Make synthetic lines from the words of Arab passports (places, professions, military status, names, labels):
+   `python training/synth_lines.py --out data/synth-ar --count 20000 --passport-words 0.7 --fonts <Arabic fonts>`.
+4. Train and judge as for any model, with the confirmed lines as real data:
+   `python training/auto_train.py --store-dir "$TRAINING_STORE_DIR" --work-dir /data/autotrain --lang ar
+   --arch arabic_PP-OCRv5_mobile_rec --dict /models/arabic_dict.txt --synth-dir data/synth-ar
+   --ppocrlabel-dir <arabic-lines> --golden-dir <golden set>` (without `--activate` the first time).
+   The confirmed lines count towards `--min-new` and `--min-val`; all crops of one document stay in one split.
+5. Take the model only when its character error on real Arabic lines is lower and `tools/read_folder.py` on the test folder
+   shows more Arabic fields read with no fewer MRZ results. Then `register_model.py --activate`; rollback as above.
+
+How many lines: about 2,000 confirmed Arabic lines (roughly 300 passports with 6 to 7 Arabic values each) before the first
+run; fewer give no reliable gain. Delete the crops folder when the run is done.

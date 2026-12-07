@@ -321,3 +321,41 @@ def _reread_id_digits(lines: list[dict], img, pytesseract, to_digits, budget: _B
                 ln["text"] = ln["text"].replace(runs[0], new) if runs[0] in ln["text"] else ln["text"] + " " + new
                 ln["normalizedText"] = to_digits(ln["text"])
                 break
+
+
+def read_arabic_lines(image: bytes, boxes: list, budget_seconds: float) -> list[str]:
+    """Reads each box of one page again with Tesseract's Arabic model alone (one line per box), for app/arabic_fix.py to
+    choose between this reading and the main reader's. "" for a box that could not be read in the time left."""
+    try:
+        import pytesseract
+        from PIL import Image, ImageOps
+    except ImportError as exc:  # pragma: no cover
+        raise EngineUnavailable(f"Missing Python dependency: {exc.name}") from exc
+    if "ara" not in available_langs():
+        raise EngineUnavailable("Tesseract has no Arabic model (ara.traineddata)")
+    budget = _Budget(budget_seconds)
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(image))).convert("L")     # boxes are in the upright page
+    out = []
+    for box in boxes:
+        if not budget.left():
+            out.append("")
+            continue
+        pts = box if box and isinstance(box[0], (list, tuple)) else [[box[0], box[1]], [box[2], box[3]]]
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        h = max(ys) - min(ys)
+        pad = max(2, int(h * 0.25))
+        crop = img.crop((max(0, min(xs) - pad), max(0, min(ys) - pad), min(img.width, max(xs) + pad), min(img.height, max(ys) + pad)))
+        if crop.height < 8 or crop.width < 8:
+            out.append("")
+            continue
+        scale = max(1.0, 48 / crop.height)          # Tesseract reads text best at about 30 to 50 pixels high
+        size = upscaled_size(crop.width, crop.height, int(crop.width * scale)) if scale > 1.0 else None
+        if size:
+            crop = crop.resize(size, Image.LANCZOS)
+        try:
+            text = pytesseract.image_to_string(ImageOps.autocontrast(crop), lang="ara", config="--psm 7",
+                                               timeout=budget.call_timeout())
+        except RuntimeError:                         # pytesseract's timeout
+            text = ""
+        out.append(" ".join(str(text).split()))
+    return out

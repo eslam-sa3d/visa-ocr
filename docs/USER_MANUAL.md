@@ -194,6 +194,8 @@ Examples of each are in `docs/API_EXAMPLES.md`.
 | `MRZ_ONLY_NON_ARAB` | 1 | A document of a state that is not an Arab one is answered from the MRZ alone when two readers agree on it in full; its page is not read and no printed fields are returned for it. `0`: always read the page. |
 | `ARABIC_ONLY_WHEN_NEEDED` | 1 | The Arabic recogniser is not run once the MRZ shows a state that is not an Arab one. |
 | `ARABIC_PRINTED_FIELDS` | 1 | Passports of Arab states: read the page in Arabic too when the readers gave no Arabic text, so `printed.fields` carries the Arabic values (`placeOfBirthArabic`, `motherNameArabic`, ...). `0` turns it off |
+| `ARABIC_SECOND_READER` | 1 | Arab-state documents: an Arabic value that the known-value lists or the MRZ name do not support is read again with Tesseract's Arabic model, and the better-supported reading is kept. Known places, professions and military status are put right when one or two letters were misread, and the Arabic name is compared with the MRZ name (`arabic_name_differs_from_mrz` when fewer than half its words match). What was changed is named in `printed.corrected` (field and way, never a value). `0` turns the second reading off |
+| `ARABIC_SECOND_READER_SECONDS` | 2 | Time allowed for that second reading per document |
 | `TRAINING_STORE_DIR` | none | The training store. Since 2.0.0 the API adds nothing to it; it is kept for purging data saved by earlier versions |
 | `TRAINING_RETENTION_DAYS` | 30 | How long training data is kept |
 | `MODELS_DIR` | `./models` | PaddleOCR models and `manifest.json` |

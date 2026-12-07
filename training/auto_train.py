@@ -58,6 +58,12 @@ def count_corrections(store_dir: Path) -> int:
     return total
 
 
+def count_confirmed_lines(folder: Path) -> int:
+    """Lines in a folder of confirmed line crops (tools/arabic_training_lines.py, or a PPOCRLabel export)."""
+    gt = folder / "rec_gt.txt"
+    return sum(1 for l in gt.read_text(encoding="utf-8").splitlines() if "\t" in l) if gt.exists() else 0
+
+
 def run_step(cmd: list[str], env: dict | None = None) -> None:
     print("+", " ".join(str(c) for c in cmd), flush=True)
     subprocess.run([str(c) for c in cmd], check=True, env=env)
@@ -230,7 +236,7 @@ def _cycle(args, runner, now: datetime, work: Path) -> dict:
 def _count_new_lines(run: _Run) -> dict | None:
     """Count approved corrections; returns the finished report when there are too few new ones to train on."""
     args, state = run.args, run.state
-    run.lines = count_corrections(args.store_dir)
+    run.lines = count_corrections(args.store_dir) + sum(count_confirmed_lines(d) for d in getattr(args, "ppocrlabel_dir", None) or [])
     if run.lines < state["trainedLines"]:       # the retention purge removed lines: count new ones from the present total
         state["trainedLines"] = run.lines
         run.save_state()
@@ -249,6 +255,8 @@ def _prepare_data(run: _Run) -> tuple[dict, dict | None]:
         cmd += ["--golden-dir", run.golden_dir]
     if args.synth_dir:
         cmd += ["--synth-dir", *args.synth_dir]
+    if getattr(args, "ppocrlabel_dir", None):
+        cmd += ["--ppocrlabel-dir", *args.ppocrlabel_dir]
     if args.dict:
         cmd += ["--dict", args.dict]
     run.runner(cmd)
@@ -426,6 +434,8 @@ def main() -> None:
     ap.add_argument("--arch", required=True, help="PaddleOCR model name of the weights")
     ap.add_argument("--dict", type=Path)
     ap.add_argument("--synth-dir", type=Path, nargs="*", default=[])
+    ap.add_argument("--ppocrlabel-dir", type=Path, nargs="*", default=[],
+                    help="folders of confirmed line crops (tools/arabic_training_lines.py); counted as real lines")
     ap.add_argument("--models-dir", type=Path)
     ap.add_argument("--golden-dir", type=Path,
                     help="the golden set: labels.txt and its line images, kept apart from the training store and never trained on. "

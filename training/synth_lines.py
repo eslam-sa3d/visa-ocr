@@ -38,6 +38,27 @@ EN_LABELS = ["Name", "Sex", "Date of birth", "Date of expiry", "Passport No.", "
 _INDIC = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
 
 
+def _passport_words() -> dict:
+    """The words printed on Arab passports that app/arabic_fix.py knows: places, professions, military status, names, the
+    country names and the labels. Lines made from them teach the Arabic model the words it must get right."""
+    from app import arabic_fix
+    from app.passport_viz import _LABEL_WORDS
+    return {"place": list(arabic_fix._vocab("place")[0].values()),
+            "profession": list(arabic_fix._PROFESSIONS), "military": list(arabic_fix._MILITARY),
+            "name": list(arabic_fix._NAMES), "label": sorted(_LABEL_WORDS)}
+
+
+def make_passport_text(rng: random.Random, words: dict) -> str:
+    kind = rng.choice(["name", "name", "place", "place", "profession", "military", "label_value"])
+    if kind == "name":
+        return " ".join(rng.choice(words["name"]) for _ in range(rng.randint(2, 4)))
+    if kind == "label_value":
+        label = rng.choice(["مكان الميلاد", "المهنة", "الوظيفة", "جهة الإصدار", "الموقف التجنيدي", "العنوان"])
+        value = rng.choice(words["place"] + words["profession"] + words["military"])
+        return f"{label}: {value}"
+    return rng.choice(words[kind])
+
+
 def make_text(rng: random.Random, indic_ratio: float) -> str:
     kind = rng.choice(["ar_name", "en_name", "date", "number", "ar_field", "en_field"])
     digits_fn = (lambda s: s.translate(_INDIC)) if rng.random() < indic_ratio else (lambda s: s)
@@ -88,15 +109,19 @@ def main() -> None:
     ap.add_argument("--fonts", nargs="+", required=True)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--val-ratio", type=float, default=0.05)
+    ap.add_argument("--passport-words", type=float, default=0.0,
+                    help="share of lines made from the words of Arab passports (app/arabic_fix.py); 0.7 for an Arabic model")
     ap.add_argument("--indic-digit-ratio", type=float, default=0.2,
                     help="share of numbers/dates written with Arabic-Indic digits")
     args = ap.parse_args()
 
     rng = random.Random(args.seed)
+    words = _passport_words() if args.passport_words > 0 else {}
     (args.out / "images").mkdir(parents=True, exist_ok=True)
     train, val = [], []
     for i in range(args.count):
-        text = make_text(rng, args.indic_digit_ratio)
+        text = (make_passport_text(rng, words) if words and rng.random() < args.passport_words
+                else make_text(rng, args.indic_digit_ratio))
         rel = f"images/{i:06d}.png"
         render(text, args.fonts, rng).save(args.out / rel)
         (val if rng.random() < args.val_ratio else train).append(f"{rel}\t{text}")

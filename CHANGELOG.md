@@ -13,6 +13,16 @@ Measured on 230 real passports on the build Mac (96 of them Tunisian): median 9.
 Arabic name found on 78 Tunisian passports (58 before), place of birth in Arabic on 41 (5 before), authority on 9 (2).
 
 ### Added
+- Arabic correction (`app/arabic_fix.py`), offline: known places (Egyptian governorates, Arab cities and countries),
+  professions and military status are put right when one or two letters were misread (dots read wrongly count half);
+  the Arabic name is compared with the MRZ name by its sounds (MOHAMED and محمد), put right where the usual spelling is
+  close, chosen by it when several lines look like names, and flagged `arabic_name_differs_from_mrz` when fewer than
+  half its words match. `printed.corrected` names each field changed and how (never a value).
+- Second Arabic reader (`ARABIC_SECOND_READER`, on): a value the lists and the MRZ do not support is read again with
+  Tesseract's Arabic model, within `ARABIC_SECOND_READER_SECONDS` (2), and the better-supported reading is kept.
+- Arabic model training from confirmed documents: `tools/arabic_training_lines.py` cuts the confirmed Arabic lines into
+  training crops on the documents' machine; `training/synth_lines.py --passport-words` makes lines from the words of Arab
+  passports; `training/auto_train.py --ppocrlabel-dir` trains on both (docs/MODEL_TRAINING.md).
 - `tools/read_folder.py` and `tools/accuracy_real.py` cover the Arabic fields: the review page has them (typed right to
   left), the summary counts per issuing state which Arabic fields were found, and the accuracy report scores them with
   Arabic letter forms unified (`arabicFields`).
