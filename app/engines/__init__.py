@@ -112,6 +112,11 @@ def _strip_answer(images, doc_type_hint):
             return out
         return None
     if _arab_mrz(lines) and config.arabic_printed_fields() and hasattr(paddle, "page_text"):
+        if config.time_left() < config.arabic_page_seconds():
+            # the page read would end after the answer is due: the MRZ answers, and the Arabic details go to a person
+            with timing.step("stripMiss.arabicPageSkipped"):
+                pass
+            return out
         try:
             with timing.step("paddle.arabicPage"):
                 text = paddle.page_text(images, config.arabic_page_langs())

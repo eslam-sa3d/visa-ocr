@@ -628,13 +628,14 @@ def _read_arabic_again(images: list[bytes], printed: dict, sources: dict, region
         try:
             reader = get_engine_by_name("paddle-ocr")
             with timing.step("arabicEnlarged"):
-                each = 1.0                          # one spot's reading, until the first is timed
+                each = 1.5                          # one spot's reading on a large photo, until the first is timed
                 for f, (index, box) in list(todo.items()):
                     if config.time_left() < max(0.6, 1.2 * each):
                         break                       # it would end after the answer is due: what was read stands
                     started = time.monotonic()
                     pieces = reader.read_region(images[index], box, 2.5, lang="ar")
-                    each = max(each if each != 1.0 else 0.0, time.monotonic() - started)
+                    took = time.monotonic() - started
+                    each = took if each == 1.5 and took > 0 else max(each, took)
                     other = _arabic_value(f, " ".join(t for t, _ in pieces))
                     score = sum(sc for _, sc in pieces) / len(pieces) if pieces else 0.0
                     steered = _steer_by_known_words(f, pieces, getattr(reader, "last_probs", None))

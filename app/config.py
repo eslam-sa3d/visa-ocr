@@ -106,6 +106,12 @@ def page_read_seconds() -> float:
     return max(0.0, _float("PAGE_READ_SECONDS", 6.0))
 
 
+def arabic_page_seconds() -> float:
+    """How long reading an Arab state's data page takes once the MRZ is read from its strip (ARABIC_PAGE_SECONDS, default
+    2.5; 2.2 s on the build Mac). With less time than this left before the deadline, the page is not read."""
+    return max(0.0, _float("ARABIC_PAGE_SECONDS", 2.5))
+
+
 def reading_budget_seconds() -> float:
     """The reading's own share of the deadline: what is left after taking in the upload and answering (0.6 s)."""
     return max(1.0, response_deadline_seconds() - 0.6)

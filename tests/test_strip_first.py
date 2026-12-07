@@ -331,3 +331,11 @@ def test_the_enlarged_arabic_reading_stops_before_the_answer_is_due(monkeypatch)
         pipeline._read_arabic_again([b""], {"fields": {}}, {}, regions, {})
         spent = time.monotonic() - started
     assert spent < 1.6 and Slow.calls < 6
+
+
+def test_an_arab_page_is_not_read_when_it_would_end_after_the_deadline(monkeypatch):
+    paddle, pair = Paddle(JOR), Pair()
+    _setup(monkeypatch, paddle, pair)
+    with config.answer_by(1.0):
+        out = AutoEngine().extract([b""], None)
+    assert out.mrz_lines == JOR and paddle.page_langs is None and "textLines" not in out.fields

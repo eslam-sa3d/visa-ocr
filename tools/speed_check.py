@@ -146,6 +146,11 @@ def main() -> int:
                 rows_why = {k.split(".", 1)[1]: len(v) for k, v in step_med.items() if k.startswith("stripRows.")}
                 if rows_why:
                     print("      where the row reader stopped: " + ", ".join(f"{k} {n}" for k, n in sorted(rows_why.items())))
+                for r in rs:
+                    if r["seconds"] > 5.0:          # each one over: its own steps, names and seconds only
+                        own = sorted(((v, k) for k, v in (r.get("steps") or {}).items() if k != "total" and v >= 0.05),
+                                     reverse=True)[:9]
+                        print(f"      over 5 s ({r['seconds']:.1f} s): " + ", ".join(f"{k} {v:.2f}s" for v, k in own))
     return 0
 
 
