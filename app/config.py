@@ -99,6 +99,13 @@ def extract_wait_seconds() -> float:
     return min(110.0, max(2.0, _float("EXTRACT_WAIT_SECONDS", response_deadline_seconds())))
 
 
+def page_read_seconds() -> float:
+    """How long reading the whole page takes when the MRZ strip did not settle it (PAGE_READ_SECONDS, default 6: the quick
+    look and PaddleOCR's page read on a 4 to 15 core server). A strip reading whose check digits all pass but which breaks
+    ICAO 9303 is answered at once, for a person to check, when less time than this is left before the deadline."""
+    return max(0.0, _float("PAGE_READ_SECONDS", 6.0))
+
+
 def reading_budget_seconds() -> float:
     """The reading's own share of the deadline: what is left after taking in the upload and answering (0.6 s)."""
     return max(1.0, response_deadline_seconds() - 0.6)

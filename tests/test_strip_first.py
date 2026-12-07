@@ -244,3 +244,41 @@ def test_data_page_sideways_photo_maps_through_the_turn():
     crop, back = _data_page(photo, _page_geo(turn=90))
     x, y = back(crop.shape[1] / 2, crop.shape[0] - 1)
     assert 0 <= x < 800 and 0 <= y < 1000
+
+
+LOOK_ALIKE = [TD3[0], TD3[1][:10] + "UT0" + TD3[1][13:]]        # nationality letter O read as zero; no check digit covers it
+ICAO_BROKEN = ["A" + TD3[0][1:], TD3[1]]                       # a 2 x 44 zone whose code is no passport's: breaks Doc 9303
+
+
+def test_a_look_alike_in_a_letter_field_is_answered_like_the_full_read(monkeypatch):
+    paddle, pair = Paddle(LOOK_ALIKE), Pair()
+    _setup(monkeypatch, paddle, pair)
+    out = AutoEngine().extract([b""], None)
+    assert out.mrz_lines == LOOK_ALIKE and out.fields.get("stripFirst") and not out.fields.get("stripHeldForReview")
+    assert paddle.pages == 0 and pair.calls == 0
+
+
+def test_an_icao_miss_is_answered_for_review_when_the_page_read_would_be_late(monkeypatch):
+    from app.mrz import check_score
+    assert check_score(ICAO_BROKEN)[1]
+    paddle, pair = Paddle(ICAO_BROKEN), Pair()
+    _setup(monkeypatch, paddle, pair)
+    with config.answer_by(4.4):
+        out = AutoEngine().extract([b""], None)
+    assert out.mrz_lines == ICAO_BROKEN and out.fields.get("stripHeldForReview")
+    assert paddle.pages == 0 and pair.calls == 0
+
+
+def test_an_icao_miss_reads_the_page_when_there_is_time(monkeypatch):
+    paddle, pair = Paddle(ICAO_BROKEN), Pair()
+    _setup(monkeypatch, paddle, pair)
+    with config.answer_by(30):
+        out = AutoEngine().extract([b""], None)
+    assert not (out.fields or {}).get("stripHeldForReview")
+    assert paddle.pages == 1 or pair.calls >= 1
+
+
+def test_an_icao_miss_answered_from_the_strip_goes_to_a_person():
+    from app.pipeline import analyse_mrz
+    out = analyse_mrz(ICAO_BROKEN)
+    assert out["needsReview"] and any(f["code"] == "icao9303_nonconformant" for f in out["flags"])

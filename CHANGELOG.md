@@ -37,6 +37,12 @@ Arabic name found on 78 Tunisian passports (58 before), place of birth in Arabic
 - The strip's row reader also looks at the highest long rows (an upside-down MRZ is at the top) and takes rows from half
   the widest; when PaddleOCR's reading of the rows fails a check digit, Tesseract's OCR-B model reads the same straight
   rows (about 0.2 s).
+- The MRZ strip's ICAO 9303 check is made on the zone as the pipeline judges it: with look-alikes in letter-only fields
+  set right (a nationality read `UT0` is `UTO`). The pipeline flags the correction and has the form or the page confirm
+  the field, as on the full read; before, such a strip went to the whole-page read (8 to 16 s on run 10). A strip that
+  still breaks Doc 9303 is answered at once, flagged `icao9303_nonconformant` for a person, when less than
+  `PAGE_READ_SECONDS` (default 6) is left before the deadline; otherwise the page is read. `speed_check --steps` counts
+  the rule that failed (`icao.<rule>`, no value from the document).
 - `tools/vendor_benchmark.py`: TrueZone against international services (Azure Document Intelligence, Google Document
   AI, AWS Textract AnalyzeID, Regula, Microblink, and any on-premises SDK through `command:`), field by field, with time
   per document, review share and price per 1,000. `make` draws documents of made-up people with their true values; only

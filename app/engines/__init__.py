@@ -75,13 +75,28 @@ def _strip_answer(images, doc_type_hint):
     if not check_score(lines)[1]:
         return missed("checkDigit")
     try:
-        fmt = parse_mrz(lines).format
-        if any(i.severity == "error" for i in icao9303.check(fmt, lines)):
-            return missed("icao")
+        parsed = parse_mrz(lines)
+        # as the pipeline judges it: on the zone with look-alikes in letter-only fields set right (a nationality "UT0" is
+        # "UTO"; the pipeline flags the correction and has the form or the page confirm the field, as on the full read)
+        broken = sorted({i.rule for i in icao9303.check(parsed.format, parsed.lines) if i.severity == "error"})
+        if broken != sorted({i.rule for i in icao9303.check(parsed.format, lines) if i.severity == "error"}):
+            missed("lookAlikesSetRight")
     except Exception:  # noqa: BLE001
         return missed("parse")
     out = EngineOutput(engine=PaddleOcrEngine.name, mrz_lines=lines, mrz_confidence=conf, fields={"stripFirst": True})
     out.mrz_searched = True
+    if broken:
+        for rule in broken:
+            missed("icao." + rule)                     # which rule, counted: no value from the document
+        missed("icao")
+        # every check digit passes but the zone breaks Doc 9303 as read: the whole page is read when there is time for it;
+        # when there is not, this reading is the answer, and the pipeline flags it for a person (icao9303_nonconformant)
+        if config.time_left() < config.page_read_seconds():
+            out.fields["stripHeldForReview"] = True
+            with timing.step("stripMiss.answeredForReview"):
+                pass
+            return out
+        return None
     if _arab_mrz(lines) and config.arabic_printed_fields() and hasattr(paddle, "page_text"):
         try:
             with timing.step("paddle.arabicPage"):

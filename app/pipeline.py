@@ -461,6 +461,7 @@ def _read_mrz(job: _Job) -> Outcome:
     result["fields"].pop("readers", None)
     result["fields"].pop("mrzOnly", None)
     result["fields"].pop("stripFirst", None)
+    result["fields"].pop("stripHeldForReview", None)    # its icao9303_nonconformant flag already sends it to a person
     _mark_reader_differences(result)
     _read_printed_fields(job, result)
     if result.get("needsReview"):
