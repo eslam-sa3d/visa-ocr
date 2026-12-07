@@ -70,3 +70,16 @@ def test_not_ready_while_the_readers_load_their_models(monkeypatch):
     assert readers.warmed()
     monkeypatch.setattr(readers, "_warming", [])
     assert readers.warmed()
+
+
+def test_the_time_needed_follows_the_readings_on_this_server(monkeypatch):
+    monkeypatch.setattr(worker, "_recent_reads", __import__("collections").deque(maxlen=20))
+    assert worker.read_seconds_needed() == config.min_read_seconds()
+    for s in (3.8, 4.0, 4.2):
+        worker._note_read_seconds(s)
+    assert worker.read_seconds_needed() == 4.0
+    called = []
+    monkeypatch.setattr(pipeline, "run", lambda *a, **k: called.append(1) or ("done", {}))
+    monkeypatch.delenv("RESPONSE_DEADLINE_SECONDS", raising=False)
+    status, payload = worker._run("j4", [b""], None, Applicant(), lambda: None, queued_at=time.time() - 1.0)
+    assert status == "failed" and payload["code"] == "busy" and not called     # 3.4 s left, readings take 4 s here

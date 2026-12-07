@@ -1,6 +1,7 @@
 """Runs OCR jobs. Used in-process by the API (threads) and on its own: `python -m app.worker`."""
 from __future__ import annotations
 
+import collections
 import logging
 import threading
 import time
@@ -22,7 +23,7 @@ def _run(job_id: str, images: list[bytes], hint: str | None, applicant: Applican
         waited = max(0.0, time.time() - queued_at)
         metrics.observe("visa_ocr_queue_wait_seconds", waited)
         due_at = queued_at + config.reading_budget_seconds()
-        if config.response_deadline_seconds() <= 30 and due_at - time.time() < config.min_read_seconds():
+        if config.response_deadline_seconds() <= 30 and due_at - time.time() < read_seconds_needed():
             # it waited so long that its answer is due before a reading could end: the caller is told the service is busy
             # (or has had its 504 already), and the reader goes to an upload that can still be answered in time
             metrics.inc("visa_ocr_jobs_total", outcome="failed", kind="none", needs_review="no", code="busy")
@@ -30,12 +31,32 @@ def _run(job_id: str, images: list[bytes], hint: str | None, applicant: Applican
     started = time.monotonic()
     with metrics.busy():
         status, payload = _read(job_id, images, hint, applicant, engine_getter, due_at)
+    if status == "done":
+        _note_read_seconds(time.monotonic() - started)
     doc_kind = metrics.kind(payload if status == "done" else None)
     metrics.observe("visa_ocr_read_seconds", time.monotonic() - started, kind=doc_kind)
     review = "yes" if status == "done" and (payload or {}).get("needsReview") else "no"
     metrics.inc("visa_ocr_jobs_total", outcome=status if status in ("done", "failed") else "other", kind=doc_kind,
                 needs_review=review, code="" if status == "done" else str((payload or {}).get("code", ""))[:40])
     return status, payload
+
+
+_recent_reads: "collections.deque[float]" = collections.deque(maxlen=20)
+_recent_lock = threading.Lock()
+
+
+def _note_read_seconds(seconds: float) -> None:
+    with _recent_lock:
+        _recent_reads.append(seconds)
+
+
+def read_seconds_needed() -> float:
+    """How long a reading takes on this server: the median of its last 20 readings, at least MIN_READ_SECONDS. An upload
+    left with less time than this before its answer is due cannot be read in time."""
+    with _recent_lock:
+        recent = sorted(_recent_reads)
+    typical = recent[len(recent) // 2] if len(recent) >= 3 else 0.0
+    return max(config.min_read_seconds(), typical)
 
 
 def _queued_at(job) -> float | None:

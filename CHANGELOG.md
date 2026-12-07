@@ -64,6 +64,9 @@ Arabic name found on 78 Tunisian passports (58 before), place of birth in Arabic
   one reader (MacBook, Rosetta), 2 clients at once gave 11 timeouts in 12.
 - The service is ready only when every reader has loaded its models (each reader process reads a blank page as it
   starts); before, the first upload to each reader waited for the models and could miss its 5 seconds.
+- An upload is skipped (503 busy) when less time is left than a reading takes on this server: the median of its last 20
+  readings, at least `MIN_READ_SECONDS`. With one reader under Rosetta (readings about 4 s), the release image gave 4
+  timeouts in 12 at 2 clients with the fixed 1.5 s.
 - 2 CPUs, 2 readers, generated passports, from a cold start: 1 and 2 clients at once, 18 of 18 within 5 s, slowest
   4.2 s, about 72 a minute.
 - `tools/vendor_benchmark.py`: TrueZone against international services (Azure Document Intelligence, Google Document
