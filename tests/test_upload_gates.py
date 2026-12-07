@@ -82,7 +82,8 @@ class _Engine:
 
 
 @pytest.mark.mrz_only_scope
-def test_a_document_of_another_state_is_answered_from_its_mrz_alone():
+def test_a_document_of_another_state_is_answered_from_its_mrz_alone(monkeypatch):
+    monkeypatch.setenv("PRINTED_FIELDS_SCOPE", "arab")
     status, res = pipeline.run([b""], None, Applicant(), _Engine())
     assert status == "done" and res["printed"] == {"status": "not_read", "fields": {}, "confidence": {}, "scope": "mrz_only"}
     assert res["document"]["documentNumber"] == "A1234567"
@@ -100,3 +101,15 @@ def test_all_scope_reads_every_state(monkeypatch):
     monkeypatch.setenv("PRINTED_FIELDS_SCOPE", "all")
     status, res = pipeline.run([b""], None, Applicant(), _Engine())
     assert res["printed"].get("scope") != "mrz_only" and res["printed"]["fields"].get("placeOfIssue") == "PARIS"
+
+
+def test_every_answer_has_the_issue_date_in_its_document(monkeypatch):
+    monkeypatch.setenv("PRINTED_FIELDS_SCOPE", "arab")
+    status, res = pipeline.run([b""], None, Applicant(), _Engine())
+    assert status == "done" and res["document"]["issueDate"] == ""          # not read: present, empty
+    res = {"document": {"expiryDate": "2030-01-01"}, "printed": {"fields": {"issueDate": "2020-01-02"}}}
+    pipeline._issue_date_in_document(res)
+    assert res["document"]["issueDate"] == "2020-01-02" and res["document"]["issueDateSource"] == "printed page"
+    res = {"document": {"issueDate": "2019-05-05"}}
+    pipeline._issue_date_in_document(res)
+    assert res["document"]["issueDate"] == "2019-05-05" and "issueDateSource" not in res["document"]

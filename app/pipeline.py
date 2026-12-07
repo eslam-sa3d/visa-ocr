@@ -239,6 +239,20 @@ def _fill_from_second_reader(result: dict, images: list[bytes], engine_name: str
     return result
 
 
+def _issue_date_in_document(result: dict) -> None:
+    """Every document's answer carries issueDate beside expiryDate. A passport or visa has none in its MRZ: it is the date
+    printed on the page (printed.fields.issueDate, with its confidence there); a card has it among its own fields. "" when
+    it was not read."""
+    doc = result.get("document")
+    if not isinstance(doc, dict):
+        return
+    if not doc.get("issueDate"):
+        printed = ((result.get("printed") or {}).get("fields") or {}).get("issueDate")
+        doc["issueDate"] = printed or ""
+        if printed:
+            doc["issueDateSource"] = "printed page"
+
+
 def run(images: list[bytes], hint: str | None, applicant: Applicant, engine: Engine,
         due_at: float | None = None) -> tuple[str, dict]:
     """Read the document. The result says how long each step took ("timings", in seconds). due_at (wall clock) is when the
@@ -247,6 +261,8 @@ def run(images: list[bytes], hint: str | None, applicant: Applicant, engine: Eng
     budget = config.reading_budget_seconds() if due_at is None else max(0.5, due_at - time.time())
     with timing.collect() as steps, config.answer_by(budget):
         status, result = _run(images, hint, applicant, engine)
+    if status == "done" and isinstance(result, dict):
+        _issue_date_in_document(result)
     if status == "done" and isinstance(result, dict):
         result["timings"] = {**steps, "total": round(time.monotonic() - started, 2)}
         if config.review_everything():
@@ -512,7 +528,8 @@ def _read_printed_fields(job: _Job, result: dict) -> None:
     arab = config.arabic_printed_fields() and of_arab_state
     no_arabic = not any(has_arabic(str(l.get("text", ""))) for l in lines or [] if isinstance(l, dict))
     budget = min(config.printed_fields_seconds(), config.time_left() - 0.4)
-    if ((not lines and config.printed_fields_required()) or (arab and no_arabic)) and budget >= 0.5:
+    wanted = config.printed_fields_required() or config.printed_fields_scope() == "all"
+    if ((not lines and wanted) or (arab and no_arabic)) and budget >= 0.5:
         try:
             from .engines.tesseract_text import read_text_lines
             with timing.step("printedFields"):

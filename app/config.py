@@ -283,12 +283,13 @@ def printed_fields_required() -> list[str]:
 def printed_fields_seconds() -> float: return max(0.0, _float("PRINTED_FIELDS_SECONDS", 4.0))
 def printed_fields_enabled() -> bool: return _flag("PRINTED_FIELDS", True)
 def printed_fields_scope() -> str:
-    """Which documents get the fields printed outside the MRZ. "arab" (the default): only documents of Arab states (their
-    Arabic details with the MRZ); every other document is answered from its MRZ alone. "all": every document (issue date,
-    place of issue and the other printed fields of any state, as requirement 1.1 lists them). PRINTED_FIELDS_SCOPE.
+    """Which documents get the fields printed outside the MRZ. "all" (the default since 7 Dec 2026): every document (issue
+    date, place of issue and the other printed fields of any state, as requirement 1.1 lists them). "arab": only documents
+    of Arab states (their Arabic details with the MRZ); every other document is answered from its MRZ alone, faster.
+    PRINTED_FIELDS_SCOPE.
     A field made mandatory with PRINTED_FIELDS_REQUIRED is always looked for."""
-    v = os.environ.get("PRINTED_FIELDS_SCOPE", "arab").strip().lower()
-    return v if v in ("arab", "all") else "arab"
+    v = os.environ.get("PRINTED_FIELDS_SCOPE", "all").strip().lower()
+    return v if v in ("arab", "all") else "all"
 # Passports and cards of Arab states: read the page in Arabic too when the readers gave no Arabic text (ARABIC_PRINTED_FIELDS=0: off)
 def arabic_printed_fields() -> bool: return _flag("ARABIC_PRINTED_FIELDS", True)
 # Arab-state documents: an Arabic value that the known-value lists or the MRZ do not support is read again with Tesseract's

@@ -60,7 +60,11 @@ Arabic name found on 78 Tunisian passports (58 before), place of birth in Arabic
   this reader; UK residence permits 1.6 to 1.8 s.
 - `RESPONSE_DEADLINE_SECONDS` now defaults to 20 (decided 7 Dec 2026): most uploads still answer in about 3 s from the
   MRZ strip; the 20 s leave room to read hard photos in full (the slowest real passport took 17 s), an Arab state's page
-  and a card's second reader every time. Set 5 for the fastest answers, with more left for a person. With `RESPONSE_DEADLINE_SECONDS` above about 8, the whole
+  and a card's second reader every time. Set 5 for the fastest answers, with more left for a person.
+- Every answer carries `document.issueDate` (empty when not read). A passport or visa has none in its MRZ: the date
+  printed on its page is returned there (`issueDateSource: printed page`; its confidence stays in `printed`). To read it
+  for every state, `PRINTED_FIELDS_SCOPE` now defaults to `all` (requirement 1.1); `arab` answers other states from the
+  MRZ alone, 1 to 3 s faster. With `RESPONSE_DEADLINE_SECONDS` above about 8, the whole
   page is still read. Run 11 (MacBook, 30 real passports): median 3.7 s, 23 of 30 within 5 s; the 6 photos the strip
   could not read now answer in time (4 of them were read right by the whole-page read).
 - The enlarged Arabic re-reading starts a spot only when the time one spot takes (timed on the first) is still left
