@@ -110,6 +110,12 @@ def reading_budget_seconds() -> float:
 def strip_first() -> bool: return _flag("STRIP_FIRST", True)
 
 
+def arabic_page_crop() -> bool:
+    """ARABIC_PAGE_CROP (default on): once the MRZ is read from its strip, an Arab state's page is read from the passport's
+    data page only (placed from the MRZ, straightened, at most 1400 px across the MRZ), not from the whole photo."""
+    return _flag("ARABIC_PAGE_CROP", True)
+
+
 def arabic_page_langs() -> tuple[str, ...]:
     """Languages the page of an Arab state's passport is read in once its MRZ is known (ARABIC_PAGE_LANGS, default "ar":
     the Arabic recogniser reads Latin print too; "en,ar" reads every box in English first, as before)."""

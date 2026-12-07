@@ -28,6 +28,15 @@ Arabic name found on 78 Tunisian passports (58 before), place of birth in Arabic
   cores: the strip answered 28 (median 1.5 s, all within 5 s), and the median for all was 1.7 s (was 4.0 s). The 7
   misses were all a nationality letter O read as the digit 0: the zone then breaks ICAO 9303 and the whole page is read.
   `speed_check --steps` counts where the row reader stopped (`noText`, `noLongRows`, `notMrz`, `mrzUnread`).
+- An Arab state's passport answered from its strip has its page read from the data page only (`ARABIC_PAGE_CROP`, on):
+  the page is placed from the MRZ, cut out straight and upright, and read at most 1400 px across the MRZ; the boxes are
+  given back in the photo's coordinates. Run 9 (MacBook, 30 real passports) showed the page read at 4.7 s of a 6.0 s
+  median for these. On 28 generated pages with Arabic lines (flat, upside down, sideways, small in a 4032×3024 photo),
+  2 cores: 84 of 84 Arabic lines read exactly (the whole photo: 63, none upside down), mean 1.9 s (was 6.7 s; 3.3 s
+  instead of 20 s for the large photos).
+- The strip's row reader also looks at the highest long rows (an upside-down MRZ is at the top) and takes rows from half
+  the widest; when PaddleOCR's reading of the rows fails a check digit, Tesseract's OCR-B model reads the same straight
+  rows (about 0.2 s).
 - `tools/vendor_benchmark.py`: TrueZone against international services (Azure Document Intelligence, Google Document
   AI, AWS Textract AnalyzeID, Regula, Microblink, and any on-premises SDK through `command:`), field by field, with time
   per document, review share and price per 1,000. `make` draws documents of made-up people with their true values; only

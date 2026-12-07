@@ -12,6 +12,7 @@ document templates or a layout model.
 """
 from __future__ import annotations
 
+import contextvars
 import io
 import logging
 import os
@@ -618,9 +619,20 @@ class PaddleOcrEngine:
         if shared is None:
             return []
         lines: list[dict] = []
+        geo = _STRIP_PAGE.get()
         with self._infer, config.page_langs(langs):
             for index, raw in enumerate(images):
-                page_lines, _ = shared[0].read_upright(self._array(raw, np, Image, ImageOps), index, np)
+                array = self._array(raw, np, Image, ImageOps)
+                if geo and geo["key"] == _raw_key(raw) and config.arabic_page_crop():
+                    crop, back = _data_page(array, geo)
+                    if crop is not None:
+                        # the data page alone, straight: the photo around it is not searched for text
+                        page_lines = shared[0].read(crop, index)
+                        for line in page_lines:
+                            line["box"] = [list(back(x, y)) for x, y in line["box"]]
+                        lines += page_lines
+                        continue
+                page_lines, _ = shared[0].read_upright(array, index, np)
                 lines += page_lines
         return lines
 
@@ -632,6 +644,7 @@ class PaddleOcrEngine:
         from PIL import Image  # noqa: WPS433
         from ..mrz import check_score
         from .mrz_band import find_bands
+        _STRIP_PAGE.set(None)
         with timing.step("paddle.mrzRowsFound"):
             best = self._mrz_rows_by_detector(images)
         best_score = check_score(best[0]) if best[0] else (-2, False)
@@ -695,18 +708,18 @@ class PaddleOcrEngine:
                         continue                                    # mostly upright boxes missing: the page lies on its side
                     _marker("stripRows.noText")
                     break
-                widest = max(r["u1"] - r["u0"] for r in rows)
-                long_rows = [r for r in rows if r["u1"] - r["u0"] >= 0.7 * widest and r["u1"] - r["u0"] >= 12 * r["h"]]
-                long_rows = sorted(long_rows, key=lambda r: r["v"])[-4:]          # the MRZ is the lowest long print
+                long_rows = _mrz_candidates(rows)
                 if not long_rows:
                     if sideways and not turn:
                         continue
                     _marker("stripRows.noLongRows")
                     break
-                crops = _straight_rows(np.asarray(page), long_rows, tilt)
-                found, conf = None, None
+                arr = np.asarray(page)
+                crops = _straight_rows(arr, long_rows, tilt)
+                found, texts = None, []
                 for flip in (False, True):
                     batch = [c[::-1, ::-1] for c in reversed(crops)] if flip else crops
+                    order = list(reversed(long_rows)) if flip else long_rows
                     with self._infer:
                         results = list(rec.predict(batch))
                     texts, scores = [], []
@@ -721,9 +734,20 @@ class PaddleOcrEngine:
                         best, best_score = (got, _mrz_score(got, texts, scores)), check_score(got)
                         found = got
                     if best_score[1]:
+                        _remember_page(raw, turn, flip, tilt, [r for r, t in zip(order, texts) if _mrz_like(t)])
                         return best
+                # the second reader: Tesseract's OCR-B model on the same straight rows at printed width
+                got, flip = _tesseract_rows(_straight_rows(arr, long_rows, tilt, height=40, stretch=1.0))
+                if got and check_score(got) > best_score:
+                    best, best_score = (got, 0.5), check_score(got)
+                    found = got
+                if best_score[1]:
+                    _marker("stripRows.secondReader")
+                    order = list(reversed(long_rows)) if flip else long_rows
+                    _remember_page(raw, turn, flip, tilt, order[-len(got):])        # the MRZ is the foot of the page
+                    return best
                 if found is None:
-                    mrz_like = any(len(t) >= 30 and "<" in t for t in texts)
+                    mrz_like = any(_mrz_like(t) for t in texts)
                     _marker("stripRows.mrzUnread" if mrz_like else "stripRows.notMrz")
                 break
         return best
@@ -1074,3 +1098,107 @@ def _straight_rows(page, rows: list[dict], tilt: float, height: int = 48, stretc
         ratio = height / crop.shape[0]
         crops.append(cv2.resize(crop, (max(8, int(crop.shape[1] * ratio * stretch)), height), interpolation=cv2.INTER_AREA))
     return crops
+
+
+_STRIP_PAGE: contextvars.ContextVar = contextvars.ContextVar("strip_page", default=None)
+
+
+def _raw_key(raw: bytes) -> tuple:
+    return len(raw), hash(raw[:4096]), hash(raw[-4096:])
+
+
+def _mrz_like(text: str) -> bool:
+    return len(text) >= 30 and "<" in text
+
+
+def _remember_page(raw: bytes, turn: int, flip: bool, tilt: float, rows: list[dict]) -> None:
+    """Where the MRZ was found on this photo, so the page's printed details can be read from the data page alone."""
+    if rows:
+        _STRIP_PAGE.set({"key": _raw_key(raw), "turn": turn, "flip": flip, "tilt": tilt, "rows": rows})
+
+
+def _mrz_candidates(rows: list[dict]) -> list[dict]:
+    """The rows that may be MRZ lines: long and thin (at least 12 times longer than high, at least half the widest row),
+    the lowest four and the highest three, top to bottom. A photo taken upside down has its MRZ at the top."""
+    if not rows:
+        return []
+    widest = max(r["u1"] - r["u0"] for r in rows)
+    long_rows = sorted((r for r in rows if r["u1"] - r["u0"] >= 0.5 * widest and r["u1"] - r["u0"] >= 12 * r["h"]),
+                       key=lambda r: r["v"])
+    if len(long_rows) > 7:
+        long_rows = long_rows[:3] + long_rows[-4:]
+    return long_rows
+
+
+def _tesseract_rows(crops: list) -> tuple[list[str] | None, bool]:
+    """The rows stacked and read by the Tesseract MRZ reader (OCR-B), as they lie and turned half round: (lines, turned)."""
+    import numpy as np  # noqa: WPS433
+    from PIL import Image  # noqa: WPS433
+    from ..mrz import check_score
+    try:
+        from . import get_engine_by_name
+        from .tesseract_mrz import TesseractMrzEngine
+        tess = get_engine_by_name(TesseractMrzEngine.name)
+        pytesseract, _, ImageOps = tess._deps()
+        _, read_strip = tess._reader(pytesseract, ImageOps)
+    except Exception:  # noqa: BLE001 - no second reader here
+        return None, False
+    if not crops:
+        return None, False
+    best: tuple[list[str] | None, bool] = (None, False)
+    for flip in (False, True):
+        batch = [c[::-1, ::-1] for c in reversed(crops)] if flip else crops
+        width = max(c.shape[1] for c in batch)
+        stack = np.vstack([np.pad(c, ((6, 6), (0, width - c.shape[1]), (0, 0)), constant_values=255) for c in batch])
+        try:
+            with timing.step("paddle.stripTesseract"):
+                got = read_strip(Image.fromarray(stack).convert("L"))
+        except Exception:  # noqa: BLE001
+            got = None
+        if got and (best[0] is None or check_score(got) > check_score(best[0])):
+            best = (got, flip)
+        if best[0] and check_score(best[0])[1]:
+            break
+    return best
+
+
+def _data_page(array, geo: dict, most: float = 1400.0):
+    """The passport's data page cut out of the photo straight, from where its MRZ was found: an ICAO 9303 passport page is
+    125 x 88 mm with the 111.76 mm MRZ along its foot, so the page is the MRZ's length across (with a margin) and about
+    0.85 of it above. Returns (the page, a function taking a point on the page back to the photo), or (None, None)."""
+    import math  # noqa: WPS433
+    import cv2  # noqa: WPS433
+    import numpy as np  # noqa: WPS433
+    rows = geo["rows"]
+    u0, u1 = min(r["u0"] for r in rows), max(r["u1"] for r in rows)
+    top, foot = min(r["v"] - r["h"] / 2 for r in rows), max(r["v"] + r["h"] / 2 for r in rows)
+    length = u1 - u0
+    if length < 100:
+        return None, None
+    h0, w0 = array.shape[:2]
+    turned = np.ascontiguousarray(np.rot90(array, 1)) if geo["turn"] else array
+    umin, umax = u0 - 0.12 * length, u1 + 0.12 * length
+    if geo["flip"]:                         # upside down: the page lies below its MRZ in the photo
+        vmin, vmax = top - 0.1 * length, foot + 0.85 * length
+    else:
+        vmin, vmax = top - 0.85 * length, foot + 0.1 * length
+    s = min(1.0, most / length)
+    wc, hc = max(8, int((umax - umin) * s)), max(8, int((vmax - vmin) * s))
+    a = math.radians(geo["tilt"])
+    ca, sa = math.cos(a), math.sin(a)
+    m = np.float32([[ca / s, -sa / s, umin * ca - vmin * sa], [sa / s, ca / s, umin * sa + vmin * ca]])
+    crop = cv2.warpAffine(turned, m, (wc, hc), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                          borderMode=cv2.BORDER_CONSTANT, borderValue=(255, 255, 255))
+    if geo["flip"]:
+        crop = np.ascontiguousarray(crop[::-1, ::-1])
+
+    def back(x: float, y: float) -> tuple[int, int]:
+        if geo["flip"]:
+            x, y = wc - 1 - x, hc - 1 - y
+        x1 = m[0, 0] * x + m[0, 1] * y + m[0, 2]
+        y1 = m[1, 0] * x + m[1, 1] * y + m[1, 2]
+        if geo["turn"]:
+            x1, y1 = w0 - 1 - y1, x1
+        return int(round(float(x1))), int(round(float(y1)))
+
+    return crop, back

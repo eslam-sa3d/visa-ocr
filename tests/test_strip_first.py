@@ -205,3 +205,42 @@ def test_straight_rows_cut_a_level_row_at_reading_height():
     assert crops[0].shape[0] == 48
     assert crops[0].shape[1] > 700 * 48 / 45 * 1.5          # stretched sideways
     assert crops[0][24].mean() < 128                        # the row's ink is in the middle of the cut
+
+
+def test_mrz_candidates_take_the_top_rows_too():
+    from app.engines.paddle_ocr import _mrz_candidates
+    rows = [{"v": 100.0 * i, "h": 30.0, "u0": 0.0, "u1": 800.0} for i in range(10)]
+    picked = _mrz_candidates(rows)
+    assert [r["v"] for r in picked] == [0.0, 100.0, 200.0, 600.0, 700.0, 800.0, 900.0]     # an upside-down MRZ is at the top
+    assert _mrz_candidates([{"v": 0.0, "h": 30.0, "u0": 0.0, "u1": 200.0}]) == []           # short print is not an MRZ
+
+
+def _page_geo(turn=0, flip=False, tilt=0.0):
+    return {"key": None, "turn": turn, "flip": flip, "tilt": tilt,
+            "rows": [{"v": 600.0, "h": 30.0, "u0": 100.0, "u1": 900.0}, {"v": 645.0, "h": 30.0, "u0": 100.0, "u1": 900.0}]}
+
+
+def test_data_page_points_go_back_to_the_photo():
+    import numpy as np
+
+    from app.engines.paddle_ocr import _data_page
+    photo = np.full((800, 1000, 3), 255, dtype=np.uint8)
+    for geo in (_page_geo(), _page_geo(flip=True), _page_geo(tilt=3.0)):
+        crop, back = _data_page(photo, geo)
+        assert crop is not None and crop.shape[1] > 800 * 1.2
+        # a point on the page maps into the photo, and the page's corners map to distinct places
+        corners = {back(0, 0), back(crop.shape[1] - 1, 0), back(0, crop.shape[0] - 1)}
+        assert len(corners) == 3
+    crop, back = _data_page(photo, _page_geo())
+    x, y = back(crop.shape[1] / 2, crop.shape[0] - 1)
+    assert 450 < x < 550 and 650 < y < 760                 # the foot of the page is just below the MRZ
+
+
+def test_data_page_sideways_photo_maps_through_the_turn():
+    import numpy as np
+
+    from app.engines.paddle_ocr import _data_page
+    photo = np.full((1000, 800, 3), 255, dtype=np.uint8)      # 800 wide; turned a quarter it is 1000 wide
+    crop, back = _data_page(photo, _page_geo(turn=90))
+    x, y = back(crop.shape[1] / 2, crop.shape[0] - 1)
+    assert 0 <= x < 800 and 0 <= y < 1000
