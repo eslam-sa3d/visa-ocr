@@ -220,13 +220,13 @@ def test_no_comparison_without_one_face_on_each(matcher, doc, ph, reason):
     assert out["thresholds"]["calibrated"] is False and "note" in out
 
 
-def test_face_endpoint_is_off_until_switched_on(matcher, monkeypatch, tmp_path):
+def test_face_endpoint_is_on_unless_switched_off(matcher, monkeypatch, tmp_path):
     client = TestClient(main.app)
     files = {"document": ("p.png", _png((500, 350)), "image/png"), "photo": ("me.png", _png(), "image/png")}
-    monkeypatch.delenv("FACE_COMPARE", raising=False)
+    monkeypatch.setenv("FACE_COMPARE", "0")
     r = client.post("/v1/faces/compare", files=files)
     assert r.status_code == 404 and r.json()["detail"]["code"] == "face_compare_disabled"
-    monkeypatch.setenv("FACE_COMPARE", "1")
+    monkeypatch.delenv("FACE_COMPARE")
     monkeypatch.setenv("AUDIT_LOG_FILE", str(tmp_path / "audit.log"))
     r = client.post("/v1/faces/compare", files=files)
     assert r.status_code == 200 and r.json()["decision"] == "match"
@@ -246,17 +246,15 @@ def test_face_endpoint_says_when_the_models_are_missing(monkeypatch):
     assert r.status_code == 503 and r.json()["detail"]["code"] == "face_compare_unavailable"
 
 
-def test_production_needs_measured_thresholds_and_the_models(monkeypatch, tmp_path):
-    monkeypatch.setenv("FACE_COMPARE", "1")
+def test_production_needs_the_face_models(monkeypatch, tmp_path):
+    monkeypatch.delenv("FACE_COMPARE", raising=False)             # on by default
     monkeypatch.setenv("FACE_MODELS_DIR", str(tmp_path))
     face_models.reset()
     try:
         text = " | ".join(startup.common_problems())
-        assert "FACE_MATCH_ACCEPT" in text and face_models.DETECTOR in text and face_models.RECOGNIZER in text
-        monkeypatch.setenv("FACE_MATCH_ACCEPT", "0.42")
-        monkeypatch.setenv("FACE_MATCH_REJECT", "0.3")
-        assert "FACE_MATCH_ACCEPT" not in " | ".join(startup.common_problems())
-        monkeypatch.delenv("FACE_COMPARE")
+        assert face_models.DETECTOR in text and face_models.RECOGNIZER in text
+        assert "FACE_MATCH_ACCEPT" not in text                    # unmeasured thresholds hold decisions, not the start
+        monkeypatch.setenv("FACE_COMPARE", "0")
         assert not any("face" in p for p in startup.common_problems())
     finally:
         face_models.reset()
@@ -450,3 +448,17 @@ def test_document_type_code_misread_digit_is_corrected_but_not_on_cards():
     card = parse_mrz(["C1USA0000000000<<<<<<<<<<<<<<<", "6511038F2712228USA<<<<<<<<<<<0",
                       "SPECIMEN<<ANNA<<<<<<<<<<<<<<<<"]).to_dict()
     assert card["typeCode"] == "C1"                       # the Green Card's code has a digit by design
+
+
+def test_production_holds_face_decisions_until_the_thresholds_are_measured(matcher, monkeypatch):
+    from app import face_match
+    files = {"document": ("p.png", _png((500, 350)), "image/png"), "photo": ("me.png", _png(), "image/png")}
+    monkeypatch.setattr(face_match.config, "production", lambda: True)
+    monkeypatch.delenv("FACE_MATCH_ACCEPT", raising=False)
+    monkeypatch.delenv("FACE_MATCH_REJECT", raising=False)
+    body = TestClient(main.app).post("/v1/faces/compare", files=files).json()
+    assert body["decision"] == "review" and body["decisionHeld"] and body["similarity"] is not None
+    monkeypatch.setenv("FACE_MATCH_ACCEPT", "0.42")
+    monkeypatch.setenv("FACE_MATCH_REJECT", "0.3")
+    body = TestClient(main.app).post("/v1/faces/compare", files=files).json()
+    assert body["decision"] == "match" and "decisionHeld" not in body

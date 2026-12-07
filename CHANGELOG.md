@@ -13,6 +13,11 @@ Measured on 230 real passports on the build Mac (96 of them Tunisian): median 9.
 Arabic name found on 78 Tunisian passports (58 before), place of birth in Arabic on 41 (5 before), authority on 9 (2).
 
 ### Added
+- Face comparison (`POST /v1/faces/compare`, passport portrait against the personal photo) is on by default
+  (`FACE_COMPARE=0` turns it off). In production, until the thresholds are measured with `tools/face_benchmark.py`,
+  every comparison is answered `review` with `decisionHeld: true` and the score: a person decides. Production no
+  longer refuses to start for unmeasured thresholds; it still does when the face models are missing. The test page
+  has a Compare faces section.
 - Three gates on every upload, in order. (1) File type by content: JPEG, PNG, WebP (new) or PDF; anything else is
   refused at once with HTTP 415 `bad_type` and the message in English and Arabic (`detail.messages`; every upload
   refusal now carries both). (2) Clarity, measured from the pixels before any reading: an unclear photo is answered

@@ -752,7 +752,7 @@
     },
     "/v1/faces/compare": {
       "post": {
-        "description": "Does the personal photo show the person on the passport's data page? Answers at once with a similarity (cosine,\n-1 to 1), a decision (match, no_match or review, from the thresholds FACE_MATCH_ACCEPT and FACE_MATCH_REJECT) and the\nreason when no comparison was possible. Nothing is stored. Off unless FACE_COMPARE=1.",
+        "description": "Does the personal photo show the person on the passport's data page? Answers at once with a similarity (cosine,\n-1 to 1), a decision (match, no_match or review, from the thresholds FACE_MATCH_ACCEPT and FACE_MATCH_REJECT) and the\nreason when no comparison was possible. Nothing is stored. On unless FACE_COMPARE=0; in production, until the thresholds\nare set, every decision is \"review\" (decisionHeld).",
         "operationId": "compare_faces_v1_faces_compare_post",
         "requestBody": {
           "content": {

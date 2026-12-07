@@ -206,7 +206,8 @@ def arabic_second_reader_seconds() -> float: return max(0.0, _float("ARABIC_SECO
 
 # Face comparison (POST /v1/faces/compare, app/face_match.py). Off until the programme has settled consent, retention and the
 # model licences (docs/FACE_MATCH.md).
-def face_compare_enabled() -> bool: return _flag("FACE_COMPARE")
+# Face comparison (POST /v1/faces/compare) is on; FACE_COMPARE=0 turns it off
+def face_compare_enabled() -> bool: return _flag("FACE_COMPARE", True)
 def face_match_accept() -> float: return _float("FACE_MATCH_ACCEPT", 0.363)   # SFace publisher's cosine threshold
 def face_match_reject() -> float: return min(face_match_accept(), _float("FACE_MATCH_REJECT", 0.25))
 def face_thresholds_set() -> bool:

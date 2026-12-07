@@ -54,9 +54,6 @@ def common_problems() -> list[str]:
     if not model_registry.verification_configured():
         out.append("model files are not signed (set MANIFEST_PUBLIC_KEY_FILE; the release build puts the key in the image)")
     if config.face_compare_enabled():
-        if not config.face_thresholds_set():
-            out.append("face comparison is on with the default thresholds: set FACE_MATCH_ACCEPT and FACE_MATCH_REJECT from "
-                       "tools/face_benchmark.py")
         from . import face_models  # noqa: WPS433
         for name in (face_models.DETECTOR, face_models.RECOGNIZER):
             if not face_models.available(name):

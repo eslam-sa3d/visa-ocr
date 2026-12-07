@@ -121,6 +121,18 @@
   </section>
 
   <section class="card">
+    <h2>Compare faces: passport and personal photo</h2>
+    <p class="muted" style="margin-top:0">Is the person in the personal photo the one on the passport's data page? Answered at
+      once; nothing is kept.</p>
+    <div class="row">
+      <label>Passport data page <input id="f_doc" type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf"></label>
+      <label>Personal photo <input id="f_photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
+      <button id="f_go">Compare faces</button>
+      <span id="f_status" class="muted"></span>
+    </div>
+  </section>
+
+  <section class="card">
     <h2>Or paste the MRZ text</h2>
     <p class="muted" style="margin-top:0">Two lines (passport, visa) or three lines (ID card). Use the normal <b>&lt;</b> key for the filler.</p>
     <textarea id="mrz" placeholder="P&lt;UTOERIKSSON&lt;&lt;ANNA&lt;MARIA&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&#10;L898902C36UTO7408122F1204159ZE184226B&lt;&lt;&lt;&lt;&lt;10"></textarea>
@@ -307,6 +319,32 @@ $("#go").addEventListener("click", async () => {
     else showError(body.error.message, body.error.code);
   } catch (e) { showError("Could not reach the service: " + e.message); }
   finally { $("#go").disabled = files.length === 0; $("#status").textContent = ""; }
+});
+
+$("#f_go").addEventListener("click", async () => {
+  const doc = $("#f_doc").files[0], photo = $("#f_photo").files[0];
+  if (!doc || !photo) { $("#f_status").textContent = "Choose the passport page and the personal photo."; return; }
+  $("#f_go").disabled = true; $("#f_status").textContent = "Comparing…";
+  try {
+    const fd = new FormData(); fd.append("document", doc); fd.append("photo", photo);
+    const r = await fetch("/v1/faces/compare", { method: "POST", body: fd, headers: hdr() });
+    const body = await r.json();
+    if (!r.ok) { showError(errText(body), body.detail && body.detail.code); return; }
+    $("#result").hidden = false;
+    const out = $("#out"); out.replaceChildren();
+    const label = { match: "Same person", no_match: "Not the same person", review: "A person must check" }[body.decision] || body.decision;
+    out.append(el("div", { className: "banner " + (body.decision === "match" ? "ok" : "review") }, label));
+    if (body.message) out.append(el("p", {}, body.message));
+    if (body.similarity !== null && body.similarity !== undefined)
+      out.append(el("p", {}, "Similarity " + Number(body.similarity).toFixed(3) + " (match from " + body.thresholds.match +
+                              ", no match below " + body.thresholds.noMatch + ")"));
+    if (body.decisionHeld) out.append(el("p", { className: "muted" }, "Production holds every decision for a person until the thresholds are measured."));
+    else if (body.thresholds && body.thresholds.calibrated === false) out.append(el("p", { className: "muted" }, "The thresholds are the model publisher's defaults, not yet calibrated for this programme: treat the decision as indicative."));
+    if (body.reasons && body.reasons.length) out.append(el("p", { className: "muted" }, "Reasons: " + body.reasons.join(", ")));
+    const d = el("details"); d.append(el("summary", {}, "Raw JSON"), el("pre", {}, JSON.stringify(body, null, 2)));
+    out.append(d);
+  } catch (e) { showError("Could not reach the service: " + e.message); }
+  finally { $("#f_go").disabled = false; $("#f_status").textContent = ""; }
 });
 
 $("#parse").addEventListener("click", async () => {

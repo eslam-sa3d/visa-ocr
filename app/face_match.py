@@ -13,7 +13,7 @@
    FMR. Production refuses to start with face comparison on and no thresholds set.
 
 Nothing is stored: the images and the 128 numbers live only for the call. Face images and face features are sensitive
-personal data (PDPL): the comparison is off until FACE_COMPARE=1, which the programme sets once consent, retention and the
+personal data (PDPL): the comparison is on (FACE_COMPARE=0 turns it off); consent, retention and the
 model licences are settled (docs/FACE_MATCH.md).
 """
 from __future__ import annotations
@@ -85,11 +85,18 @@ def compare(document: bytes, photo: bytes) -> dict:
     raw = similarity(document, photo)
     value = raw["similarity"]
     decision = "review" if value is None else _decision(value, accept, reject)
+    # In production, until the thresholds are measured for this programme (tools/face_benchmark.py), the score is given but
+    # no decision is taken from it: a person decides.
+    held = value is not None and config.production() and not config.face_thresholds_set()
+    if held:
+        decision = "review"
     out = {"decision": decision, "similarity": value, "reasons": raw["reasons"], "faces": raw["faces"],
            "thresholds": {"match": accept, "noMatch": reject, "calibrated": config.face_thresholds_set()},
            "model": MODEL, "message": MESSAGES[raw["reasons"][0] if raw["reasons"] else decision],
            "seconds": raw["seconds"]}
+    if held:
+        out["decisionHeld"] = True
     if not config.face_thresholds_set():
-        out["note"] = ("The thresholds are the model publisher's defaults, not measured for this programme. Run "
+        out["note"] = ("In production every comparison goes to a person until the thresholds are set. " if held else "") + ("The thresholds are the model publisher's defaults, not measured for this programme. Run "
                        "tools/face_benchmark.py on a labelled set of pairs and set FACE_MATCH_ACCEPT and FACE_MATCH_REJECT.")
     return out

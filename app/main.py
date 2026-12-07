@@ -582,7 +582,8 @@ async def compare_faces(request: Request, document: UploadFile = File(..., descr
                         owner: str = Depends(security.authenticate)) -> dict:
     """Does the personal photo show the person on the passport's data page? Answers at once with a similarity (cosine,
     -1 to 1), a decision (match, no_match or review, from the thresholds FACE_MATCH_ACCEPT and FACE_MATCH_REJECT) and the
-    reason when no comparison was possible. Nothing is stored. Off unless FACE_COMPARE=1."""
+    reason when no comparison was possible. Nothing is stored. On unless FACE_COMPARE=0; in production, until the thresholds
+    are set, every decision is "review" (decisionHeld)."""
     started = time.monotonic()
     security.limiter.check(security.client_id(request, owner))
     security.allow(request, "upload", owner)

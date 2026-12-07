@@ -17,7 +17,7 @@ each still needs from outside the code is in the last column; nothing here is cl
 | 3.7 | Face not covered | Colour of the lower face against the cheeks (`face_covered`); a head covering that leaves the face visible passes | as 1.1 | as 3.4 |
 | 3.9 | Shadows and glare | Left-right light balance (`uneven_light`), burnt-out spots (`glare`) | as 1.1 | as 3.4 |
 | 3.10 | Specific, friendly reasons | Every reason has an Arabic text (`app/messages_ar.py`); `lang=ar` or `Accept-Language: ar` answers in Arabic; every retake block carries both | as 1.1 | Done: all 43 Arabic texts approved by a native speaker on 2 Dec 2026, no corrections |
-| 4.1 to 4.3 | Face comparison, score, thresholds | `POST /v1/faces/compare` with YuNet and SFace (`docs/FACE_MATCH.md`) | as 1.1 | PDPL decision, licence review, `FACE_COMPARE=1` |
+| 4.1 to 4.3 | Face comparison, score, thresholds | `POST /v1/faces/compare` with YuNet and SFace (`docs/FACE_MATCH.md`) | as 1.1 | PDPL decision, licence review, thresholds from `tools/face_benchmark.py` (on; decisions held for a person until then) |
 | 4.4 to 4.6 | FMR, FNMR, method | `tools/face_benchmark.py` (ISO/IEC 19795-1 rates, Wilson intervals, suggested thresholds) | as 1.1 | A labelled set of pairs from the programme |
 | 5.1, 5.2, A.5 | 2,000 users, 150 million a year | The cluster test procedure below | | The cluster |
 | 5.3 to 5.6 | Average and p95 per call | `tools/load_test.py --mix` reports both for OCR, MRZ, photo check and face comparison; `visa_ocr_call_seconds` in `/metrics` | as 1.1 | Run on the target servers |
