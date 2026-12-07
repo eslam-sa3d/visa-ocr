@@ -625,16 +625,19 @@ class PaddleOcrEngine:
         return lines
 
     def mrz_strip(self, images: list[bytes]) -> tuple[list[str] | None, float | None]:
-        """Only the MRZ: find its strip by its shape and read that strip alone. About half a second instead of reading the
-        whole page; used when the MRZ is all the answer needs. Two ways, the better kept: the strip enlarged and read like a
-        page (the text finder, then the recogniser), and its rows cut out and given whole to the recogniser (the text
-        finder can cut a 44-character row into pieces, and pieces never make an MRZ line). (None, None) when no strip is
-        found or read."""
+        """Only the MRZ: about a second and a half instead of reading the whole page; used when the MRZ is all the answer
+        needs. First the lowest long rows of text found on a small copy of the page, straightened and read whole (works on
+        photos at a slant, upside down or on their side). Then, if that missed, the strip found by its shape: enlarged and
+        read like a page, and its rows cut out and read whole. The best reading is kept. (None, None) when nothing is read."""
         from PIL import Image  # noqa: WPS433
         from ..mrz import check_score
         from .mrz_band import find_bands
-        best, best_score = (None, None), (-2, False)
-        for raw in images:
+        with timing.step("paddle.mrzRowsFound"):
+            best = self._mrz_rows_by_detector(images)
+        best_score = check_score(best[0]) if best[0] else (-2, False)
+        if best_score[1]:
+            return best
+        for raw in images:                                   # the strip found by its shape: the rows method missed it
             try:
                 bands = find_bands(Image.open(io.BytesIO(raw)).convert("L"), limit=2)
             except Exception:  # noqa: BLE001 - no strip found: the whole page is read instead
@@ -657,73 +660,71 @@ class PaddleOcrEngine:
                         best, best_score = (found, _mrz_score(found, texts, scores)), check_score(found)
                     if best_score[1]:
                         return best
-        if not best_score[1]:
-            with timing.step("paddle.mrzRowsFound"):
-                found, conf = self._mrz_rows_by_detector(images)
-            if found and check_score(found) > best_score:
-                best, best_score = (found, conf), check_score(found)
         return best
 
     def _mrz_rows_by_detector(self, images: list[bytes], side: int = 1024) -> tuple[list[str] | None, float | None]:
         """The MRZ rows found by the text finder on a small copy of the page (about four times faster than the full-size
-        read), then cut out of the full-size photo and read whole: the lowest long rows of text are the MRZ."""
+        read), then cut out of the full-size photo, straightened and read whole: the lowest long rows of text are the MRZ.
+        A photo taken at a slant is measured from its own text boxes and straightened, so the pieces of one printed line
+        join up. Each row is stretched sideways before reading: a long run of '<' read at its printed width loses
+        fillers (two alike characters in a row merge). Upside down and sideways photos are tried too. Where a page
+        gives no answer, a count-only marker says why (no text, no long rows, rows read but no MRZ)."""
         import numpy as np  # noqa: WPS433
         from PIL import Image, ImageOps  # noqa: WPS433
         from ..mrz import check_score
         shared = self._shared_reader()
         rec = shared[0].recognisers.get("en") if shared is not None else None
         if rec is None:
+            _marker("stripRows.noReader")
             return None, None
         best, best_score = (None, None), (-2, False)
         for raw in images:
             page = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
-            scale = min(1.0, side / max(page.size))
-            small = page.resize((max(64, int(page.width * scale)), max(64, int(page.height * scale)))) if scale < 1 else page
-            with self._infer:
-                polys = []
-                for res in shared[0].detector.predict(np.array(small)):
-                    polys += list(_result_dict(res).get("dt_polys", []))
-            boxes = []
-            for poly in polys:
-                xs, ys = [float(p[0]) / scale for p in poly], [float(p[1]) / scale for p in poly]
-                boxes.append([min(xs), min(ys), max(xs), max(ys)])
-            # boxes side by side on one row are pieces of one printed line: joined
-            rows: list[list[float]] = []
-            for b in sorted(boxes, key=lambda b: (b[1] + b[3]) / 2):
-                mid, h = (b[1] + b[3]) / 2, b[3] - b[1]
-                for r in rows:
-                    if abs((r[1] + r[3]) / 2 - mid) <= 0.6 * max(h, r[3] - r[1]):
-                        r[0], r[1], r[2], r[3] = min(r[0], b[0]), min(r[1], b[1]), max(r[2], b[2]), max(r[3], b[3])
-                        break
-                else:
-                    rows.append(list(b))
-            if not rows:
-                continue
-            widest = max(r[2] - r[0] for r in rows)
-            long_rows = [r for r in rows if (r[2] - r[0]) >= 0.7 * widest and (r[2] - r[0]) >= 12 * max(1.0, r[3] - r[1])]
-            long_rows = sorted(long_rows, key=lambda r: r[1])[-4:]          # the MRZ is the lowest long print
-            if not long_rows:
-                continue
-            crops = []
-            for x0, y0, x1, y1 in long_rows:
-                pad = 0.25 * (y1 - y0)
-                row = page.crop((max(0, int(x0 - pad)), max(0, int(y0 - pad)), min(page.width, int(x1 + pad)),
-                                 min(page.height, int(y1 + pad))))
-                ratio = 48 / max(1, row.height)
-                crops.append(np.array(row.resize((max(8, int(row.width * ratio)), 48), Image.LANCZOS)))
-            with self._infer:
-                results = list(rec.predict(crops))
-            texts, scores = [], []
-            for res in results:
-                d = _result_dict(res)
-                text = d.get("rec_text", "")
-                texts.append(str(text[0] if isinstance(text, (list, tuple)) and text else text).replace(" ", ""))
-                sc = d.get("rec_score")
-                scores.append(float((sc[0] if isinstance(sc, (list, tuple)) and sc else sc) or 0.0))
-            found = find_mrz_lines(texts)
-            if found and check_score(found) > best_score:
-                best, best_score = (found, _mrz_score(found, texts, scores)), check_score(found)
-            if best_score[1]:
+            for turn in (0, 90):
+                if turn:
+                    page = page.rotate(90, expand=True)
+                scale = min(1.0, side / max(page.size))
+                small = page.resize((max(64, int(page.width * scale)), max(64, int(page.height * scale)))) if scale < 1 else page
+                with self._infer:
+                    polys = []
+                    for res in shared[0].detector.predict(np.array(small)):
+                        polys += [np.asarray(p, dtype=np.float32) / scale for p in _result_dict(res).get("dt_polys", [])]
+                tilt, rows, sideways = _text_rows(polys)
+                if not rows:
+                    if sideways and not turn:
+                        continue                                    # mostly upright boxes missing: the page lies on its side
+                    _marker("stripRows.noText")
+                    break
+                widest = max(r["u1"] - r["u0"] for r in rows)
+                long_rows = [r for r in rows if r["u1"] - r["u0"] >= 0.7 * widest and r["u1"] - r["u0"] >= 12 * r["h"]]
+                long_rows = sorted(long_rows, key=lambda r: r["v"])[-4:]          # the MRZ is the lowest long print
+                if not long_rows:
+                    if sideways and not turn:
+                        continue
+                    _marker("stripRows.noLongRows")
+                    break
+                crops = _straight_rows(np.asarray(page), long_rows, tilt)
+                found, conf = None, None
+                for flip in (False, True):
+                    batch = [c[::-1, ::-1] for c in reversed(crops)] if flip else crops
+                    with self._infer:
+                        results = list(rec.predict(batch))
+                    texts, scores = [], []
+                    for res in results:
+                        d = _result_dict(res)
+                        text = d.get("rec_text", "")
+                        texts.append(str(text[0] if isinstance(text, (list, tuple)) and text else text).replace(" ", ""))
+                        sc = d.get("rec_score")
+                        scores.append(float((sc[0] if isinstance(sc, (list, tuple)) and sc else sc) or 0.0))
+                    got = find_mrz_lines(texts)
+                    if got and check_score(got) > best_score:
+                        best, best_score = (got, _mrz_score(got, texts, scores)), check_score(got)
+                        found = got
+                    if best_score[1]:
+                        return best
+                if found is None:
+                    mrz_like = any(len(t) >= 30 and "<" in t for t in texts)
+                    _marker("stripRows.mrzUnread" if mrz_like else "stripRows.notMrz")
                 break
         return best
 
@@ -1007,3 +1008,69 @@ class PaddleOcrEngine:
             fields=fields,
             confidence=round(sum(scores) / len(scores), 4) if scores else None,
         )
+
+
+def _marker(name: str) -> None:
+    """A count-only note in the request's timings (no text from the document): why a step gave no answer."""
+    with timing.step(name):
+        pass
+
+
+def _text_rows(polys) -> tuple[float, list[dict], bool]:
+    """Printed rows from the text finder's boxes: (the page's slant in degrees, rows, most boxes stand on end).
+
+    The slant is the length-weighted mean angle of the long boxes. Each box centre is then measured along the text (u)
+    and across it (v) as if the page were straight, and boxes on the same line (v within 0.6 of a box height) are joined:
+    the text finder often cuts a 44-character MRZ line in two."""
+    import math  # noqa: WPS433
+    import numpy as np  # noqa: WPS433
+    pieces, tall = [], 0
+    for p in polys:
+        if len(p) < 4:
+            continue
+        tl, tr, bl = p[0], p[1], p[3]
+        length, height = float(np.hypot(*(tr - tl))), float(np.hypot(*(bl - tl)))
+        if length < height:
+            tall += 1
+            continue
+        pieces.append({"c": p[:4].mean(axis=0), "ln": length, "h": max(1.0, height),
+                       "ang": math.degrees(math.atan2(float(tr[1] - tl[1]), float(tr[0] - tl[0])))})
+    sideways = tall > len(pieces)
+    if not pieces:
+        return 0.0, [], sideways
+    flat = [x for x in pieces if x["ln"] >= 3 * x["h"]]
+    tilt = float(np.average([x["ang"] for x in flat], weights=[x["ln"] for x in flat])) if flat else 0.0
+    a = math.radians(tilt)
+    ca, sa = math.cos(a), math.sin(a)
+    rows: list[dict] = []
+    for x in sorted(pieces, key=lambda x: -x["c"][0] * sa + x["c"][1] * ca):
+        u, v = float(x["c"][0] * ca + x["c"][1] * sa), float(-x["c"][0] * sa + x["c"][1] * ca)
+        for r in rows:
+            if abs(r["v"] - v) <= 0.6 * max(r["h"], x["h"]):
+                r["u0"], r["u1"] = min(r["u0"], u - x["ln"] / 2), max(r["u1"], u + x["ln"] / 2)
+                r["h"], r["v"] = max(r["h"], x["h"]), (r["v"] + v) / 2
+                break
+        else:
+            rows.append({"v": v, "h": x["h"], "u0": u - x["ln"] / 2, "u1": u + x["ln"] / 2})
+    return tilt, rows, sideways
+
+
+def _straight_rows(page, rows: list[dict], tilt: float, height: int = 48, stretch: float = 1.6) -> list:
+    """Each row cut out of the full-size page turned straight, scaled to the recogniser's height and stretched sideways."""
+    import math  # noqa: WPS433
+    import cv2  # noqa: WPS433
+    a = math.radians(tilt)
+    ca, sa = math.cos(a), math.sin(a)
+    crops = []
+    for r in rows:
+        length, tall = r["u1"] - r["u0"] + 0.5 * r["h"], 1.5 * r["h"]
+        um = (r["u0"] + r["u1"]) / 2
+        cx, cy = um * ca - r["v"] * sa, um * sa + r["v"] * ca
+        m = cv2.getRotationMatrix2D((cx, cy), tilt, 1.0)
+        m[0, 2] += length / 2 - cx
+        m[1, 2] += tall / 2 - cy
+        crop = cv2.warpAffine(page, m, (max(8, int(length)), max(8, int(tall))), flags=cv2.INTER_CUBIC,
+                              borderMode=cv2.BORDER_REPLICATE)
+        ratio = height / crop.shape[0]
+        crops.append(cv2.resize(crop, (max(8, int(crop.shape[1] * ratio * stretch)), height), interpolation=cv2.INTER_AREA))
+    return crops

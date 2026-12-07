@@ -143,6 +143,9 @@ def main() -> int:
                 misses = {k.split(".", 1)[1]: len(v) for k, v in step_med.items() if k.startswith("stripMiss.")}
                 if misses:
                     print("      why the MRZ strip did not answer: " + ", ".join(f"{k} {n}" for k, n in sorted(misses.items())))
+                rows_why = {k.split(".", 1)[1]: len(v) for k, v in step_med.items() if k.startswith("stripRows.")}
+                if rows_why:
+                    print("      where the row reader stopped: " + ", ".join(f"{k} {n}" for k, n in sorted(rows_why.items())))
     return 0
 
 

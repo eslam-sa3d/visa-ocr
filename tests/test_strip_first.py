@@ -162,3 +162,46 @@ def test_the_mrz_rows_are_found_by_the_text_finder_on_a_small_copy(monkeypatch):
     monkeypatch.setattr(eng, "_shared_reader", lambda: (Shared(), {}), raising=False)
     lines, conf = eng._mrz_rows_by_detector([raw.getvalue()])
     assert lines == TD3 and conf and max(sizes[0]) <= 1024          # found on the small copy, read at full size
+
+
+def _poly(x0, y0, length, height, deg):
+    """A text box of the given size whose top edge starts at (x0, y0) and runs at deg degrees (y down)."""
+    import math
+
+    import numpy as np
+    a = math.radians(deg)
+    along, across = np.array([math.cos(a), math.sin(a)]), np.array([-math.sin(a), math.cos(a)])
+    tl = np.array([x0, y0], dtype=float)
+    return np.array([tl, tl + along * length, tl + along * length + across * height, tl + across * height], dtype=np.float32)
+
+
+def test_text_rows_join_the_pieces_of_a_slanted_line():
+    from app.engines.paddle_ocr import _text_rows
+    # one 44-character line cut in two by the text finder, on a page photographed 4 degrees off: the halves' centres
+    # sit about 30 px apart vertically, more than the old straight-page join allowed
+    first = _poly(100, 600, 340, 34, 4.0)
+    second = _poly(100 + 420 * 0.9976, 600 + 420 * 0.0698, 330, 34, 4.0)
+    below = _poly(100 - 50 * 0.0698, 600 + 50 * 0.9976, 820, 34, 4.0)
+    tilt, rows, sideways = _text_rows([first, second, below])
+    assert abs(tilt - 4.0) < 0.2 and not sideways
+    assert len(rows) == 2
+    assert max(r["u1"] - r["u0"] for r in rows) > 740
+
+
+def test_text_rows_see_a_page_lying_on_its_side():
+    from app.engines.paddle_ocr import _text_rows
+    tall = [_poly(100 + 60 * i, 100, 30, 300, 0.0) for i in range(4)]
+    _, rows, sideways = _text_rows(tall)
+    assert sideways and rows == []
+
+
+def test_straight_rows_cut_a_level_row_at_reading_height():
+    import numpy as np
+
+    from app.engines.paddle_ocr import _straight_rows
+    page = np.full((400, 900, 3), 255, dtype=np.uint8)
+    page[200:230, 100:800] = 0
+    crops = _straight_rows(page, [{"v": 215.0, "h": 30.0, "u0": 100.0, "u1": 800.0}], 0.0)
+    assert crops[0].shape[0] == 48
+    assert crops[0].shape[1] > 700 * 48 / 45 * 1.5          # stretched sideways
+    assert crops[0][24].mean() < 128                        # the row's ink is in the middle of the cut
