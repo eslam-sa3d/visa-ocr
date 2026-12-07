@@ -48,7 +48,9 @@ Arabic name found on 78 Tunisian passports (58 before), place of birth in Arabic
   goes to a person, and no MRZ found is answered as not found with the retake advice. Before, such a photo was read
   whole (10 to 17 s on run 11) and the API answered 504. On the documents endpoint (which takes cards too) a page with
   no MRZ in the strip has its printed text read once by PaddleOCR, so a card front is still read; only the passport
-  endpoint answers not found at once.
+  endpoint answers not found at once. With `RESPONSE_DEADLINE_SECONDS` above about 8, the whole page is still read.
+  Run 11 (MacBook, 30 real passports): median 3.7 s, 23 of 30 within 5 s; the 6 photos the strip could not read now
+  answer in time (4 of them were read right by the whole-page read).
 - A card front on the documents endpoint answers within 5 s: the strip found by its shape is skipped when the answer is
   due soon (2 to 3 s, seldom finding what the rows missed), Tesseract reads the rows again only when they look like an MRZ,
   and the page's text is found on a copy at most `PAGE_MAX_SIDE` (default 1600) pixels long, its boxes put back to the
@@ -64,9 +66,7 @@ Arabic name found on 78 Tunisian passports (58 before), place of birth in Arabic
 - Every answer carries `document.issueDate` (empty when not read). A passport or visa has none in its MRZ: the date
   printed on its page is returned there (`issueDateSource: printed page`; its confidence stays in `printed`). To read it
   for every state, `PRINTED_FIELDS_SCOPE` now defaults to `all` (requirement 1.1); `arab` answers other states from the
-  MRZ alone, 1 to 3 s faster. With `RESPONSE_DEADLINE_SECONDS` above about 8, the whole
-  page is still read. Run 11 (MacBook, 30 real passports): median 3.7 s, 23 of 30 within 5 s; the 6 photos the strip
-  could not read now answer in time (4 of them were read right by the whole-page read).
+  MRZ alone, 1 to 3 s faster.
 - The enlarged Arabic re-reading starts a spot only when the time one spot takes (timed on the first) is still left
   before the answer is due; it checked for 0.6 s, and one re-read of a large photo takes over a second. Run 12
   (MacBook, 30 real passports, daae71d): median 2.9 s, max 5.3 s, 29 of 30 within 5 s; the one over was an Arab
