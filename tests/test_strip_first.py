@@ -81,8 +81,8 @@ def test_switched_off(monkeypatch):
 def test_the_deadline_and_its_settings(monkeypatch):
     monkeypatch.delenv("RESPONSE_DEADLINE_SECONDS", raising=False)
     monkeypatch.delenv("EXTRACT_WAIT_SECONDS", raising=False)
-    assert config.response_deadline_seconds() == 5.0 and config.extract_wait_seconds() == 5.0
-    assert config.reading_budget_seconds() == 4.4
+    assert config.response_deadline_seconds() == 20.0 and config.extract_wait_seconds() == 20.0
+    assert config.reading_budget_seconds() == 19.4
     assert config.time_left() == float("inf")
     with config.answer_by(2.0):
         assert 1.9 < config.time_left() <= 2.0

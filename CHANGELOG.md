@@ -57,7 +57,10 @@ Arabic name found on 78 Tunisian passports (58 before), place of birth in Arabic
 - The second card reader (Tesseract, for fields PaddleOCR missed on a card) runs only when
   `SECOND_CARD_READER_MIN_SECONDS` (default 3) is left before the answer is due, and only for what is left; its first
   reading of the page had no limit. Build Mac test page: Saudi residence cards 6.0 and 6.4 s, of which 2.9 and 3.2 s was
-  this reader; UK residence permits 1.6 to 1.8 s. With `RESPONSE_DEADLINE_SECONDS` above about 8, the whole
+  this reader; UK residence permits 1.6 to 1.8 s.
+- `RESPONSE_DEADLINE_SECONDS` now defaults to 20 (decided 7 Dec 2026): most uploads still answer in about 3 s from the
+  MRZ strip; the 20 s leave room to read hard photos in full (the slowest real passport took 17 s), an Arab state's page
+  and a card's second reader every time. Set 5 for the fastest answers, with more left for a person. With `RESPONSE_DEADLINE_SECONDS` above about 8, the whole
   page is still read. Run 11 (MacBook, 30 real passports): median 3.7 s, 23 of 30 within 5 s; the 6 photos the strip
   could not read now answer in time (4 of them were read right by the whole-page read).
 - The enlarged Arabic re-reading starts a spot only when the time one spot takes (timed on the first) is still left

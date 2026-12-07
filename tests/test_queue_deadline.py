@@ -16,7 +16,7 @@ def test_waiting_in_the_queue_shortens_the_reading_budget(monkeypatch):
         return "done", {}
 
     monkeypatch.setattr(pipeline, "run", fake_run)
-    monkeypatch.delenv("RESPONSE_DEADLINE_SECONDS", raising=False)
+    monkeypatch.setenv("RESPONSE_DEADLINE_SECONDS", "5")
     worker._run("j1", [b""], None, Applicant(), lambda: None, queued_at=time.time() - 2.0)
     assert 2.0 < seen["left"] < config.reading_budget_seconds() - 1.9
 
@@ -24,7 +24,7 @@ def test_waiting_in_the_queue_shortens_the_reading_budget(monkeypatch):
 def test_an_upload_whose_answer_is_already_due_is_not_read(monkeypatch):
     called = []
     monkeypatch.setattr(pipeline, "run", lambda *a, **k: called.append(1) or ("done", {}))
-    monkeypatch.delenv("RESPONSE_DEADLINE_SECONDS", raising=False)
+    monkeypatch.setenv("RESPONSE_DEADLINE_SECONDS", "5")
     status, payload = worker._run("j2", [b""], None, Applicant(), lambda: None, queued_at=time.time() - 4.0)
     assert status == "failed" and payload["code"] == "busy" and not called
 
@@ -80,7 +80,7 @@ def test_the_time_needed_follows_the_readings_on_this_server(monkeypatch):
     assert worker.read_seconds_needed() == 4.0
     called = []
     monkeypatch.setattr(pipeline, "run", lambda *a, **k: called.append(1) or ("done", {}))
-    monkeypatch.delenv("RESPONSE_DEADLINE_SECONDS", raising=False)
+    monkeypatch.setenv("RESPONSE_DEADLINE_SECONDS", "5")
     status, payload = worker._run("j4", [b""], None, Applicant(), lambda: None, queued_at=time.time() - 1.0)
     assert status == "failed" and payload["code"] == "busy" and not called     # 3.4 s left, readings take 4 s here
 

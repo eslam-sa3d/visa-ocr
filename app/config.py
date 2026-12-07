@@ -87,10 +87,10 @@ def max_text_lines() -> int: return max(20, _int("MAX_TEXT_LINES", 250))    # OC
 def job_max_seconds() -> int: return max(30, _int("JOB_MAX_SECONDS", 600))  # a job still running after this is marked failed
 def idempotency_seconds() -> int: return max(0, _int("IDEMPOTENCY_SECONDS", 24 * 3600))   # an Idempotency-Key is remembered this long (at most the job's life)
 def response_deadline_seconds() -> float:
-    """The most an upload may take, from the moment it arrives to its answer (RESPONSE_DEADLINE_SECONDS, default 5).
+    """The most an upload may take, from the moment it arrives to its answer (RESPONSE_DEADLINE_SECONDS, default 20).
     The reading plans its steps inside it: the quick MRZ strip first, the slower searches only while time is left, and
     whatever was read by then is the answer (what was not read goes to a person)."""
-    return min(110.0, max(2.0, _float("RESPONSE_DEADLINE_SECONDS", 5.0)))
+    return min(110.0, max(2.0, _float("RESPONSE_DEADLINE_SECONDS", 20.0)))
 
 
 def extract_wait_seconds() -> float:
