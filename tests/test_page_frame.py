@@ -95,3 +95,12 @@ def test_a_place_is_learned_only_when_passports_agree(monkeypatch):
     assert learn.trusted("nameArabic", "سامي تامر كمال نور", DOC)
     assert not learn.trusted("nameArabic", "جمهورية مصر العربية", DOC)
     assert learn.trusted("placeOfBirthArabic", "الجيزة", DOC) and not learn.trusted("placeOfBirthArabic", "العبلاد", DOC)
+
+
+def test_an_mrz_line_cut_into_pieces_with_misread_fillers_is_still_found():
+    # the page reader cut line 1 in two and read the fillers as « and K
+    a = _line("P«EGYNOUR«KSAMI«TAMER", 100, 900, 450, 40)
+    b = _line("KAMAL«K««KK«««KK««", 560, 902, 658, 40)
+    f = page_frame.find_frame([_line("ARAB REPUBLIC OF EGYPT", 100, 300, 600), a, b], [L1, L2])
+    assert f is not None and abs(f.scale - 10.0) < 0.05          # 100 to 1218 px is the whole 44-place line
+    assert page_frame.why_no_frame([_line("NOTHING", 0, 0, 900)], [L1, L2]) == "MRZ line not among page lines"

@@ -25,7 +25,7 @@ import os
 import statistics
 import sys
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 os.environ.setdefault("READER_PROCESSES", "1")
@@ -35,6 +35,7 @@ os.environ["ARABIC_SECOND_READER"] = "0"
 os.environ["ARABIC_ENLARGED_READING"] = "0"
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+WHY: Counter = Counter()           # why passports gave no positions (counts only)
 CHECKED = {"placeOfBirthArabic", "placeOfIssueArabic", "professionArabic", "militaryStatusArabic"}
 
 
@@ -68,7 +69,10 @@ def measure(path: Path, engine) -> tuple[str, dict]:
     doc, out = seen.get("document") or {}, seen.get("out") or {}
     frame = page_frame.find_frame(seen.get("lines"), seen.get("mrz"))
     if frame is None:
+        WHY[page_frame.why_no_frame(seen.get("lines"), seen.get("mrz")) if seen else "page not read"] += 1
         return doc.get("issuingState", ""), {}
+    if not (out.get("_sources") or {}):
+        WHY["no Arabic or printed values found"] += 1
     fields = out.get("fields") or {}
     placed = {}
     for field, line in (out.get("_sources") or {}).items():
@@ -155,6 +159,8 @@ def main() -> int:
     a.out.write_text(json.dumps(layouts, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print("\n".join(report))
     print(f"\npassports measured from their MRZ per state: " + ", ".join(f"{s} {n}" for s, n in sorted(framed.items())))
+    if WHY:
+        print("passports that gave no positions: " + ", ".join(f"{k} {v}" for k, v in WHY.most_common()))
     print(f"layouts for {len(layouts) - 1} states written to {a.out}")
     return 0
 

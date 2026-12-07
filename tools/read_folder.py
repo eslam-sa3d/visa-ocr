@@ -102,6 +102,9 @@ def _read_one(path: Path, engine, form: dict | None = None) -> tuple[dict, dict]
            # which printed fields were found (names only, no values) and the flags on them
            "printedFound": sorted((res.get("printed") or {}).get("fields", {})),
            "printedStatus": (res.get("printed") or {}).get("status"),
+           # which printed fields a check changed or confirmed, and how (names of fields and checks only, never a value)
+           "printedCorrected": (res.get("printed") or {}).get("corrected") or {},
+           "printedConfirmed": (res.get("printed") or {}).get("confirmedBy") or {},
            "issuingState": doc.get("issuingState") or doc.get("nationalityCode")}      # a country code, to group the counts
     printed = (res.get("printed") or {}).get("fields", {})
     fields = {k: doc.get(k) or printed.get(k, "") for k in SHEET_FIELDS}
@@ -186,6 +189,11 @@ def summarise(rows: dict[str, dict]) -> str:
             for st in sorted(by_state):
                 c = by_state[st]
                 out.append(f"{st:<6} {c['documents']:>5}  " + "  ".join(f"{c[k]:>14}" for k in ar_fields))
+            ways = Counter(f"{k.replace('Arabic', 'Ar')} {v}" for r in arab for k, v in (r.get("printedCorrected") or {}).items())
+            if ways:
+                out.append("Arabic values changed by a check (field, how): " + ", ".join(f"{k} {n}" for k, n in ways.most_common()))
+            else:
+                out.append("Arabic values changed by a check: none")
     engines = Counter(r.get("engine") or "none" for r in rows.values())
     out.append("")
     out.append("engine that produced each result: " + ", ".join(f"{k} {v}" for k, v in engines.most_common()))

@@ -64,32 +64,77 @@ def _mrz_like(text: str) -> str:
     return re.sub(r"\s+", "", str(text).upper())
 
 
+def _letters(text: str) -> str:
+    """Letters and digits only: a page reader often reads the MRZ's < as « K or nothing, and the letters still match."""
+    return re.sub(r"[^A-Z0-9]", "", str(text).upper())
+
+
+def _row_pieces(text_lines: list[dict], seed: dict) -> list[dict]:
+    """The lines on the same row as a seed line (their middles within half its height), left to right: a page reader may
+    cut the MRZ line into two or three pieces."""
+    pts = _corners(seed["box"])
+    ys = [p[1] for p in pts]
+    mid, half = (min(ys) + max(ys)) / 2, max(4.0, (max(ys) - min(ys)) / 2)
+    row = []
+    for line in text_lines:
+        if not isinstance(line, dict) or line.get("box") is None or int(line.get("image") or 0) != int(seed.get("image") or 0):
+            continue
+        ly = [p[1] for p in _corners(line["box"])]
+        if abs((min(ly) + max(ly)) / 2 - mid) <= half:
+            row.append(line)
+    return sorted(row, key=lambda l: min(p[0] for p in _corners(l["box"])))
+
+
+def why_no_frame(text_lines: list[dict] | None, mrz_lines: list[str] | None) -> str:
+    """Why find_frame found none (for tools/learn_layouts.py), or "" when it finds one."""
+    return _frame(text_lines, mrz_lines)[1]
+
+
 def find_frame(text_lines: list[dict] | None, mrz_lines: list[str] | None) -> Frame | None:
-    """The frame of the page whose MRZ was read, from the box of the text line that holds the MRZ's first line. None when
-    that line is not among the lines read, or its box is too short or too slanted to measure from."""
-    if not text_lines or not mrz_lines or len(mrz_lines) < 2:
-        return None
-    first = _mrz_like(mrz_lines[0])
+    """The frame of the page whose MRZ was read, from the box of the MRZ's first line as read on the page (joined when the
+    reader cut it into pieces). None when that line is not among the lines read, or is too short or slanted to measure."""
+    return _frame(text_lines, mrz_lines)[0]
+
+
+def _frame(text_lines, mrz_lines) -> tuple[Frame | None, str]:
+    if not mrz_lines or len(mrz_lines) < 2:
+        return None, "no MRZ lines"
+    if not text_lines:
+        return None, "no page lines"
+    first = _letters(mrz_lines[0])
+    if len(first) < 10:
+        return None, "MRZ line too short"
     best, score = None, 0.0
     for line in text_lines:
-        if not isinstance(line, dict) or line.get("box") is None or "<" not in str(line.get("text", "")):
+        if not isinstance(line, dict) or line.get("box") is None:
             continue
-        s = SequenceMatcher(None, _mrz_like(line.get("text", "")), first).ratio()
+        piece = _letters(line.get("text", ""))
+        if len(piece) < 6:
+            continue
+        # how much of this piece is part of the MRZ's first line
+        m = SequenceMatcher(None, piece, first, autojunk=False)
+        s = sum(b.size for b in m.get_matching_blocks()) / len(piece)
         if s > score:
             best, score = line, s
     if best is None or score < 0.8:
-        return None
-    pts = _corners(best["box"])
-    (x0, y0), (x1, y1) = pts[0], pts[1]
+        return None, "MRZ line not among page lines"
+    row = [l for l in _row_pieces(text_lines, best) if len(_letters(l.get("text", ""))) >= 1]
+    corners = [p for l in row for p in _corners(l["box"])]
+    left = min(row, key=lambda l: min(p[0] for p in _corners(l["box"])))
+    right = max(row, key=lambda l: max(p[0] for p in _corners(l["box"])))
+    (x0, y0) = _corners(left["box"])[0]
+    (x1, y1) = _corners(right["box"])[1]
     length = math.hypot(x1 - x0, y1 - y0)
-    if length < 200:                                          # too small to measure a page from
-        return None
+    if length < 200:
+        return None, "MRZ line too small"
     ux = ((x1 - x0) / length, (y1 - y0) / length)
-    if abs(ux[1]) > 0.35:                                     # more than about 20 degrees: the page is not upright
-        return None
-    # A line read only in part is shorter than 44 characters: scale by the characters it holds.
-    chars = max(1, min(len(_mrz_like(best.get("text", ""))), 44))
-    return Frame((x0, y0), ux, length / (MRZ_LINE_MM * chars / 44), int(best.get("image") or 0))
+    if abs(ux[1]) > 0.35:
+        return None, "page turned"
+    # The text finder boxes every printed character of the row, the < included, however they were recognised: the row
+    # spans the MRZ's 44 places.
+    if not corners:
+        return None, "MRZ line not among page lines"
+    return Frame((x0, y0), ux, length / MRZ_LINE_MM, int(best.get("image") or 0)), ""
 
 
 @lru_cache(maxsize=4)
