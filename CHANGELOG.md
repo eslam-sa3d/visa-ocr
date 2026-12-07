@@ -53,7 +53,11 @@ Arabic name found on 78 Tunisian passports (58 before), place of birth in Arabic
   due soon (2 to 3 s, seldom finding what the rows missed), Tesseract reads the rows again only when they look like an MRZ,
   and the page's text is found on a copy at most `PAGE_MAX_SIDE` (default 1600) pixels long, its boxes put back to the
   upload's size. Build Mac test page: EU residence permits read right but in 7.3 and 7.8 s (504). 2 CPUs, generated card
-  front in a 4032x3024 photo: 6.3 s to 4.6 s (3.6 to 4.0 s at 1280), every field the same as at full size. With `RESPONSE_DEADLINE_SECONDS` above about 8, the whole
+  front in a 4032x3024 photo: 6.3 s to 4.6 s (3.6 to 4.0 s at 1280), every field the same as at full size.
+- The second card reader (Tesseract, for fields PaddleOCR missed on a card) runs only when
+  `SECOND_CARD_READER_MIN_SECONDS` (default 3) is left before the answer is due, and only for what is left; its first
+  reading of the page had no limit. Build Mac test page: Saudi residence cards 6.0 and 6.4 s, of which 2.9 and 3.2 s was
+  this reader; UK residence permits 1.6 to 1.8 s. With `RESPONSE_DEADLINE_SECONDS` above about 8, the whole
   page is still read. Run 11 (MacBook, 30 real passports): median 3.7 s, 23 of 30 within 5 s; the 6 photos the strip
   could not read now answer in time (4 of them were read right by the whole-page read).
 - The enlarged Arabic re-reading starts a spot only when the time one spot takes (timed on the first) is still left

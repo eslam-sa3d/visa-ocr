@@ -178,11 +178,20 @@ def _fill_from_second_reader(result: dict, images: list[bytes], engine_name: str
     # "ensemble" already took its text from this same Tesseract reader: a second pass would return the same lines at twice the cost
     if not missing or engine_name in ("tesseract-mrz", "ensemble"):
         return result
+    left = config.time_left()
+    if left < config.second_card_reader_min_seconds():
+        # one reading of the card takes 2 to 3 s: it would end after the answer is due, so the missing fields go to a person
+        with timing.step("secondCardReaderSkipped"):
+            pass
+        return result
+    budget = config.second_card_reader_seconds() or None
+    if left != float("inf"):
+        budget = max(0.5, min(budget or left, left - 0.4))
     try:
         from .engines.tesseract_text import read_text_lines
         with timing.step("secondCardReader"):
             # One reading of the page always runs; the further readings (another scale, later images) only while time is left.
-            second = parse_gcc_id(read_text_lines(images, budget_seconds=config.second_card_reader_seconds() or None))
+            second = parse_gcc_id(read_text_lines(images, budget_seconds=budget))
     except Exception as exc:  # noqa: BLE001 - the second reader is a bonus; its absence must not break the first reading
         log.warning("second card reader failed: %s at %s", type(exc).__name__, where(exc))
         return result

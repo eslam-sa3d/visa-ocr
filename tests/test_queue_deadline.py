@@ -83,3 +83,17 @@ def test_the_time_needed_follows_the_readings_on_this_server(monkeypatch):
     monkeypatch.delenv("RESPONSE_DEADLINE_SECONDS", raising=False)
     status, payload = worker._run("j4", [b""], None, Applicant(), lambda: None, queued_at=time.time() - 1.0)
     assert status == "failed" and payload["code"] == "busy" and not called     # 3.4 s left, readings take 4 s here
+
+
+def test_the_second_card_reader_is_skipped_when_the_answer_is_due_soon(monkeypatch):
+    import app.engines.tesseract_text as tt
+    called = []
+    monkeypatch.setattr(tt, "read_text_lines", lambda *a, **k: called.append(1) or [])
+    result = {"document": {"idNumber": "", "nameAr": "", "nameEn": "", "nationality": "", "birthDate": "", "expiryDate": ""},
+              "flags": []}
+    with config.answer_by(1.0):
+        pipeline._fill_from_second_reader(result, [b""], "paddle-ocr")
+    assert not called
+    with config.answer_by(30):
+        pipeline._fill_from_second_reader(result, [b""], "paddle-ocr")
+    assert called

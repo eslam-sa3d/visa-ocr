@@ -124,6 +124,12 @@ def page_max_side() -> int:
     return int(max(0.0, _float("PAGE_MAX_SIDE", 1600)))
 
 
+def second_card_reader_min_seconds() -> float:
+    """SECOND_CARD_READER_MIN_SECONDS (default 3): Tesseract reads a card again for fields PaddleOCR missed only when this
+    much time is left before the answer is due (one reading of a phone photo took 2.9 to 3.2 s on the build Mac)."""
+    return max(0.0, _float("SECOND_CARD_READER_MIN_SECONDS", 3.0))
+
+
 def reading_budget_seconds() -> float:
     """The reading's own share of the deadline: what is left after taking in the upload and answering (0.6 s)."""
     return max(1.0, response_deadline_seconds() - 0.6)
