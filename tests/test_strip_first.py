@@ -282,3 +282,30 @@ def test_an_icao_miss_answered_from_the_strip_goes_to_a_person():
     from app.pipeline import analyse_mrz
     out = analyse_mrz(ICAO_BROKEN)
     assert out["needsReview"] and any(f["code"] == "icao9303_nonconformant" for f in out["flags"])
+
+
+def test_a_failing_check_digit_is_answered_for_a_person_when_the_page_read_would_be_late(monkeypatch):
+    bad = [TD3[0], TD3[1][:9] + "9" + TD3[1][10:]]
+    paddle, pair = Paddle(bad), Pair()
+    _setup(monkeypatch, paddle, pair)
+    with config.answer_by(4.4):
+        out = AutoEngine().extract([b""], None)
+    assert out.mrz_lines == bad and out.fields.get("stripHeldForReview") and out.mrz_searched
+    assert paddle.pages == 0 and pair.calls == 0
+
+
+def test_no_mrz_in_the_strip_is_answered_as_not_found_when_the_page_read_would_be_late(monkeypatch):
+    paddle, pair = Paddle(None), Pair()
+    _setup(monkeypatch, paddle, pair)
+    with config.answer_by(4.4):
+        out = AutoEngine().extract([b""], None)
+    assert not out.mrz_lines and out.mrz_searched
+    assert paddle.pages == 0 and pair.calls == 0
+
+
+def test_with_a_longer_deadline_the_page_is_read_after_a_miss(monkeypatch):
+    paddle, pair = Paddle(None), Pair()
+    _setup(monkeypatch, paddle, pair)
+    with config.answer_by(30):
+        AutoEngine().extract([b""], None)
+    assert paddle.pages == 1 or pair.calls >= 1

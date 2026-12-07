@@ -70,10 +70,24 @@ def _strip_answer(images, doc_type_hint):
         with timing.step("stripMiss." + why):           # counted in the timings: why the strip did not answer
             pass
         return None
+
+    def answer_now(why, held):
+        """The strip did not settle it. With time for the whole page still left, None: the page is read. Without it, the
+        upload is answered now (RESPONSE_DEADLINE_SECONDS) with what the strip has: a reading with a failing check digit
+        goes to a person, and no MRZ at all is answered as not found, with the retake advice."""
+        missed(why)
+        if config.time_left() >= config.page_read_seconds():
+            return None
+        out = EngineOutput(engine=PaddleOcrEngine.name, mrz_lines=held or None, mrz_confidence=conf if held else None,
+                           fields={"stripHeldForReview": True} if held else {})
+        out.mrz_searched = True
+        with timing.step("stripMiss.answeredInTime"):
+            pass
+        return out
     if not lines:
-        return missed("noLines")
+        return answer_now("noLines", None)
     if not check_score(lines)[1]:
-        return missed("checkDigit")
+        return answer_now("checkDigit", lines)
     try:
         parsed = parse_mrz(lines)
         # as the pipeline judges it: on the zone with look-alikes in letter-only fields set right (a nationality "UT0" is
@@ -82,7 +96,7 @@ def _strip_answer(images, doc_type_hint):
         if broken != sorted({i.rule for i in icao9303.check(parsed.format, lines) if i.severity == "error"}):
             missed("lookAlikesSetRight")
     except Exception:  # noqa: BLE001
-        return missed("parse")
+        return answer_now("parse", None)
     out = EngineOutput(engine=PaddleOcrEngine.name, mrz_lines=lines, mrz_confidence=conf, fields={"stripFirst": True})
     out.mrz_searched = True
     if broken:
