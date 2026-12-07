@@ -49,6 +49,10 @@ Arabic name found on 78 Tunisian passports (58 before), place of birth in Arabic
   whole (10 to 17 s on run 11) and the API answered 504. With `RESPONSE_DEADLINE_SECONDS` above about 8, the whole
   page is still read. Run 11 (MacBook, 30 real passports): median 3.7 s, 23 of 30 within 5 s; the 6 photos the strip
   could not read now answer in time (4 of them were read right by the whole-page read).
+- The enlarged Arabic re-reading starts a spot only when the time one spot takes (timed on the first) is still left
+  before the answer is due; it checked for 0.6 s, and one re-read of a large photo takes over a second. Run 12
+  (MacBook, 30 real passports, daae71d): median 2.9 s, max 5.3 s, 29 of 30 within 5 s; the one over was an Arab
+  state's passport whose last re-read ended after the deadline.
 - `tools/vendor_benchmark.py`: TrueZone against international services (Azure Document Intelligence, Google Document
   AI, AWS Textract AnalyzeID, Regula, Microblink, and any on-premises SDK through `command:`), field by field, with time
   per document, review share and price per 1,000. `make` draws documents of made-up people with their true values; only

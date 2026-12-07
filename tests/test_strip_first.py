@@ -309,3 +309,25 @@ def test_with_a_longer_deadline_the_page_is_read_after_a_miss(monkeypatch):
     with config.answer_by(30):
         AutoEngine().extract([b""], None)
     assert paddle.pages == 1 or pair.calls >= 1
+
+
+def test_the_enlarged_arabic_reading_stops_before_the_answer_is_due(monkeypatch):
+    import app.pipeline as pipeline
+
+    class Slow:
+        last_probs = None
+        calls = 0
+
+        def read_region(self, image, box, enlarge, lang="en"):
+            Slow.calls += 1
+            time.sleep(0.4)
+            return [("سامي", 0.5)]
+
+    monkeypatch.setattr(pipeline, "get_engine_by_name", lambda name: Slow())
+    monkeypatch.setenv("ARABIC_SECOND_READER", "0")
+    regions = {f"f{i}Arabic": (0, [0, 0, 10, 10]) for i in range(6)}
+    with config.answer_by(1.6):
+        started = time.monotonic()
+        pipeline._read_arabic_again([b""], {"fields": {}}, {}, regions, {})
+        spent = time.monotonic() - started
+    assert spent < 1.6 and Slow.calls < 6
