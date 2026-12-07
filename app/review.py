@@ -24,6 +24,7 @@ class Applicant:
     document_number: str | None = None
     birth_date: str | None = None     # YYYY-MM-DD
     expiry_date: str | None = None    # YYYY-MM-DD
+    name_arabic: str | None = None    # the full name in Arabic, as typed on the form (checked against the printed page)
 
     def any(self) -> bool:
         return any(v for v in self.__dict__.values())

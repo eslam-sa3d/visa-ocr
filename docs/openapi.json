@@ -108,6 +108,19 @@
             ],
             "title": "Expected Given Names"
           },
+          "expected_name_arabic": {
+            "anyOf": [
+              {
+                "maxLength": 150,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the applicant's full name in Arabic, as typed on the form: compared with the Arabic name printed on the page",
+            "title": "Expected Name Arabic"
+          },
           "expected_nationality": {
             "anyOf": [
               {
@@ -196,6 +209,19 @@
               }
             ],
             "title": "Expected Given Names"
+          },
+          "expected_name_arabic": {
+            "anyOf": [
+              {
+                "maxLength": 150,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the applicant's full name in Arabic, as typed on the form: compared with the Arabic name printed on the page",
+            "title": "Expected Name Arabic"
           },
           "expected_nationality": {
             "anyOf": [
@@ -297,6 +323,19 @@
               }
             ],
             "title": "Expected Given Names"
+          },
+          "expected_name_arabic": {
+            "anyOf": [
+              {
+                "maxLength": 150,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the applicant's full name in Arabic, as typed on the form: compared with the Arabic name printed on the page",
+            "title": "Expected Name Arabic"
           },
           "expected_nationality": {
             "anyOf": [

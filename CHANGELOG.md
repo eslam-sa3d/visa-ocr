@@ -13,6 +13,13 @@ Measured on 230 real passports on the build Mac (96 of them Tunisian): median 9.
 Arabic name found on 78 Tunisian passports (58 before), place of birth in Arabic on 41 (5 before), authority on 9 (2).
 
 ### Added
+- `expected_name_arabic` on the upload calls: the Arabic name typed on the form is compared with the one printed on the
+  page; it confirms it, puts right one or two misread letters per word, or raises `applicant_arabic_name_mismatch`.
+  The test page has the field.
+- `tools/accuracy_real.py` reports each issuing state on its own (`byState`, `--summary`), each rate with its 95%
+  interval and the number of confirmed documents still needed to show 99%.
+- `docs/CAPTURE_SPEC.md`: what the portal's upload screen should check before sending (size, sharpness, light,
+  reflection, steadiness, automatic capture, the MRZ read on the device), with the same limits TrueZone applies.
 - Data-page layouts measured from the MRZ (`app/page_frame.py`): the MRZ gives a photo's scale, slant and position, so
   each value is taken from the spot where its state prints it (`config/passport_layouts.json`, positions in mm only),
   not from whatever line sits near a label. `tools/learn_layouts.py` learns the spots from read passports, keeping a

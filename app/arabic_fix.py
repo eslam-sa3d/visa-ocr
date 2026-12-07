@@ -323,3 +323,34 @@ def apply(fields: dict, document: dict) -> tuple[dict, list[dict]]:
                           "message": f"Only {c['matched']} of the {c['of']} MRZ name words are found in the Arabic name: "
                                      "it may be misread, or another line was taken. Check it."})
     return how, flags
+
+
+def _name_words(text: str) -> list[str]:
+    """Words of an Arabic name as compared with another spelling of it: "عبد الله" and "عبدالله" are one word."""
+    words = _plain(text).split()
+    out: list[str] = []
+    for w in words:
+        if out and out[-1] in ("عبد", "ابو", "أبو"):
+            out[-1] += w
+        else:
+            out.append(w)
+    return out
+
+
+def compare_names(read: str, typed: str) -> str:
+    """"same" (the same words, in any order), "close" (the same number of words, each one or two misread letters from the
+    typed one) or "different"."""
+    a, b = _name_words(read), _name_words(typed)
+    if not a or not b:
+        return "different"
+    if sorted(a) == sorted(b):
+        return "same"
+    if len(a) != len(b):
+        return "different"
+    left = list(b)
+    for w in a:
+        near = min(left, key=lambda t: distance(w, t))
+        if distance(w, near) > _allowed(len(near)):
+            return "different"
+        left.remove(near)
+    return "close"

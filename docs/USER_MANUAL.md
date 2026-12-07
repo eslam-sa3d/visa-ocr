@@ -134,7 +134,11 @@ Main parts of the answer:
 
 Form fields for upload: `files` (1 to 4), `doc_type_hint` (`passport`, `visa`, `id_card`, `iqama`, `gcc_id`),
 `expected_nationality`, `expected_surname`, `expected_given_names`, `expected_document_number`,
-`expected_birth_date`, `expected_expiry_date` (dates as `YYYY-MM-DD`).
+`expected_birth_date`, `expected_expiry_date` (dates as `YYYY-MM-DD`), `expected_name_arabic` (the full name in Arabic
+as typed on the form: the same words as the printed Arabic name confirm it (`printed.confirmedBy.nameArabic`); one or
+two misread letters per word keep the form's spelling (`printed.corrected.nameArabic: applicantForm`); a different
+name raises `applicant_arabic_name_mismatch`, an error when the printed name also matches the MRZ). The upload screen
+itself is specified in `CAPTURE_SPEC.md`.
 
 Other endpoints: `POST /v1/mrz/parse` (check MRZ text you already have),
 `GET /v1/models`, `GET /healthz`, `GET /readyz`. Full request and response samples are in `API_EXAMPLES.md`.

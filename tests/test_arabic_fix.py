@@ -135,3 +135,44 @@ def test_confirmed_line_folders_count_as_new_lines(tmp_path):
     (tmp_path / "rec_gt.txt").write_text("crop_img/a_crop_0.png\tالجيزة\ncrop_img/a_crop_1.png\tمهندس\n", encoding="utf-8")
     assert auto_train.count_confirmed_lines(tmp_path) == 2
     assert auto_train.count_confirmed_lines(tmp_path / "none") == 0
+
+
+def test_the_arabic_name_on_the_form_against_the_page():
+    assert arabic_fix.compare_names("سامي تامر كمال نور", "نور سامي تامر كمال") == "same"         # any order
+    assert arabic_fix.compare_names("عبد الله خالد", "عبدالله خالد") == "same"
+    assert arabic_fix.compare_names("سامي ثامر كمال نوز", "سامي تامر كمال نور") == "close"        # dots misread
+    assert arabic_fix.compare_names("هالة منير سعد", "سامي تامر كمال") == "different"
+    assert arabic_fix.compare_names("سامي تامر", "سامي تامر كمال نور") == "different"
+
+
+def _applicant(name):
+    from app.review import Applicant
+    return Applicant(name_arabic=name)
+
+
+def test_the_form_confirms_corrects_or_flags_the_printed_name():
+    block = {"fields": {"nameArabic": "سامي تامر كمال نور"}, "flags": []}
+    pipeline._check_arabic_name(block, block["fields"], "nameArabic", _applicant("سامي تامر كمال نور"), EGY_DOC)
+    assert block["confirmedBy"] == {"nameArabic": "applicantForm"} and not block["flags"]
+
+    block = {"fields": {"nameArabic": "سامي تامر كمال نوز"}, "flags": []}
+    pipeline._check_arabic_name(block, block["fields"], "nameArabic", _applicant("سامي تامر كمال نور"), EGY_DOC)
+    assert block["fields"]["nameArabic"] == "سامي تامر كمال نور" and block["corrected"]["nameArabic"] == "applicantForm"
+
+    # the page's name matches the MRZ and the form does not: the form is in doubt, an error
+    block = {"fields": {"nameArabic": "سامي تامر كمال نور"}, "flags": []}
+    pipeline._check_arabic_name(block, block["fields"], "nameArabic", _applicant("هالة منير سعد"), EGY_DOC)
+    assert [(f["code"], f["severity"]) for f in block["flags"]] == [("applicant_arabic_name_mismatch", "error")]
+    assert block["fields"]["nameArabic"] == "سامي تامر كمال نور"
+
+    # no name typed, or none read: nothing is said
+    block = {"fields": {}, "flags": []}
+    pipeline._check_arabic_name(block, block["fields"], "nameArabic", _applicant("سامي"), EGY_DOC)
+    assert block == {"fields": {}, "flags": []}
+
+
+def test_the_upload_takes_the_arabic_name(monkeypatch):
+    from app import main
+    import inspect
+    for fn in (main.extract, main.extract_passport, main.extract_card):
+        assert "expected_name_arabic" in inspect.signature(fn).parameters

@@ -393,6 +393,8 @@ async def extract(
     expected_document_number: str | None = Form(None, max_length=30),
     expected_birth_date: str | None = Form(None, max_length=10),
     expected_expiry_date: str | None = Form(None, max_length=10),
+    expected_name_arabic: str | None = Form(None, max_length=150, description="the applicant's full name in Arabic, as "
+                                            "typed on the form: compared with the Arabic name printed on the page"),
     owner: str = Depends(security.authenticate),
 ) -> dict:
     security.limiter.check(security.client_id(request, owner))
@@ -441,7 +443,7 @@ async def extract(
                                           "retake": quality.retake(clarity.issues), "quality": clarity.to_dict()})
         applicant = _applicant(nationality=expected_nationality, surname=expected_surname, given_names=expected_given_names,
                                document_number=expected_document_number, birth_date=expected_birth_date,
-                               expiry_date=expected_expiry_date)
+                               expiry_date=expected_expiry_date, name_arabic=expected_name_arabic)
         if getattr(store, "queue", False):
             store.submit(job.id, images, doc_type_hint, worker.applicant_dict(applicant))
         else:
@@ -496,6 +498,8 @@ async def extract_passport(
     expected_document_number: str | None = Form(None, max_length=30),
     expected_birth_date: str | None = Form(None, max_length=10),
     expected_expiry_date: str | None = Form(None, max_length=10),
+    expected_name_arabic: str | None = Form(None, max_length=150, description="the applicant's full name in Arabic, as "
+                                            "typed on the form: compared with the Arabic name printed on the page"),
     owner: str = Depends(security.authenticate),
 ) -> dict:
     """Passports only, MRZ only. The upload is taken in and read like any other (same checks, same job, same result
@@ -503,7 +507,8 @@ async def extract_passport(
     a page with no MRZ comes back failed, with a message for the applicant. POST /v1/documents/extract stays the endpoint
     for every kind of document."""
     return await extract(request, files, pipeline.PASSPORT_MRZ, expected_nationality, expected_surname,
-                         expected_given_names, expected_document_number, expected_birth_date, expected_expiry_date, owner)
+                         expected_given_names, expected_document_number, expected_birth_date, expected_expiry_date,
+                         expected_name_arabic, owner)
 
 
 @app.post("/v1/cards/extract", responses=_UPLOAD_ANSWERS)
@@ -516,6 +521,8 @@ async def extract_card(
     expected_document_number: str | None = Form(None, max_length=30),
     expected_birth_date: str | None = Form(None, max_length=10),
     expected_expiry_date: str | None = Form(None, max_length=10),
+    expected_name_arabic: str | None = Form(None, max_length=150, description="the applicant's full name in Arabic, as "
+                                            "typed on the form: compared with the Arabic name printed on the page"),
     owner: str = Depends(security.authenticate),
 ) -> dict:
     """Cards with no MRZ only: the printed front of a Gulf ID or of a European, UK or US residence card. The upload is
@@ -524,7 +531,8 @@ async def extract_card(
     applicant. Nothing printed carries a check digit, so every card read here is for a person to confirm.
     POST /v1/documents/extract stays the endpoint for every kind of document."""
     return await extract(request, files, pipeline.CARD_TEXT, expected_nationality, expected_surname,
-                         expected_given_names, expected_document_number, expected_birth_date, expected_expiry_date, owner)
+                         expected_given_names, expected_document_number, expected_birth_date, expected_expiry_date,
+                         expected_name_arabic, owner)
 
 
 def _language(request: Request, lang: str | None) -> str:

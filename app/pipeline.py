@@ -417,6 +417,7 @@ def _read_gulf_card(job: _Job) -> Outcome | None:
         return None
     a_flags, _ = compare_applicant(doc, job.applicant)
     result["flags"] += [f.to_dict() for f in a_flags]
+    _check_arabic_name(result, doc, "nameAr", job.applicant)
     result["needsReview"] = any(f["severity"] == "error" for f in result["flags"])
     result["engine"], result["fields"] = output.engine, _fields_out(output)
     for key in ("birthCalendar", "expiryCalendar"):
@@ -504,10 +505,36 @@ def _read_printed_fields(job: _Job, result: dict) -> None:
     regions = printed.pop("_regions", None) or {}
     if arab and (sources or regions):
         _read_arabic_again(job.images, printed, sources, regions, doc)
+    _check_arabic_name(printed, printed.get("fields") or {}, "nameArabic", job.applicant, doc)
     result["printed"] = {k: v for k, v in printed.items() if k != "flags"}
     result.setdefault("flags", []).extend(printed["flags"])
     if any(f.get("severity") == "error" for f in printed["flags"]):
         result["needsReview"] = True
+
+
+def _check_arabic_name(block: dict, fields: dict, key: str, applicant: Applicant, doc: dict | None = None) -> None:
+    """The Arabic name typed on the form against the one read from the page. The same words: the reading is confirmed by
+    the form. One or two misread letters per word: the form's spelling is kept (the page says the same name). Different:
+    flagged; an error when the reading also matches the MRZ name, since then the page is not in doubt."""
+    typed = (getattr(applicant, "name_arabic", None) or "").strip()
+    read = str(fields.get(key) or "").strip()
+    if not typed or not read:
+        return
+    verdict = arabic_fix.compare_names(read, typed)
+    if verdict == "different":
+        mrz_backed = False
+        if doc and (doc.get("surname") or doc.get("givenNames")):
+            c = arabic_fix.check_name(read, doc.get("surname", ""), doc.get("givenNames", ""))
+            mrz_backed = c["of"] > 0 and c["matched"] / c["of"] >= 0.75
+        block.setdefault("flags", []).append({
+            "code": "applicant_arabic_name_mismatch", "severity": "error" if mrz_backed else "warning",
+            "message": "The Arabic name on the form differs from the one printed on the page"
+                       + (", which matches the MRZ name." if mrz_backed else "; the page may have been misread. Check it.")})
+        return
+    if verdict == "close":
+        fields[key] = typed
+        block.setdefault("corrected", {})[key] = "applicantForm"
+    block.setdefault("confirmedBy", {})[key] = "applicantForm"
 
 
 def _arabic_value(field: str, text: str) -> str:

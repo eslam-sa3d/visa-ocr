@@ -109,6 +109,7 @@
       <div class="row">
         <input id="a_surname" placeholder="Surname" size="16"><input id="a_given" placeholder="Given names" size="20">
         <input id="a_docno" placeholder="Document number" size="16">
+        <input id="a_name_ar" placeholder="الاسم بالعربية (Arabic name)" size="24" dir="rtl">
         <label>Birth <input id="a_birth" type="date"></label><label>Expiry <input id="a_expiry" type="date"></label>
       </div>
     </details>
@@ -292,7 +293,7 @@ $("#go").addEventListener("click", async () => {
     if ($("#hint").value) fd.append("doc_type_hint", $("#hint").value);
     if ($("#nat").value.trim()) fd.append("expected_nationality", $("#nat").value.trim());
     [["a_surname", "expected_surname"], ["a_given", "expected_given_names"], ["a_docno", "expected_document_number"],
-     ["a_birth", "expected_birth_date"], ["a_expiry", "expected_expiry_date"]].forEach(([id, name]) => { if ($("#" + id).value.trim()) fd.append(name, $("#" + id).value.trim()); });
+     ["a_birth", "expected_birth_date"], ["a_expiry", "expected_expiry_date"], ["a_name_ar", "expected_name_arabic"]].forEach(([id, name]) => { if ($("#" + id).value.trim()) fd.append(name, $("#" + id).value.trim()); });
     const r = await fetch(mode, { method: "POST", body: fd, headers: hdr() });
     const body = await r.json();
     if (!r.ok) { showError(errText(body), body.detail && body.detail.code); return; }
