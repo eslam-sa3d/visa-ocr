@@ -21,7 +21,7 @@ from __future__ import annotations
 import re
 from datetime import date
 
-from . import arabic_fix, config
+from . import arabic_fix, config, page_frame
 from .permits import _Page, _plain, parse_date
 from .textutil import has_arabic, normalize_arabic, to_ascii_digits
 
@@ -242,7 +242,28 @@ def _years_apart(a: str, b: str) -> float:
     return (date.fromisoformat(b) - date.fromisoformat(a)).days / 365.25
 
 
-def read(text_lines: list[dict] | None, document: dict, today: date | None = None) -> dict:
+def _accept_for(field: str):
+    if field == "nameArabic":
+        return lambda t: str(t).strip() if has_arabic(t) and _is_arabic_name(t) else None
+    if field == "nationalNumber":
+        return _digits
+    return _arabic_part if field.endswith("Arabic") else _latin_part
+
+
+def _from_layout(page: "_VizPage", frame, region, accept):
+    """The value printed in a state's spot for a field: the lines whose middle lies in it, top first, right to left."""
+    if frame is None or not region:
+        return None
+    inside = [l for l in page.lines if l not in page.labels and page_frame.inside(frame, l, region)]
+    for line in sorted(inside, key=lambda l: (round(l["_b"][1] / max(page.h, 1.0)), -l["_b"][0])):
+        got = accept(str(line["text"]))
+        if got:
+            return got, line
+    return None
+
+
+def read(text_lines: list[dict] | None, document: dict, today: date | None = None,
+         mrz_lines: list[str] | None = None) -> dict:
     """The printed fields of one MRZ document, with their checks. Always returns a block (status "not_read" when there is
     no page text to read them from)."""
     today = today or date.today()
@@ -280,13 +301,23 @@ def read(text_lines: list[dict] | None, document: dict, today: date | None = Non
     else:
         fields.pop("placeOfIssue", None)                        # read again below, split by script
         conf.pop("placeOfIssue", None)
+        # Where the state prints each field (config/passport_layouts.json), measured from the MRZ, comes first; the labels
+        # are the way when the state's layout is not known or the spot holds nothing that fits.
+        layout = page_frame.layout_for(document.get("issuingState", ""))
+        frame = page_frame.find_frame(text_lines, mrz_lines) if layout else None
+        if frame is not None:
+            out["_regions"] = {f: (frame.image, frame.region_px(r)) for f, r in layout.items()}
+            out["layout"] = document.get("issuingState")
+
+        def placed(field):
+            return _from_layout(page, frame, layout.get(field), _accept_for(field))
         for field in ("placeOfIssue", "authority", "placeOfBirth", "motherName", "fatherName", "address", "profession"):
-            put(field, page.value(field, _latin_part))
-            put(field + "Arabic", page.value(field, _arabic_part, single_lines=True))
-        put("militaryStatusArabic", page.value("militaryStatus", _arabic_part, single_lines=True))
-        put("surnameArabic", page.value("surnameArabic", _arabic_part, single_lines=True))
-        put("nationalNumber", page.value("nationalNumber", _digits))
-        put("nameArabic", _arabic_name(page, document))
+            put(field, placed(field) or page.value(field, _latin_part))
+            put(field + "Arabic", placed(field + "Arabic") or page.value(field, _arabic_part, single_lines=True))
+        put("militaryStatusArabic", placed("militaryStatusArabic") or page.value("militaryStatus", _arabic_part, single_lines=True))
+        put("surnameArabic", placed("surnameArabic") or page.value("surnameArabic", _arabic_part, single_lines=True))
+        put("nationalNumber", placed("nationalNumber") or page.value("nationalNumber", _digits))
+        put("nameArabic", placed("nameArabic") or _arabic_name(page, document))
     if kind != "visa":
         _dates_on_one_row(page, fields, conf)
         sources = {k: found_in[k] for k in fields if k.endswith("Arabic") and k in found_in}

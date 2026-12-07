@@ -181,6 +181,10 @@ def printed_fields_enabled() -> bool: return _flag("PRINTED_FIELDS", True)
 def arabic_printed_fields() -> bool: return _flag("ARABIC_PRINTED_FIELDS", True)
 # Arab-state documents: an Arabic value that the known-value lists or the MRZ do not support is read again with Tesseract's
 # Arabic model, and the reading they support better is kept (app/arabic_fix.py). ARABIC_SECOND_READER=0: off.
+# Data-page layouts per state, in mm from the MRZ (app/page_frame.py; learned by tools/learn_layouts.py). PASSPORT_LAYOUTS=0: off
+def passport_layouts() -> bool: return _flag("PASSPORT_LAYOUTS", True)
+def passport_layouts_file() -> str: return os.environ.get("PASSPORT_LAYOUTS_FILE", "").strip()
+def arabic_enlarged_reading() -> bool: return _flag("ARABIC_ENLARGED_READING", True)
 def arabic_second_reader() -> bool: return _flag("ARABIC_SECOND_READER", True)
 def arabic_second_reader_seconds() -> float: return max(0.0, _float("ARABIC_SECOND_READER_SECONDS", 2.0))
 

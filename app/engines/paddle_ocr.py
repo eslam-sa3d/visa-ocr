@@ -537,9 +537,10 @@ class PaddleOcrEngine:
                 return found, _mrz_score(found, texts, scores)
         return None, None
 
-    def read_region(self, image: bytes, box: list[float], enlarge: float = 3.0) -> list[tuple[str, float]]:
+    def read_region(self, image: bytes, box: list[float], enlarge: float = 3.0, lang: str = "en") -> list[tuple[str, float]]:
         """Read one small part of a page again, enlarged. A single printed letter (the sex on a card) is often too small for
-        the text finder on the whole page; on its own, enlarged, it is found. Returns (text, score) for what was read there."""
+        the text finder on the whole page; on its own, enlarged, it is found. Returns (text, score) for what was read there.
+        lang "ar": with the Arabic recogniser, the pieces of one line in reading order (right to left)."""
         import numpy as np  # noqa: WPS433
         from PIL import Image, ImageOps  # noqa: WPS433
         shared = self._shared_reader()
@@ -554,20 +555,25 @@ class PaddleOcrEngine:
         part = part.resize((max(1, int(part.width * enlarge)), max(1, int(part.height * enlarge))), Image.LANCZOS)
         page = Image.new("RGB", (part.width + 80, part.height + 80), "white")       # room round it, as on a page
         page.paste(part, (40, 40))
+        rec = shared[0].recognisers.get(lang)
+        if rec is None:
+            return []
         with self._infer, timing.step("paddle.lookAgain"):
             kept, crops = shared[0]._detect(np.array(page))
             if not crops:
                 return []
-            results = list(shared[0].recognisers["en"].predict(crops)) if "en" in shared[0].recognisers else []
+            results = list(rec.predict(crops))
         out = []
-        for res in results:
+        for poly, res in zip(kept, results):
             d = _result_dict(res)
             text, score = d.get("rec_text", ""), d.get("rec_score")
             text = str(text[0] if isinstance(text, (list, tuple)) and text else text).strip()
             score = score[0] if isinstance(score, (list, tuple)) and score else score
             if text:
-                out.append((text, float(score or 0.0)))
-        return out
+                out.append((text, float(score or 0.0), -min(float(p[0]) for p in poly) if lang == "ar" else 0.0))
+        if lang == "ar":
+            out.sort(key=lambda t: t[2])            # right to left
+        return [(t, sc) for t, sc, _ in out]
 
     def mrz_retries(self, images: list[bytes], straighten: bool = True) -> tuple[list[str] | None, float | None]:
         """The last-chance MRZ searches on their own, for a page already read with deep=False. straighten=False leaves out

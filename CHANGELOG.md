@@ -13,6 +13,11 @@ Measured on 230 real passports on the build Mac (96 of them Tunisian): median 9.
 Arabic name found on 78 Tunisian passports (58 before), place of birth in Arabic on 41 (5 before), authority on 9 (2).
 
 ### Added
+- Data-page layouts measured from the MRZ (`app/page_frame.py`): the MRZ gives a photo's scale, slant and position, so
+  each value is taken from the spot where its state prints it (`config/passport_layouts.json`, positions in mm only),
+  not from whatever line sits near a label. `tools/learn_layouts.py` learns the spots from read passports, keeping a
+  field only where its checked values agree on the place. A spot whose value was not read, or was read but not
+  supported by the lists or the MRZ, is read again on its own, enlarged (`ARABIC_ENLARGED_READING`).
 - Arabic correction (`app/arabic_fix.py`), offline: known places (Egyptian governorates, Arab cities and countries),
   professions and military status are put right when one or two letters were misread (dots read wrongly count half);
   the Arabic name is compared with the MRZ name by its sounds (MOHAMED and محمد), put right where the usual spelling is

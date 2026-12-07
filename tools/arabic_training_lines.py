@@ -50,8 +50,8 @@ def sources_of(path: Path, engine) -> tuple[bytes, dict]:
     seen: dict = {}
     original = passport_viz.read
 
-    def keep(text_lines, document, today=None):
-        out = original(text_lines, document, today)
+    def keep(text_lines, document, today=None, mrz_lines=None):
+        out = original(text_lines, document, today, mrz_lines=mrz_lines)
         seen.update(out.get("_sources") or {})
         return out
     page = shrink_for_ocr(path.read_bytes())

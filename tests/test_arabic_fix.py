@@ -77,8 +77,14 @@ def test_a_name_unlike_the_mrz_is_flagged():
         assert "arabic_name_differs_from_mrz" in {x["code"] for x in out["flags"]}
 
 
+class _NoEnlarged:
+    def read_region(self, *a, **k):
+        return []
+
+
 def test_the_second_reader_is_kept_only_when_it_is_better_supported(monkeypatch):
     import app.engines.tesseract_text as tt
+    monkeypatch.setattr(pipeline, "get_engine_by_name", lambda name: _NoEnlarged())
     printed = {"fields": {"placeOfBirthArabic": "قرية ملخبطة", "professionArabic": "مهندس"}, "flags": []}
     sources = {"placeOfBirthArabic": _line("x", 640, 845), "professionArabic": _line("y", 520, 1015)}
     asked = []
@@ -87,25 +93,26 @@ def test_the_second_reader_is_kept_only_when_it_is_better_supported(monkeypatch)
         asked.append(len(boxes))
         return ["مكان الميلاد: الجيزة"]
     monkeypatch.setattr(tt, "read_arabic_lines", fake)
-    pipeline._second_arabic_reading([b"page"], printed, sources, EGY_DOC)
+    pipeline._read_arabic_again([b"page"], printed, sources, {}, EGY_DOC)
     assert asked == [1]                                                   # the known profession is not read again
     assert printed["fields"]["placeOfBirthArabic"] == "الجيزة"            # the label words are dropped
     assert printed["corrected"]["placeOfBirthArabic"].startswith("secondReader")
 
     printed = {"fields": {"placeOfBirthArabic": "قرية ملخبطة"}, "flags": []}
     monkeypatch.setattr(tt, "read_arabic_lines", lambda image, boxes, budget: ["كلام اخر"])
-    pipeline._second_arabic_reading([b"page"], printed, {"placeOfBirthArabic": _line("x", 640, 845)}, EGY_DOC)
+    pipeline._read_arabic_again([b"page"], printed, {"placeOfBirthArabic": _line("x", 640, 845)}, {}, EGY_DOC)
     assert printed["fields"]["placeOfBirthArabic"] == "قرية ملخبطة" and "corrected" not in printed
 
 
 def test_the_second_reader_failing_leaves_the_values(monkeypatch):
     import app.engines.tesseract_text as tt
+    monkeypatch.setattr(pipeline, "get_engine_by_name", lambda name: _NoEnlarged())
 
     def broken(*a, **k):
         raise RuntimeError("no tesseract")
     monkeypatch.setattr(tt, "read_arabic_lines", broken)
     printed = {"fields": {"placeOfBirthArabic": "قرية ملخبطة"}, "flags": []}
-    pipeline._second_arabic_reading([b"page"], printed, {"placeOfBirthArabic": _line("x", 640, 845)}, EGY_DOC)
+    pipeline._read_arabic_again([b"page"], printed, {"placeOfBirthArabic": _line("x", 640, 845)}, {}, EGY_DOC)
     assert printed["fields"]["placeOfBirthArabic"] == "قرية ملخبطة"
 
 

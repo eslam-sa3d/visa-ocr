@@ -499,10 +499,11 @@ def _read_printed_fields(job: _Job, result: dict) -> None:
             lines = (lines or []) + (again or [])
         except Exception as exc:  # noqa: BLE001 - the MRZ reading stands; the missing fields are flagged below
             log.info("printed fields: the page could not be read again: %s", type(exc).__name__)
-    printed = passport_viz.read(lines or None, doc)
-    sources = printed.pop("_sources", None)
-    if arab and sources and config.arabic_second_reader() and config.arabic_second_reader_seconds() > 0:
-        _second_arabic_reading(job.images, printed, sources, doc)
+    printed = passport_viz.read(lines or None, doc, mrz_lines=(result.get("mrz") or {}).get("lines"))
+    sources = printed.pop("_sources", None) or {}
+    regions = printed.pop("_regions", None) or {}
+    if arab and (sources or regions):
+        _read_arabic_again(job.images, printed, sources, regions, doc)
     result["printed"] = {k: v for k, v in printed.items() if k != "flags"}
     result.setdefault("flags", []).extend(printed["flags"])
     if any(f.get("severity") == "error" for f in printed["flags"]):
@@ -515,38 +516,87 @@ def _arabic_value(field: str, text: str) -> str:
     return " ".join(words)
 
 
-def _second_arabic_reading(images: list[bytes], printed: dict, sources: dict, doc: dict) -> None:
-    """Reads the lines of the Arabic values that the lists and the MRZ do not support again with Tesseract's Arabic model,
-    and keeps the reading they support better (app/arabic_fix.py). The main reader's value stays when neither is better."""
+def _fits(field: str, text: str) -> bool:
+    if not text:
+        return False
+    if field == "nameArabic":
+        return passport_viz._is_arabic_name(text)
+    return bool(passport_viz._arabic_part(text))
+
+
+def _spot(line: dict) -> list[float]:
+    """A line's box with room round it, as a rectangle: an enlarged reading needs the whole of the letters."""
+    pts = line["box"] if isinstance(line["box"][0], (list, tuple)) else [line["box"][:2], line["box"][2:]]
+    xs, ys = [float(p[0]) for p in pts], [float(p[1]) for p in pts]
+    h = max(ys) - min(ys)
+    return [min(xs) - h, min(ys) - 0.35 * h, max(xs) + h, max(ys) + 0.35 * h]
+
+
+def _take(printed: dict, field: str, other: str, score: float, way: str, doc: dict) -> bool:
+    """Keeps another reading of an Arabic value when the lists or the MRZ support it better, or when the value was missing
+    and the reading fits the field. True when it was kept."""
+    fields = printed.setdefault("fields", {})
+    current = fields.get(field, "")
+    if not _fits(field, other):
+        return False
+    if current:
+        chosen, i = arabic_fix.best_reading(field, [current, other], doc)
+        if i != 1 or chosen == current:
+            return False
+    fixed = {field: other}
+    how, flags = arabic_fix.apply(fixed, doc)
+    fields[field] = fixed[field]
+    printed.setdefault("confidence", {})[field] = round(score, 3)
+    printed.setdefault("corrected", {})[field] = way + ("+" + how[field] if field in how else "")
+    if field == "nameArabic":                   # the name check is about the name now kept
+        printed["flags"] = [x for x in printed.get("flags", []) if x.get("code") != "arabic_name_differs_from_mrz"] + flags
+    if printed.get("status") == "none_found":
+        printed["status"] = "read"
+    return True
+
+
+def _read_arabic_again(images: list[bytes], printed: dict, sources: dict, regions: dict, doc: dict) -> None:
+    """Arabic values that the known-value lists and the MRZ do not support, or that the state's layout says are printed but
+    were not read, are read again: first their spot alone, enlarged, with the main reader's Arabic model; then, for what is
+    still unsupported, with Tesseract's Arabic model. The reading the lists or the MRZ support best is kept
+    (app/arabic_fix.py); the main reader's value stays when no other reading is better."""
     fields = printed.get("fields") or {}
-    weak = {f: line for f, line in sources.items()
-            if f in fields and arabic_fix.supports(f, fields[f], doc) < 2.0 and line.get("box") is not None
-            and 0 <= int(line.get("image") or 0) < len(images)}
-    if not weak:
+    spots: dict = {}
+    for f, line in sources.items():
+        if line.get("box") is not None and 0 <= int(line.get("image") or 0) < len(images):
+            spots[f] = (int(line.get("image") or 0), _spot(line))
+    for f, (index, box) in regions.items():
+        if f.endswith("Arabic") and f not in spots and 0 <= index < len(images):
+            spots[f] = (index, box)
+    todo = {f: spot for f, spot in spots.items() if arabic_fix.supports(f, fields.get(f, ""), doc) < 2.0}
+    if not todo:
         return
-    try:
-        from .engines.tesseract_text import read_arabic_lines
-        by_image: dict = {}
-        for f, line in weak.items():
-            by_image.setdefault(int(line.get("image") or 0), []).append((f, line["box"]))
-        with timing.step("arabicSecondReader"):
-            for index, items in by_image.items():
-                texts = read_arabic_lines(images[index], [b for _, b in items], config.arabic_second_reader_seconds())
-                for (f, _), text in zip(items, texts):
-                    other = _arabic_value(f, text)
-                    if f == "nameArabic" and not passport_viz._is_arabic_name(other):
-                        continue
-                    chosen, i = arabic_fix.best_reading(f, [fields[f], other], doc)
-                    if i == 1 and chosen != fields[f]:
-                        fixed = {f: chosen}
-                        how, flags = arabic_fix.apply(fixed, doc)
-                        fields[f] = fixed[f]
-                        if f == "nameArabic":           # the name check is about the name now kept
-                            printed["flags"] = [x for x in printed.get("flags", [])
-                                                if x.get("code") != "arabic_name_differs_from_mrz"] + flags
-                        printed.setdefault("corrected", {})[f] = "secondReader" + ("+" + how[f] if f in how else "")
-    except Exception as exc:  # noqa: BLE001 - the main reader's values stand
-        log.info("arabic second reading skipped: %s", type(exc).__name__)
+    if config.arabic_enlarged_reading():
+        try:
+            reader = get_engine_by_name("paddle-ocr")
+            with timing.step("arabicEnlarged"):
+                for f, (index, box) in list(todo.items()):
+                    pieces = reader.read_region(images[index], box, 2.5, lang="ar")
+                    other = _arabic_value(f, " ".join(t for t, _ in pieces))
+                    score = sum(sc for _, sc in pieces) / len(pieces) if pieces else 0.0
+                    _take(printed, f, other, score, "enlarged", doc)
+                    if arabic_fix.supports(f, printed.get("fields", {}).get(f, ""), doc) >= 2.0:
+                        todo.pop(f)
+        except Exception as exc:  # noqa: BLE001 - the main reader's values stand
+            log.info("arabic enlarged reading skipped: %s", type(exc).__name__)
+    if todo and config.arabic_second_reader() and config.arabic_second_reader_seconds() > 0:
+        try:
+            from .engines.tesseract_text import read_arabic_lines
+            by_image: dict = {}
+            for f, (index, box) in todo.items():
+                by_image.setdefault(index, []).append((f, box))
+            with timing.step("arabicSecondReader"):
+                for index, items in by_image.items():
+                    texts = read_arabic_lines(images[index], [b for _, b in items], config.arabic_second_reader_seconds())
+                    for (f, _), text in zip(items, texts):
+                        _take(printed, f, _arabic_value(f, text), 0.0, "secondReader", doc)
+        except Exception as exc:  # noqa: BLE001 - the main reader's values stand
+            log.info("arabic second reading skipped: %s", type(exc).__name__)
 
 
 def _mark_reader_differences(result: dict) -> None:

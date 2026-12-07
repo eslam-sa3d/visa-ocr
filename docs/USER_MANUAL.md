@@ -196,6 +196,9 @@ Examples of each are in `docs/API_EXAMPLES.md`.
 | `ARABIC_PRINTED_FIELDS` | 1 | Passports of Arab states: read the page in Arabic too when the readers gave no Arabic text, so `printed.fields` carries the Arabic values (`placeOfBirthArabic`, `motherNameArabic`, ...). `0` turns it off |
 | `ARABIC_SECOND_READER` | 1 | Arab-state documents: an Arabic value that the known-value lists or the MRZ name do not support is read again with Tesseract's Arabic model, and the better-supported reading is kept. Known places, professions and military status are put right when one or two letters were misread, and the Arabic name is compared with the MRZ name (`arabic_name_differs_from_mrz` when fewer than half its words match). What was changed is named in `printed.corrected` (field and way, never a value). `0` turns the second reading off |
 | `ARABIC_SECOND_READER_SECONDS` | 2 | Time allowed for that second reading per document |
+| `ARABIC_ENLARGED_READING` | 1 | Arab-state documents: an Arabic value the lists or the MRZ do not support, or a value the state's layout says is printed but was not read, is read again on its own spot, enlarged 2.5 times, with the main reader's Arabic model, before the second reader. `0` turns it off |
+| `PASSPORT_LAYOUTS` | 1 | Take a value from where the state prints it (`config/passport_layouts.json`: places in mm measured from the MRZ, learned by `tools/learn_layouts.py`) before looking for its label. A state not in the file is read by its labels. `0` turns it off |
+| `PASSPORT_LAYOUTS_FILE` | `config/passport_layouts.json` | Another layouts file |
 | `TRAINING_STORE_DIR` | none | The training store. Since 2.0.0 the API adds nothing to it; it is kept for purging data saved by earlier versions |
 | `TRAINING_RETENTION_DAYS` | 30 | How long training data is kept |
 | `MODELS_DIR` | `./models` | PaddleOCR models and `manifest.json` |
