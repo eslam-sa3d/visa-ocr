@@ -4,7 +4,50 @@ TrueZone (technical name visa-ocr). Versions follow docs/VERSIONING.md: MAJOR.MI
 tag `v<version>` on the commit it was built from, and an image `visa-ocr:<version>-<commit>`. The API path version (`/v1`)
 changes only with a breaking API change.
 
-## 2.0.0 (unreleased until its release build passes; built from the commit tagged v2.0.0)
+## 2.1.0 (unreleased until its release build passes; built from the commit tagged v2.1.0)
+
+Arabic details read far better, and faster answers. No change to the API's shape: fields are only added.
+
+Measured on 230 real passports on the build Mac (96 of them Tunisian): median 9.4 s to 8.7 s, 3 in 4 within 14.6 s to
+11.2 s, slowest 10% within 19.4 s to 16.1 s; the same 213 MRZs with every check digit passing (68 accepted against 69).
+Arabic name found on 78 Tunisian passports (58 before), place of birth in Arabic on 41 (5 before), authority on 9 (2).
+
+### Added
+- `tools/read_folder.py` and `tools/accuracy_real.py` cover the Arabic fields: the review page has them (typed right to
+  left), the summary counts per issuing state which Arabic fields were found, and the accuracy report scores them with
+  Arabic letter forms unified (`arabicFields`).
+- Arabic reading made stricter after a real Egyptian passport: the Arabic name is the Arabic line next to the printed
+  Latin name (never a state's name on a stamp); a label or a misread label ("العيلاد" for "الميلاد") is never taken as a
+  value; Arabic values are taken one line at a time and kept exactly as printed; dates and numbers joined to a place
+  ("08/02/1992 GIZA") are left out; two dates printed on one row go to the issue and expiry labels in their printed order.
+  Labels of the passports of every Arab state (English or French beside Arabic), tested on the layouts of 12 states; new
+  printed fields `fatherName` / `fatherNameArabic`, `surnameArabic`, `militaryStatusArabic` (Egypt) and `nationalNumber`
+  (national, civil or personal number); "Issuing Office" is the issuing authority.
+- The Arabic reading of a box printed in two scripts ("TUNIS/تونس") or in Arabic is kept beside the Latin reading of
+  the same box (marked `alsoRead`) instead of being dropped for a higher score. Found on Tunisian passports, where most
+  Arabic values were lost this way.
+- PaddleOCR's one-language reading (each box read in English, other languages only where English scored low) also reads in
+  Arabic a box English read only in part: text ending in "/" or far narrower than its box.
+- Faster answers: PaddleOCR starts reading at the same time as the quick look instead of after it
+  (`QUICK_LOOK_PARALLEL`, on by default with 4 or more cores), which saves the quick look's 1 to 3 seconds on
+  every photo it cannot answer. A passport of an Arab state answered by the quick look takes its Arabic text from that
+  PaddleOCR reading instead of reading the page a third time (about 6 seconds saved).
+- Faster answers for documents of states that are not Arab ones (`MRZ_ONLY_NON_ARAB`, on by default): PaddleOCR reads
+  the MRZ strip alone first (about a second); when the quick look's readers read exactly the same lines, with every check
+  digit passing, that agreement of two readers is the answer and the page is not read, so no printed fields are returned
+  for such a document. Anything less, and every Arab state, has its whole page read as before. And once PaddleOCR has read
+  an MRZ of a state that is not an Arab one, its Arabic recogniser is not run on that page (`ARABIC_ONLY_WHEN_NEEDED`).
+- Faster defaults, measured with `tools/speed_check.py` on real passports: `OCR_HANDOVER_SECONDS` 6 (was 12) and
+  `PRINTED_FIELDS_SECONDS` 4 (was 8), with no reading lost. A working size of 1600 px was tried and rejected: on the 28
+  passports where it mattered it read 18 MRZs instead of 22 and accepted 6 instead of 11; `WORK_MAX_SIDE` stays 2000. `QUICK_LOOK_PARALLEL` is on whenever the machine has 4 or more cores (it was
+  judged per reader, which left it off where one reader runs per core).
+- `tools/speed_check.py`: seconds per document under several settings on the same sample, with the reading results
+  beside them, to pick the fastest setting that reads as well.
+- Test page (`/ui`) in the TrueZone look; its result has three parts: from the MRZ, Arabic information, and printed on the page (English).
+- A printed name with the same words in another order (given names first, as on many Arab passports) confirms the MRZ
+  name instead of raising `name_differs_from_visual_zone`. A word with letters missing is still flagged.
+
+## 2.0.0 (6 Dec 2026, build 91b283c)
 
 Breaking change to the upload answer, made before any portal was integrated. The API path stays `/v1` by decision
 (docs/VERSIONING.md, "Exception for 2.0.0").
@@ -34,39 +77,6 @@ Breaking change to the upload answer, made before any portal was integrated. The
   `nationalityNameAr`).
 - `tools/diagnose_image.py`: why one image failed, offline, without printing personal values (`--arabic`: how the
   Arabic on the page was read, as shapes).
-- `tools/read_folder.py` and `tools/accuracy_real.py` cover the Arabic fields: the review page has them (typed right to
-  left), the summary counts per issuing state which Arabic fields were found, and the accuracy report scores them with
-  Arabic letter forms unified (`arabicFields`).
-- Arabic reading made stricter after a real Egyptian passport: the Arabic name is the Arabic line next to the printed
-  Latin name (never a state's name on a stamp); a label or a misread label ("العيلاد" for "الميلاد") is never taken as a
-  value; Arabic values are taken one line at a time and kept exactly as printed; dates and numbers joined to a place
-  ("08/02/1992 GIZA") are left out; two dates printed on one row go to the issue and expiry labels in their printed order.
-  Labels of the passports of every Arab state (English or French beside Arabic), tested on the layouts of 12 states; new
-  printed fields `fatherName` / `fatherNameArabic`, `surnameArabic`, `militaryStatusArabic` (Egypt) and `nationalNumber`
-  (national, civil or personal number); "Issuing Office" is the issuing authority.
-- The Arabic reading of a box printed in two scripts ("TUNIS/تونس") or in Arabic is kept beside the Latin reading of
-  the same box (marked `alsoRead`) instead of being dropped for a higher score. Found on Tunisian passports, where most
-  Arabic values were lost this way.
-- PaddleOCR's one-language reading (each box read in English, other languages only where English scored low) also reads in
-  Arabic a box English read only in part: text ending in "/" or far narrower than its box.
-- Faster answers: PaddleOCR starts reading at the same time as the quick look instead of after it
-  (`QUICK_LOOK_PARALLEL`, on by default with 4 or more cores per reader), which saves the quick look's 1 to 3 seconds on
-  every photo it cannot answer. A passport of an Arab state answered by the quick look takes its Arabic text from that
-  PaddleOCR reading instead of reading the page a third time (about 6 seconds saved).
-- Faster answers for documents of states that are not Arab ones (`MRZ_ONLY_NON_ARAB`, on by default): PaddleOCR reads
-  the MRZ strip alone first (about a second); when the quick look's readers read exactly the same lines, with every check
-  digit passing, that agreement of two readers is the answer and the page is not read, so no printed fields are returned
-  for such a document. Anything less, and every Arab state, has its whole page read as before. And once PaddleOCR has read
-  an MRZ of a state that is not an Arab one, its Arabic recogniser is not run on that page (`ARABIC_ONLY_WHEN_NEEDED`).
-- Faster defaults, measured with `tools/speed_check.py` on real passports: `OCR_HANDOVER_SECONDS` 6 (was 12) and
-  `PRINTED_FIELDS_SECONDS` 4 (was 8), with no reading lost. A working size of 1600 px was tried and rejected: on the 28
-  passports where it mattered it read 18 MRZs instead of 22 and accepted 6 instead of 11; `WORK_MAX_SIDE` stays 2000. `QUICK_LOOK_PARALLEL` is on whenever the machine has 4 or more cores (it was
-  judged per reader, which left it off where one reader runs per core).
-- `tools/speed_check.py`: seconds per document under several settings on the same sample, with the reading results
-  beside them, to pick the fastest setting that reads as well.
-- Test page (`/ui`) in the TrueZone look; its result has three parts: from the MRZ, Arabic information, and printed on the page (English).
-- A printed name with the same words in another order (given names first, as on many Arab passports) confirms the MRZ
-  name instead of raising `name_differs_from_visual_zone`. A word with letters missing is still flagged.
 
 ### Other changes
 - OpenShift Route timeout raised to 120 s (above the 85 s wait).

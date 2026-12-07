@@ -82,8 +82,9 @@
       "tesseract": true,
       "rapidocr": true,
       "seconds": {
-       "tesseract": 0.53,
-       "rapidocr": 1.59
+       "rapidocr": 0.28,
+       "tesseract": 0.38,
+       "pageText": 0.57
       },
       "agree": "fields: documentNumber, nationality, sex, issuingState, documentType, names",
       "differences": [
@@ -110,10 +111,11 @@
      },
      "timings": {
       "clarityCheck": 0.02,
-      "quickLook": 1.65,
-      "readers": 1.65,
-      "printedFields": 1.32,
-      "total": 2.99
+      "quickLook": 2.22,
+      "paddle": 0.0,
+      "readers": 3.18,
+      "printedFields": 1.52,
+      "total": 4.73
      }
     },
     "error": null
@@ -208,8 +210,8 @@
       "tesseract": true,
       "rapidocr": true,
       "seconds": {
-       "tesseract": 0.21,
-       "rapidocr": 0.29
+       "rapidocr": 0.25,
+       "tesseract": 0.34
       },
       "agree": "fields: documentNumber, nationality, sex, issuingState, documentType, names",
       "differences": [
@@ -236,10 +238,10 @@
      },
      "timings": {
       "clarityCheck": 0.02,
-      "quickLook": 0.34,
-      "readers": 0.34,
-      "printedFields": 1.35,
-      "total": 1.71
+      "quickLook": 0.39,
+      "readers": 0.39,
+      "printedFields": 1.62,
+      "total": 2.03
      }
     },
     "error": null

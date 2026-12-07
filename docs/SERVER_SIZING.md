@@ -39,6 +39,14 @@ One container on 2 cores, mixed generated documents (passports, phone photos of 
   against about 3.5 seconds for generated documents here. Until real photos are timed on the target servers, plan with half
   the figures above: **about 8 documents a minute for each core**.
 
+### Real passports (7 Dec 2026, version 2.1.0)
+
+230 real passport photos (96 Tunisian, the rest mostly French and British), read one after another on a 15-core MacBook
+Pro: median **8.7 s**, 3 in 4 within 11.2 s, 90 in 100 within 16.1 s, slowest 27.1 s. On a server where each reader has
+about one core, plan on about the same per passport (the Intel processors' faster instructions for PaddleOCR roughly make
+up for the single core): **about 7 documents a minute for each core**, close to the planning figure of 8 below. Time them
+on the target servers with `tools/speed_check.py` and `tools/load_test.py` before the final order.
+
 ## 3. The sizing rule
 
 Hardware follows uploads per second at peak, not the number of users signed in.
