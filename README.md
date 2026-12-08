@@ -24,6 +24,7 @@ Docker: release images come from `sh tools/build_release.sh <commit>` (base imag
 | `docs/USER_MANUAL.md` | Set up, run, use the page and the API, settings, troubleshooting |
 | `docs/ARCHITECTURE.md` | Components, how one read works, data and privacy, limits |
 | `docs/SERVER_SIZING.md` | Servers, cores, memory and storage for 2,000 concurrent users |
+| `docs/WINDOWS_AND_LINUX.md` | Running the image and the source on Windows and Linux |
 | `docs/GO_LIVE_PLAN.md` | Measured speed, open items and owners |
 | `docs/ACCEPTANCE_SIGNOFF.md` | Thresholds for the business owner to sign |
 | `docs/MODEL_TRAINING.md` | Fine-tuning and automatic retraining |
