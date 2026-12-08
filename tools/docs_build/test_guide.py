@@ -25,7 +25,7 @@ EXAMPLES = [
 def fill(b):
     b.cover("Test Guide",
             "How to test TrueZone: test levels, data rules, commands, test cases, pass criteria and reporting",
-            [["Document", "TrueZone Test Guide"], ["Version", "2.1"], ["Product version", "TrueZone 2.1.0"], ["Owner", "TrueZone"],
+            [["Document", "TrueZone Test Guide"], ["Version", "2.1"], ["Product version", "TrueZone 2.1.1"], ["Owner", "TrueZone"],
              ["Audience", "Test team, portal integration testers, server and platform teams, engineering"],
              ["Companion documents", "TrueZone Integration Guide; TrueZone API Reference; TrueZone Architecture Document; "
               "release/DEPLOYMENT.txt"]])

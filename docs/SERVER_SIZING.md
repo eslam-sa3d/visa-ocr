@@ -48,6 +48,22 @@ about one core, plan on about the same per passport (the Intel processors' faste
 up for the single core): **about 7 documents a minute for each core**, close to the planning figure of 8 below. Time them
 on the target servers with `tools/speed_check.py` and `tools/load_test.py` before the final order.
 
+### The release image at 2 and 4 CPUs (8 Dec 2026, version 2.1.1)
+
+The image in a container limited to 2 CPUs / 4 GB and to 4 CPUs / 8 GB, on the build Mac under emulation (slower than a
+real server), 111 generated documents, 20 s answer limit (`tools/capacity_test.py --levels 1,2,4 --deadline 20`):
+
+| Container | Readers | Clients | Read within 20 s | Median | Slowest | Documents a minute | CPU used |
+|---|---|---|---|---|---|---|---|
+| 2 CPU / 4 GB | 2 | 1 | 6 of 6 | 5.5 s | 5.8 s | 11.1 | |
+| 2 CPU / 4 GB | 2 | 2 | 12 of 12 | 6.1 s | 8.0 s | 18.4 | |
+| 4 CPU / 8 GB | 4 | 1 | 6 of 6 | 5.4 s | 5.7 s | 11.3 | about 100% |
+| 4 CPU / 8 GB | 4 | 2 | 12 of 12 | 5.6 s | 6.7 s | 20.4 | about 200% |
+| 4 CPU / 8 GB | 4 | 4 | 24 of 24 | 6.7 s | 10.8 s | 31.4 | about 400% |
+
+No upload was answered busy and none timed out. The service uses every core it is given and sets no lower limit of its
+own; memory stayed at about 3.3 GB with 4 readers loaded. Time the image on the target servers before the final order.
+
 ## 3. The sizing rule
 
 Hardware follows uploads per second at peak, not the number of users signed in.
@@ -55,7 +71,7 @@ Hardware follows uploads per second at peak, not the number of users signed in.
 ```
 documents a minute needed = users x documents per user per minute
 cores to provide          = documents a minute needed / (documents a minute per core x 0.6)
-memory                    = cores x 2 GB, plus 1 GB for each container
+memory                    = cores x 1.6 GB, plus 0.6 GB for each container (2 CPU / 4 GB and 4 CPU / 8 GB both fit)
 ```
 
 The 0.6 keeps the readers about 60% busy, so an upload rarely waits for more than the read in front of it.

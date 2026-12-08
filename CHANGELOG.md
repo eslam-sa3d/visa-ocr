@@ -4,7 +4,7 @@ TrueZone (technical name visa-ocr). Versions follow docs/VERSIONING.md: MAJOR.MI
 tag `v<version>` on the commit it was built from, and an image `visa-ocr:<version>-<commit>`. The API path version (`/v1`)
 changes only with a breaking API change.
 
-## 2.1.1 (unreleased)
+## 2.1.1 (8 December 2026)
 
 The service uses every core of the specified servers (2-4 CPU, 4-8 GB) and sets no lower limit of its own.
 

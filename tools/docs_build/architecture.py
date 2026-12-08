@@ -16,7 +16,7 @@ def fill(b):
     b.cover("Architecture Document",
             "Components, data flow, security, deployment, models and training, ICAO 9303 conformance and readiness of the "
             "offline travel-document reader",
-            [["Document", "TrueZone Architecture Document"], ["Version", "2.1"], ["Product version", "TrueZone 2.1.0"],
+            [["Document", "TrueZone Architecture Document"], ["Version", "2.1"], ["Product version", "TrueZone 2.1.1"],
              ["Owner", "TrueZone"],
              ["Audience", "Solution and security architects, platform team, operations, auditors"],
              ["Companion documents", "TrueZone Integration Guide 1.0; docs/ in the repository (each section names its source)"]])
@@ -197,7 +197,7 @@ def fill(b):
              ["Throughput", "About 17 documents a minute per core (generated documents); plan with 8 for real photos",
               "Load test, 2-core machine, 24 Nov 2026"],
              ["Latency, 1 client", "Median 3.5 s, 95th percentile 6.4 s", "Same"],
-             ["Memory", "0.6 GB service plus about 1.05 GB per reader; 2 GB per core planned", "Same"],
+             ["Memory", "0.6 GB service plus up to 1.6 GB per reader (peak measured 8 Dec 2026); 2 CPU / 4 GB runs 2 readers, 4 CPU / 8 GB runs 4", "Measured 8 Dec 2026"],
              ["Sizing rule", "cores = documents a minute / (per-core rate x 0.6)", "docs/SERVER_SIZING.md"],
              ["Programme volume", "150 million scans a year = 4.8 a second on average", "Compliance matrix 5.1, A.5"]],
             [1.2, 2.6, 1.7])

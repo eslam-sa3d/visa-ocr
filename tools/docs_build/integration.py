@@ -11,7 +11,7 @@ DATE = "8 December 2026"
 def fill(b):
     b.cover("Integration Guide",
             "How a portal backend sends travel documents and photos to TrueZone, reads the results and acts on them",
-            [["Document", "TrueZone Integration Guide"], ["Version", "2.1"], ["Product version", "TrueZone 2.1.0"],
+            [["Document", "TrueZone Integration Guide"], ["Version", "2.1"], ["Product version", "TrueZone 2.1.1"],
              ["Owner", "TrueZone"],
              ["Audience", "Portal backend developers, integration testers, solution architects"],
              ["Companion documents", "TrueZone API Reference; TrueZone Architecture Document 1.0; docs/openapi.json; docs/TrueZone-API.html"]])
