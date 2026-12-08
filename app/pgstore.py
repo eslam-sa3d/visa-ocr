@@ -31,6 +31,7 @@ CREATE INDEX IF NOT EXISTS jobs_created ON jobs (created_ts);
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS tenant TEXT;
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS idem_key TEXT;
 CREATE INDEX IF NOT EXISTS jobs_idem ON jobs (owner, idem_key);
+CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT, set_ts DOUBLE PRECISION, set_by TEXT);
 """
 
 
@@ -45,6 +46,18 @@ class PgJobStore:
         self._local = threading.local()
         with self._conn() as c:
             c.execute(SCHEMA)
+
+    def get_setting(self, name: str) -> tuple[str, float, str] | None:
+        """(value, when it was set, who set it), or None: a setting changed at run time, shared by every pod."""
+        with self._conn() as c:
+            row = c.execute("SELECT value, set_ts, set_by FROM settings WHERE name = %s", (name,)).fetchone()
+        return (row[0], row[1], row[2]) if row else None
+
+    def set_setting(self, name: str, value: str, by: str) -> None:
+        with self._conn() as c:
+            c.execute("INSERT INTO settings (name, value, set_ts, set_by) VALUES (%s, %s, %s, %s) ON CONFLICT (name) DO UPDATE "
+                      "SET value = EXCLUDED.value, set_ts = EXCLUDED.set_ts, set_by = EXCLUDED.set_by",
+                      (name, value, time.time(), by))
 
     @contextlib.contextmanager
     def _conn(self):

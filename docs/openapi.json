@@ -415,6 +415,19 @@
         "title": "Body_extract_v1_documents_extract_post",
         "type": "object"
       },
+      "FaceCompareSetting": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "FaceCompareSetting",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -934,6 +947,66 @@
           }
         },
         "summary": "Check Photo"
+      }
+    },
+    "/v1/settings/face-compare": {
+      "get": {
+        "description": "Whether face comparison (POST /v1/faces/compare) is on, and whether an admin set it here or FACE_COMPARE decides.",
+        "operationId": "get_face_compare_v1_settings_face_compare_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Face Compare V1 Settings Face Compare Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Face Compare"
+      },
+      "put": {
+        "description": "Turn face comparison on or off for the whole service, with no restart. Admin keys only. The value is kept in the job\nstore: with PostgreSQL every pod follows it within SETTINGS_CACHE_SECONDS (5) and it survives restarts. Every change\nis written to the audit log with the key that made it. While it is on, /readyz requires the face models.",
+        "operationId": "set_face_compare_v1_settings_face_compare_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FaceCompareSetting"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Set Face Compare V1 Settings Face Compare Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Face Compare"
       }
     }
   }

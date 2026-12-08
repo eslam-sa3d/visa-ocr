@@ -66,6 +66,16 @@ class JobStore:
         self._jobs: dict[str, tuple[float, Job]] = {}
         self._lock = threading.Lock()
         self._ttl = ttl_seconds
+        self._settings: dict[str, tuple[str, float, str]] = {}
+
+    def get_setting(self, name: str) -> tuple[str, float, str] | None:
+        """(value, when it was set, who set it), or None: a setting changed at run time (app/settings.py)."""
+        with self._lock:
+            return self._settings.get(name)
+
+    def set_setting(self, name: str, value: str, by: str) -> None:
+        with self._lock:
+            self._settings[name] = (value, time.time(), by)
 
     @property
     def ttl(self) -> int:
@@ -164,6 +174,19 @@ class SqliteJobStore:
                 if col not in have:
                     c.execute(f"ALTER TABLE jobs ADD COLUMN {col} TEXT")  # noqa: S608 - fixed names
             c.execute("CREATE INDEX IF NOT EXISTS jobs_idem ON jobs (owner, idem_key)")
+            c.execute("CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT, set_ts REAL, set_by TEXT)")
+
+    def get_setting(self, name: str) -> tuple[str, float, str] | None:
+        """(value, when it was set, who set it), or None: a setting changed at run time (app/settings.py)."""
+        with self._conn() as c:
+            row = c.execute("SELECT value, set_ts, set_by FROM settings WHERE name = ?", (name,)).fetchone()
+        return (row[0], row[1], row[2]) if row else None
+
+    def set_setting(self, name: str, value: str, by: str) -> None:
+        with self._conn() as c:
+            c.execute("INSERT INTO settings (name, value, set_ts, set_by) VALUES (?, ?, ?, ?) ON CONFLICT(name) DO UPDATE "
+                      "SET value = excluded.value, set_ts = excluded.set_ts, set_by = excluded.set_by",
+                      (name, value, time.time(), by))
 
     def _conn(self) -> sqlite3.Connection:
         c = sqlite3.connect(self._path, timeout=10, check_same_thread=False, isolation_level=None)

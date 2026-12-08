@@ -41,6 +41,15 @@ no extra package, nothing fetched at run time. The landmark model is also used b
 4. **Switch.** The code's default is on, but the shipped production settings (`deploy/openshift/visa-ocr.yaml`,
    `deploy/production/visa-ocr.env`) set `FACE_COMPARE=0`, so it stays off until points 1 to 3 are settled. Remove that
    line to switch it on. While it is on, `/readyz` fails if either model is missing or not the pinned file.
+   An admin key can also turn it on or off at run time, with no restart:
+
+       curl -X PUT https://<host>/v1/settings/face-compare -H "X-API-Key: <admin key>" \
+            -H "Content-Type: application/json" -d '{"enabled": true}'
+
+   `GET /v1/settings/face-compare` shows the current state, whether it was set through the API or by `FACE_COMPARE`,
+   and who changed it last. The value is kept in the job store: with PostgreSQL every pod follows it within
+   `SETTINGS_CACHE_SECONDS` (5) and it survives restarts; with no database it lasts until the service restarts. Every
+   change is written to the audit log (`setting_changed`). Only `admin` keys may read or change it.
 
 ## Measuring it: FMR, FNMR and the method (4.4 to 4.6)
 
