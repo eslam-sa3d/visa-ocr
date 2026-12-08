@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import logging
 import os
 import re
@@ -436,8 +437,22 @@ async def _upload_images(data: bytes, claimed_type: str | None, first_page_only:
     return pages
 
 
-def _idempotency_key(request: Request, owner: str) -> str | None:
-    """The Idempotency-Key header, checked and turned into the digest the store keeps (bound to the key's owner)."""
+async def _upload_fingerprint(files: list[UploadFile], form: tuple) -> str:
+    """A digest of what was sent: every file's bytes and the form fields that change the answer. An Idempotency-Key is bound
+    to it, so a key sent again with another applicant's document (a portal bug, a counter that restarts) is a new upload
+    and is read, never answered with the earlier applicant's result."""
+    h = hashlib.sha256(repr(form).encode("utf-8"))
+    for f in files:
+        data = await f.read(config.max_bytes() + 1)
+        await f.seek(0)
+        h.update(len(data).to_bytes(8, "big"))
+        h.update(hashlib.sha256(data).digest())
+    return h.hexdigest()
+
+
+def _idempotency_key(request: Request, owner: str, fingerprint: str = "") -> str | None:
+    """The Idempotency-Key header, checked and turned into the digest the store keeps: bound to the key's owner and to
+    the upload's fingerprint, so only a true retry (same key, same files, same form) gets the earlier answer."""
     raw = request.headers.get("Idempotency-Key")
     if raw is None:
         return None
@@ -445,7 +460,7 @@ def _idempotency_key(request: Request, owner: str) -> str | None:
     if not re.fullmatch(r"[A-Za-z0-9._:\-]{1,128}", raw):
         raise HTTPException(422, {"code": "bad_idempotency_key",
                                   "message": "Idempotency-Key must be 1 to 128 letters, digits or . _ : -"})
-    return idem_digest(owner, raw)
+    return idem_digest(owner, f"{raw}|{fingerprint}")
 
 
 def _process(job_id: str, images: list[bytes], hint: str | None, applicant: Applicant) -> None:
@@ -502,7 +517,11 @@ async def extract(
     security.allow(request, "upload", owner)
     if not 1 <= len(files) <= config.max_files():
         raise HTTPException(422, {"code": "bad_file_count", "message": f"Send 1 to {config.max_files()} images"})
-    idem = _idempotency_key(request, owner)
+    idem = None
+    if request.headers.get("Idempotency-Key") is not None:
+        form = (doc_type_hint, expected_nationality, expected_surname, expected_given_names, expected_document_number,
+                expected_birth_date, expected_expiry_date, expected_name_arabic, expected_sex)
+        idem = _idempotency_key(request, owner, await _upload_fingerprint(files, form))
     # Count and reserve in one step: a separate "is there room" check lets concurrent uploads overrun the cap.
     try:
         job = store.create_if_room(request.state.correlation_id, owner, config.max_pending_jobs(),
