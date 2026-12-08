@@ -702,6 +702,7 @@ def test_readiness_reminds_until_storage_encryption_is_confirmed(tmp_path, monke
     assert "warnings" not in client.get("/readyz").json()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Linux and macOS quoting; Windows takes the short 8.3 form")
 def test_tessdata_path_with_a_space_is_quoted(monkeypatch):
     """S-06"""
     import shlex
