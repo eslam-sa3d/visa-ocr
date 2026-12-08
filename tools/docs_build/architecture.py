@@ -16,7 +16,7 @@ def fill(b):
     b.cover("Architecture Document",
             "Components, data flow, security, deployment, models and training, ICAO 9303 conformance and readiness of the "
             "offline travel-document reader",
-            [["Document", "TrueZone Architecture Document"], ["Version", "2.1"], ["Product version", "TrueZone 2.1.1"],
+            [["Document", "TrueZone Architecture Document"], ["Version", "2.1"], ["Product version", "TrueZone 2.1.2"],
              ["Owner", "TrueZone"],
              ["Audience", "Solution and security architects, platform team, operations, auditors"],
              ["Companion documents", "TrueZone Integration Guide 1.0; docs/ in the repository (each section names its source)"]])
@@ -189,21 +189,27 @@ def fill(b):
              ["Job load-test", "In-cluster load test from the same image (deploy/openshift/load-test.yaml)"]], [1.5, 4])
     b.p("Other shapes: one container with SQLite for a demo or small pilot; Docker Compose for production on plain hosts "
         "(deploy/production). Releases are delivered as an offline folder with the image, checksums and signatures "
-        "(deploy/release, docs/OFFLINE_INSTALL.md).")
+        "(deploy/release, docs/OFFLINE_INSTALL.md). The same image runs on Windows in Docker Desktop (WSL 2), and the service "
+        "also runs from source with Python 3.12 on Linux, Windows and macOS (docs/WINDOWS_AND_LINUX.md); CI proves all three "
+        "on every change.")
 
     # 8
     b.h1("Capacity and sizing")
     b.table([["Figure", "Value", "Source"],
-             ["Throughput", "About 17 documents a minute per core (generated documents); plan with 8 for real photos",
-              "Load test, 2-core machine, 24 Nov 2026"],
-             ["Latency, 1 client", "Median 3.5 s, 95th percentile 6.4 s", "Same"],
+             ["2 CPU / 4 GB", "2 readers; 1 client median 4.3 s; 2 clients 12 of 12 within 20 s, median 5.2 s, slowest "
+              "6.3 s; about 23 documents a minute", "Release image, x86-64 Linux, generated documents, 8 Dec 2026"],
+             ["4 CPU / 8 GB", "4 readers; 4 clients 24 of 24 within 20 s, median 8.2 s, slowest 16.0 s; memory 1.9 GB",
+              "Same"],
+             ["Real passports", "Median 8.7 s, 90 in 100 within 16.1 s (230 photos); plan with 8 documents a minute per core",
+              "MacBook Pro, 7 Dec 2026"],
              ["Memory", "0.6 GB service plus up to 1.6 GB per reader (peak measured 8 Dec 2026); 2 CPU / 4 GB runs 2 readers, 4 CPU / 8 GB runs 4", "Measured 8 Dec 2026"],
              ["Sizing rule", "cores = documents a minute / (per-core rate x 0.6)", "docs/SERVER_SIZING.md"],
              ["Programme volume", "150 million scans a year = 4.8 a second on average", "Compliance matrix 5.1, A.5"]],
             [1.2, 2.6, 1.7])
-    b.p("Example: 2,000 concurrent users at 0.2 documents per user per minute need 400 documents a minute, so 40 cores at the "
-        "measured rate or about 84 at the planning rate. The cluster load test (steady peak, 10x and 20x, spikes, 12 to 24 "
-        "hour soak, pod and node loss, database failover, rolling deploy) sets the final figures.")
+    b.p("Example: 2,000 concurrent users at 0.2 documents per user per minute need 400 documents a minute, so about 58 "
+        "cores at the rate measured on the Linux server (about 11.5 documents a minute per core, generated documents) or "
+        "about 84 at the planning rate for real photos (8 a minute per core). The cluster load test (steady peak, 10x and "
+        "20x, spikes, 12 to 24 hour soak, pod and node loss, database failover, rolling deploy) sets the final figures.")
 
     # 9
     b.h1("Offline operation and models")
@@ -271,13 +277,15 @@ def fill(b):
     # 12
     b.h1("Quality, accuracy and observability")
     b.h2("Quality gates in CI")
-    b.bullets(["Unit, API and scenario tests (over 600), with PostgreSQL; coverage 88%",
+    b.bullets(["Unit, API and scenario tests (over 700), with PostgreSQL; coverage 88%",
+               "The same tests from source on Windows, Linux and macOS, then the running service answering uploads within "
+               "20 s; the release image timed on x86-64 Linux at 2 CPU / 4 GB and 4 CPU / 8 GB",
                "pyflakes, mypy, bandit; OpenAPI file regenerated and compared",
                "Accuracy gate on generated documents: at least 90% fully correct and zero silent wrong reads",
                "Compliance check tool re-validates every matrix requirement against the code (tools/compliance_check.py)"])
     b.h2("Accuracy and comparison")
     b.table([["Measure", "Result"],
-             ["Accuracy gate (generated documents)", "90.0% fully correct, 0 silent wrong reads"],
+             ["Accuracy gate (generated documents)", "91.7% fully correct, 0 silent wrong reads"],
              ["Shipped OCR-B Tesseract model", "0.32% character error on held-out lines"],
              ["Against a commercial SDK on the same OCR-B generated set", "Equal field accuracy; the commercial SDK is about 17 "
               "times faster on the MRZ alone. No real document was sent to it"],

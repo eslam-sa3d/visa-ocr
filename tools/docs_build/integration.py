@@ -11,7 +11,7 @@ DATE = "8 December 2026"
 def fill(b):
     b.cover("Integration Guide",
             "How a portal backend sends travel documents and photos to TrueZone, reads the results and acts on them",
-            [["Document", "TrueZone Integration Guide"], ["Version", "2.1"], ["Product version", "TrueZone 2.1.1"],
+            [["Document", "TrueZone Integration Guide"], ["Version", "2.1"], ["Product version", "TrueZone 2.1.2"],
              ["Owner", "TrueZone"],
              ["Audience", "Portal backend developers, integration testers, solution architects"],
              ["Companion documents", "TrueZone API Reference; TrueZone Architecture Document 1.0; docs/openapi.json; docs/TrueZone-API.html"]])
@@ -368,10 +368,12 @@ POST /v1/mrz/parse
         "Use a circuit breaker: after 10 consecutive 5xx or connection errors, stop calling for 30 s and route applicants to "
         "manual entry."])
     b.h2("Expected response times")
-    b.p("Measured on a 2-core test machine with generated documents: median 3.5 s and 95 in 100 within 6.4 s for one "
-        "document at a time; about 17 documents a minute per core. Real phone photos are slower (median 8.3 s on a laptop "
-        "before the latest speed work). The figures for the production servers come from the cluster load test and are "
-        "recorded in the go-live record; until then plan for 10 s per document at the 95th percentile.")
+    b.p("Every upload is answered within 20 s, or turned back at once with 503 busy when it could not be read in time. "
+        "Measured with the release image on an x86-64 Linux server with generated documents (8 Dec 2026): at 2 CPU / 4 GB, "
+        "median 4.3 s for one document at a time and 5.2 s with two at once; at 4 CPU / 8 GB with four at once, median "
+        "8.2 s and slowest 16.0 s. Real phone photos are slower: median 8.7 s and 90 in 100 within 16.1 s on 230 real "
+        "passports. The figures for the production servers come from the load test there and are recorded in the go-live "
+        "record; set the client timeout above 20 s (see the retry policy above).")
 
     # 11 ---------------------------------------------------------------------------------------------------------
     b.h1("Security and privacy obligations")

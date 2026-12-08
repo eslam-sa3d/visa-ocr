@@ -25,7 +25,7 @@ EXAMPLES = [
 def fill(b):
     b.cover("Test Guide",
             "How to test TrueZone: test levels, data rules, commands, test cases, pass criteria and reporting",
-            [["Document", "TrueZone Test Guide"], ["Version", "2.1"], ["Product version", "TrueZone 2.1.1"], ["Owner", "TrueZone"],
+            [["Document", "TrueZone Test Guide"], ["Version", "2.1"], ["Product version", "TrueZone 2.1.2"], ["Owner", "TrueZone"],
              ["Audience", "Test team, portal integration testers, server and platform teams, engineering"],
              ["Companion documents", "TrueZone Integration Guide; TrueZone API Reference; TrueZone Architecture Document; "
               "release/DEPLOYMENT.txt"]])
@@ -77,6 +77,9 @@ def fill(b):
     b.h2("Development machine")
     b.code("""cd ~/Development/visa-ocr
 source .venv/bin/activate          # Python 3.12 with requirements.txt and requirements-dev.txt""")
+    b.p("On Windows (PowerShell), in the project folder: .venv\\Scripts\\Activate.ps1. Tesseract with the Arabic and "
+        "English models must be on PATH; docs/WINDOWS_AND_LINUX.md has the set-up for both systems. The bash scripts "
+        "(build_release.sh, offline_selftest.sh) run on Linux or macOS, or in WSL on Windows.")
     b.p("Docker Desktop is needed only for level 6. PostgreSQL is needed for the database part of level 1 (the tests use "
         "SQLite and memory stores otherwise).")
     b.h2("Tools")
@@ -90,7 +93,8 @@ source .venv/bin/activate          # Python 3.12 with requirements.txt and requi
              [C % "tools/export_openapi.py --check", "The OpenAPI file matches the code"],
              [C % "tools/build_release.sh", "Release image with offline and production proofs (level 6)"],
              [C % "tools/offline_selftest.sh", "Offline proof without Docker, in a network namespace (level 6)"],
-             [C % "tools/load_test.py, tools/capacity_test.py", "Load, response times, throughput (level 8)"],
+             [C % "tools/load_test.py, tools/capacity_test.py", "Load, response times, throughput (level 8); "
+              "capacity_test.py --deadline 20 --require-all fails unless every upload is answered within 20 s"],
              [C % "tools/read_folder.py, tools/accuracy_real.py", "Real-document reading, review and scoring (level 9)"],
              [C % "tools/calibrate_photos.py, tools/face_benchmark.py", "Photo-check limits; face comparison error rates "
               "(level 10)"]], [2.3, 3])

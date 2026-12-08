@@ -48,7 +48,7 @@ about one core, plan on about the same per passport (the Intel processors' faste
 up for the single core): **about 7 documents a minute for each core**, close to the planning figure of 8 below. Time them
 on the target servers with `tools/speed_check.py` and `tools/load_test.py` before the final order.
 
-### The release image on a real x86-64 Linux machine (8 Dec 2026, version 2.1.1)
+### The release image on a real x86-64 Linux machine (8 Dec 2026, version 2.1.2)
 
 The full release image on a GitHub-hosted Linux machine (4 x86-64 vCPUs, 16 GB, no emulation; CI job `image-timing`),
 held to each server size, 111 generated documents, 20 s answer limit. The test client runs on the same machine, so the
