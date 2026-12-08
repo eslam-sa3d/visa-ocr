@@ -24,6 +24,9 @@ metadata:
   name: visa-ocr-common
 data:
   PRODUCTION: "1"
+  # DECIDE (PDPL): face comparison stays off until consent, retention, the model licence and the thresholds are settled
+  # (docs/FACE_MATCH.md, "Before switching it on").
+  FACE_COMPARE: "0"
   OCR_ENGINE: "auto"
   API_KEYS_FILE: "/etc/visa-ocr/keys/keys.json"
   DATA_KEY_FILE: "/etc/visa-ocr/data-key/data.key"
@@ -230,8 +233,9 @@ spec:
             capabilities: {drop: [ALL]}
           # Guaranteed QoS: requests = limits. 2 readers = 2 cores; ~1.1 GB peak per reader
           resources:
-            requests: {cpu: "2", memory: 3Gi}
-            limits: {cpu: "2", memory: 3Gi}
+            # 0.6 GB for the service + about 1.6 GB peak per reader (docs/SERVER_SIZING.md) x 2 readers = 3.8 GB
+            requests: {cpu: "2", memory: 4Gi}
+            limits: {cpu: "2", memory: 4Gi}
           startupProbe:
             httpGet: {path: /healthz, port: 8081}
             periodSeconds: 5
@@ -378,3 +382,47 @@ spec:
     - port: metrics
       path: /metrics
       bearerTokenSecret: {name: visa-ocr-metrics, key: token}
+---
+# Alerts on the metrics the PodMonitor scrapes (user-workload monitoring must be on). DECIDE: the thresholds against the SLOs.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: visa-ocr
+spec:
+  groups:
+    - name: visa-ocr
+      rules:
+        - alert: VisaOcrServerErrors
+          expr: sum(rate(visa_ocr_http_requests_total{status="5xx"}[5m])) / clamp_min(sum(rate(visa_ocr_http_requests_total[5m])), 1e-9) > 0.05
+          for: 10m
+          labels: {severity: critical}
+          annotations: {summary: "More than 5% of visa-ocr answers are 5xx (busy, timed out or failing)"}
+        - alert: VisaOcrSlowReads
+          expr: histogram_quantile(0.95, sum by (le) (rate(visa_ocr_read_seconds_bucket[10m]))) > 20
+          for: 15m
+          labels: {severity: warning}
+          annotations: {summary: "p95 reading time is above the 20 s answer deadline"}
+        - alert: VisaOcrQueueWait
+          expr: histogram_quantile(0.95, sum by (le) (rate(visa_ocr_queue_wait_seconds_bucket[10m]))) > 8
+          for: 10m
+          labels: {severity: warning}
+          annotations: {summary: "Uploads wait more than 8 s in the queue (p95): workers are not keeping up"}
+        - alert: VisaOcrUploadsTimingOut
+          expr: sum(rate(visa_ocr_uploads_refused_total{code=~"timed_out|busy"}[5m])) > 0.1
+          for: 10m
+          labels: {severity: critical}
+          annotations: {summary: "Uploads are refused as busy or timed out"}
+        - alert: VisaOcrStepsDegraded
+          expr: sum by (step) (rate(visa_ocr_degraded_total[15m])) > 0.05
+          for: 30m
+          labels: {severity: warning}
+          annotations: {summary: "An optional reading step keeps failing ({{ $labels.step }}): accuracy may be lower"}
+        - alert: VisaOcrPodRestarts
+          expr: increase(kube_pod_container_status_restarts_total{container=~"api|worker", pod=~"visa-ocr-.*"}[30m]) > 2
+          labels: {severity: warning}
+          annotations: {summary: "A visa-ocr container restarted more than twice in 30 minutes (memory?)"}
+        - alert: VisaOcrDown
+          expr: absent(up{job=~".*visa-ocr.*"} == 1)
+          for: 5m
+          labels: {severity: critical}
+          annotations: {summary: "No visa-ocr pod is being scraped"}

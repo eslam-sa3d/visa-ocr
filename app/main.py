@@ -579,11 +579,15 @@ async def _answer(job_id: str, owner: str, arrived: float | None = None) -> dict
     RESPONSE_DEADLINE_SECONDS, 5) answers 504."""
     deadline = (arrived or time.monotonic()) + config.extract_wait_seconds()
     job = await run_in_threadpool(_job, job_id)
+    pause = 0.05
     while job is not None and job.status in ("queued", "processing") and time.monotonic() < deadline:
-        await asyncio.sleep(0.05)
+        # Back off from 50 ms to 400 ms: a read takes seconds, and every look is a database query on the shared queue.
+        await asyncio.sleep(min(pause, max(0.0, deadline - time.monotonic())))
+        pause = min(pause * 2, 0.4)
         job = await run_in_threadpool(_job, job_id)
     if job is None or job.status in ("queued", "processing"):
         audit.event("upload_timed_out", job=job_id, key=owner)
+        metrics.inc("visa_ocr_uploads_refused_total", code="timed_out")
         raise HTTPException(504, {"code": "timed_out", "message": "The reading took too long. Send the document again."})
     if job.status == "failed" and (job.error or {}).get("code") == "busy":
         # it waited in the queue until no reading could end in time: not read, as when the queue is full

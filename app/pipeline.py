@@ -10,7 +10,7 @@ import re
 import time
 import traceback
 
-from . import acceptance, arabic_fix, config, passport_viz, quality, timing
+from . import acceptance, arabic_fix, config, metrics, passport_viz, quality, timing
 from .uploads import shrink_for_ocr
 from .countries import is_arab_state
 from .textutil import has_arabic
@@ -60,6 +60,7 @@ def _fallback_mrz(images: list[bytes], hint: str | None) -> list[str] | None:
         with timing.step("mrzFallback"):
             return get_engine_by_name("tesseract-mrz").extract(images, hint).mrz_lines
     except Exception as exc:  # noqa: BLE001 - optional fallback; never fail the job because of it
+        metrics.degraded("mrz_fallback", exc)
         log.warning("MRZ fallback reader failed: %s at %s", type(exc).__name__, where(exc))
         return None
 
@@ -146,6 +147,7 @@ def _look_again(permit: dict, images: list[bytes]) -> None:
                     permit["flags"].insert(0, {"code": "low_confidence_fields", "severity": "error",
                                                "message": "Low OCR confidence for: " + field})
         except Exception as exc:  # noqa: BLE001 - a second look is a bonus; the reading stands without it
+            metrics.degraded("card_second_look", exc)
             log.warning("second look at a card field failed: %s at %s", type(exc).__name__, where(exc))
 
 
@@ -193,6 +195,7 @@ def _fill_from_second_reader(result: dict, images: list[bytes], engine_name: str
             # One reading of the page always runs; the further readings (another scale, later images) only while time is left.
             second = parse_gcc_id(read_text_lines(images, budget_seconds=budget))
     except Exception as exc:  # noqa: BLE001 - the second reader is a bonus; its absence must not break the first reading
+        metrics.degraded("card_second_reader", exc)
         log.warning("second card reader failed: %s at %s", type(exc).__name__, where(exc))
         return result
     sdoc, filled = second["document"], []
@@ -536,6 +539,7 @@ def _read_printed_fields(job: _Job, result: dict) -> None:
                 again = read_text_lines(job.images, budget_seconds=budget)
             lines = (lines or []) + (again or [])
         except Exception as exc:  # noqa: BLE001 - the MRZ reading stands; the missing fields are flagged below
+            metrics.degraded("printed_fields", exc)
             log.info("printed fields: the page could not be read again: %s", type(exc).__name__)
     printed = passport_viz.read(lines or None, doc, mrz_lines=(result.get("mrz") or {}).get("lines"))
     sources = printed.pop("_sources", None) or {}
@@ -673,6 +677,7 @@ def _read_arabic_again(images: list[bytes], printed: dict, sources: dict, region
                     if arabic_fix.supports(f, printed.get("fields", {}).get(f, ""), doc) >= 2.0:
                         todo.pop(f)
         except Exception as exc:  # noqa: BLE001 - the main reader's values stand
+            metrics.degraded("arabic_enlarged", exc)
             log.info("arabic enlarged reading skipped: %s", type(exc).__name__)
     second_budget = min(config.arabic_second_reader_seconds(), config.time_left() - 0.3)
     if todo and config.arabic_second_reader() and second_budget >= 0.5:
@@ -687,6 +692,7 @@ def _read_arabic_again(images: list[bytes], printed: dict, sources: dict, region
                     for (f, _), text in zip(items, texts):
                         _take(printed, f, _arabic_value(f, text), 0.0, "secondReader", doc)
         except Exception as exc:  # noqa: BLE001 - the main reader's values stand
+            metrics.degraded("arabic_second_reader", exc)
             log.info("arabic second reading skipped: %s", type(exc).__name__)
 
 

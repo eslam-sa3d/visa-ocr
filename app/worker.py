@@ -187,9 +187,20 @@ def main() -> None:  # pragma: no cover - started as its own process; tests call
     health_server.serve(st)
     readers.start()
     audit.event("worker_started", production=config.production(), readers=readers.count())
+    # One loop per reader process: each loop reads one document at a time, so a single loop would leave every other
+    # loaded reader idle while the queue waits.
+    loops = [threading.Thread(target=worker_loop, args=(st, ev), name=f"worker-loop-{i}", daemon=True)
+             for i in range(max(1, readers.count()))]
     try:
-        worker_loop(st, ev)
+        for t in loops:
+            t.start()
+        while any(t.is_alive() for t in loops):
+            for t in loops:
+                t.join(timeout=1.0)
     finally:
+        ev.set()
+        for t in loops:
+            t.join()
         readers.stop()
         audit.event("worker_stopped")
 

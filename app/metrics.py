@@ -33,6 +33,7 @@ _HELP = {
     "visa_ocr_uploads_refused_total": "Uploads refused before a job was queued, by reason code",
     "visa_ocr_call_seconds": "Time to answer a call that is answered at once (photo check, face comparison), by call",
     "visa_ocr_face_decisions_total": "Face comparisons answered, by decision (match, no_match, review)",
+    "visa_ocr_degraded_total": "Optional reading steps that failed and were skipped, by step and error type (accuracy may drop)",
 }
 
 
@@ -97,6 +98,11 @@ def observe(name: str, seconds: float, **labels) -> None:
                 h[0][i] += 1
         h[1] += 1
         h[2] += seconds
+
+
+def degraded(step: str, exc: BaseException) -> None:
+    """Count an optional step that failed and was skipped: a silent loss of accuracy shows on the dashboard."""
+    inc("visa_ocr_degraded_total", step=step, error=type(exc).__name__)
 
 
 class busy:
