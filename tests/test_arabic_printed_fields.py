@@ -50,7 +50,7 @@ def test_country_names_in_arabic_from_the_mrz():
     d = r.to_dict()
     assert d["issuingStateNameAr"] == "الأردن" and d["nationalityNameAr"] == "الأردن"
     assert countries.is_arab_state("JOR") and countries.is_arab_state("SAU") and not countries.is_arab_state("UTO")
-    assert countries.arabic_country_name("UTO") == "" and len(countries.ARAB_STATES) == 22
+    assert countries.arabic_country_name("ZZZ") == "" and len(countries.ARAB_STATES) == 22
 
 
 def test_an_arab_state_passport_is_read_again_in_arabic(monkeypatch):

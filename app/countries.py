@@ -373,9 +373,22 @@ ARABIC_NAMES = {
 }
 
 
+def _mrz_code(code: str) -> str:
+    return (code or "").strip("<").upper()
+
+
 def arabic_country_name(code: str) -> str:
-    """The country's name in Arabic from its MRZ code (for example JOR -> الأردن); empty when not listed."""
-    return ARABIC_NAMES.get((code or "").strip("<").upper(), "")
+    """The country's name in Arabic from its MRZ code (for example JOR -> الأردن); empty for an unknown code."""
+    from .countries_ar import NAMES_AR
+    return NAMES_AR.get(_mrz_code(code), ("", ""))[0]
+
+
+def arabic_nationality(code: str) -> str:
+    """The nationality word in Arabic from its MRZ code (JOR -> أردني), or the country's name where no such word exists
+    (UNO -> الأمم المتحدة); empty for an unknown code."""
+    from .countries_ar import NAMES_AR
+    name, word = NAMES_AR.get(_mrz_code(code), ("", ""))
+    return word or name
 
 
 def is_arab_state(code: str) -> bool:
