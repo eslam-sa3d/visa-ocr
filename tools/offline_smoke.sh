@@ -28,10 +28,13 @@ body = (f"--{b}\r\nContent-Disposition: form-data; name=\"files\"; filename=\"s.
 req = urllib.request.Request(base + "/v1/documents/extract", data=body, headers={"Content-Type": f"multipart/form-data; boundary={b}"})
 j = json.load(urllib.request.urlopen(req, context=ctx, timeout=130))    # the upload answers with the result
 assert "jobId" not in j, "the upload answered with a job id"
-print("status:", j["status"], "| engine:", (j.get("result") or {}).get("engine"), "| error:", (j.get("error") or {}).get("code"))
+t = (j.get("result") or {}).get("timings") or {}
+slow = sorted(((v, k) for k, v in t.items() if isinstance(v, (int, float)) and k != "total" and v >= 0.5), reverse=True)[:8]
+print("status:", j["status"], "| engine:", (j.get("result") or {}).get("engine"), "| error:", (j.get("error") or {}).get("code"),
+      "| seconds:", t.get("total"), "|", ", ".join(f"{k} {v:.1f}" for v, k in slow))
 raise SystemExit(0 if j["status"] == "done" else "FAIL: the document was not read offline")
 PY
-)"
+)" || { echo "$OUT"; exit 1; }
 echo "$OUT"
 # A pass needs the proof line from inside the container, not just a clean exit.
 echo "$OUT" | grep -q "^status: done" || { echo "FAIL: no finished read was reported from inside the container" >&2; exit 1; }
