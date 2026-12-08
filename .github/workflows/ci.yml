@@ -19,7 +19,7 @@ jobs:
         with: { python-version: "3.12" }
       - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng
       - run: pip install -r requirements-dev.txt
-      - run: python -m pyflakes app tools tests
+      - run: python -m pyflakes app training tools tests
       # type checking of the modules that hold the security and data decisions (see mypy.ini; widened module by module)
       - run: python -m mypy
       # static security analysis: any medium or high finding stops the build (reviewed exceptions carry a # nosec note)

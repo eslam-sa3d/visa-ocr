@@ -3,14 +3,15 @@
 Reads passports, visa stickers, ID cards, the Saudi Iqama and GCC ID cards (English and Arabic) from a photo, and returns
 the fields, the check results and whether a person must review them. Runs on your own servers with no internet access.
 
-**Status (11 Nov 2026): supervised pilot.** Accuracy has been measured on generated documents only. See
-`docs/GO_LIVE_PLAN.md` for what is still needed before automatic decisions.
+**Status: supervised pilot.** The accuracy figures come from generated documents; a first run on real images has been
+made but its values are not yet confirmed by a person (`docs/GO_LIVE_RECORD.md`). See `docs/GO_LIVE_PLAN.md` for what is
+still needed before automatic decisions.
 
 ## Quick start
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                                                   # 190 pass, 6 skipped
+pytest                                                   # the PostgreSQL tests are skipped without DATABASE_URL
 OCR_ENGINE=ensemble uvicorn app.main:app --port 8080     # then open http://127.0.0.1:8080/ui
 ```
 
@@ -41,7 +42,7 @@ Docker: release images come from `sh tools/build_release.sh <commit>` (base imag
 - `training/`: dataset building, fine-tuning, scoring, model registration, `auto_train.py` (scheduled retraining).
 - `deploy/`: systemd timer and installer for retraining.
 - `tools/`: test document generators, accuracy runs, load test, model download.
-- `tests/`: 190 tests, including ICAO specimen documents for every format.
+- `tests/`: the automated tests (about 800), including ICAO specimen documents for every format.
 
 ## API in one look
 

@@ -5,6 +5,12 @@ All accuracy figures are on generated documents, not real ones.
 
 ## 1. Speed (target: no read over 2 seconds)
 
+> **Superseded figures.** The table below measured the early CPU pair (Tesseract + RapidOCR) only. The production reader
+> now includes PaddleOCR: on real images the median is 6.3 s and 95% finish within 19.3 s (`docs/GO_LIVE_RECORD.md`), and
+> the bar proposed for sign-off is a median of 10 seconds or less on the production server
+> (`docs/ACCEPTANCE_SIGNOFF.md`, row 5). The 2-second target is not met by the production reader; the business owner
+> confirms which target applies when signing the acceptance sheet.
+
 Measured on a 2-core machine, CPU readers (Tesseract + RapidOCR), one document at a time:
 
 | Test | Setting | Median | Slowest | Fully correct | Wrongly accepted |
