@@ -38,8 +38,9 @@ no extra package, nothing fetched at run time. The landmark model is also used b
 3. **Thresholds.** The defaults (0.363, the publisher's figure, and 0.25) are not measured for this programme. Run the
    benchmark below and set `FACE_MATCH_ACCEPT` and `FACE_MATCH_REJECT`. Until both are set, production answers every
    comparison `review` with `decisionHeld: true` (the score is still given): a person decides.
-4. **Switch.** On by default; `FACE_COMPARE=0` turns it off. `/readyz` fails if either model is missing or not the
-   pinned file.
+4. **Switch.** The code's default is on, but the shipped production settings (`deploy/openshift/visa-ocr.yaml`,
+   `deploy/production/visa-ocr.env`) set `FACE_COMPARE=0`, so it stays off until points 1 to 3 are settled. Remove that
+   line to switch it on. While it is on, `/readyz` fails if either model is missing or not the pinned file.
 
 ## Measuring it: FMR, FNMR and the method (4.4 to 4.6)
 

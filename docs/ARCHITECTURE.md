@@ -19,7 +19,7 @@ flowchart LR
   Q --> W2[Worker node: N worker processes]
   W1 --> M[/Models folder, shared/]
   W2 --> M
-  A1 -. consented images and corrections .-> TS[/Training store/]
+  TS[/Training store: lines labelled on the training machine/]
   TS --> T[Training server, GPU, weekly timer]
   T -->|new model, if better| M
   R[Reviewer] -->|/ui or the portal review screen| LB
@@ -27,13 +27,13 @@ flowchart LR
 
 | Part | What it does | Code |
 |---|---|---|
-| API | Accepts uploads, validates and reduces images, creates jobs, serves results, takes reviewer corrections | `app/main.py`, `app/uploads.py`, `app/security.py` |
+| API | Accepts uploads, validates and reduces images, creates jobs, answers with the result (since 2.0.0 it takes no corrections and keeps no upload for training) | `app/main.py`, `app/uploads.py`, `app/security.py` |
 | Job store | Queue and results. PostgreSQL in production (`DATABASE_URL`); SQLite or memory for one machine | `app/pgstore.py`, `app/jobs.py` |
 | Worker | Claims a job, runs the reading pipeline, writes the result | `app/worker.py`, `app/pipeline.py` |
 | Readers (engines) | Find and read the text | `app/engines/` |
 | Parsers and rules | Turn text into fields, verify check digits, decide review | `app/mrz.py`, `app/visual_zone.py`, `app/gcc_ids.py`, `app/validation.py`, `app/review.py` |
 | Model registry | Lists models with checksums; one active model per task and language | `app/model_registry.py`, `models/manifest.json` |
-| Training store | Images and corrections, only with applicant consent | `app/training_store.py` |
+| Training store | Lines labelled on the training machine; what versions before 2.0.0 saved is deleted after 30 days | `app/training_store.py` |
 | Retraining | Scheduled fine-tune, scoring and gated switch | `training/auto_train.py`, `deploy/` |
 
 ## 2. How one read works
@@ -94,7 +94,7 @@ so it does not benefit from retraining.
 | Uploaded images | Queue row | Until the job finishes |
 | Result (personal data) | Job store | `JOB_TTL_MINUTES`, default 60 |
 | Raw text lines | In the result only when `INCLUDE_TEXT_LINES=1` | Same as the result |
-| Consented images and corrections | Training store, owner-only files | `TRAINING_RETENTION_DAYS`, default 30 |
+| Images and corrections saved by versions before 2.0.0 (the API saves none now) | Training store, owner-only files | `TRAINING_RETENTION_DAYS`, default 30 |
 | Line crops and labels for a training run | Training work folder, owner-only | Deleted when the run ends |
 | Logs | Standard output | No images, no field values |
 
@@ -111,9 +111,12 @@ Scale by adding worker processes. One worker reads one document at a time and us
 
 ## 7. Known limits
 
-- Accuracy is measured on generated documents only. Real-specimen results do not exist yet.
+- The accuracy figures come from generated documents. A first run on 432 real images (`docs/GO_LIVE_RECORD.md`) gave 258 of 286
+  passports and visas passing every check digit and 75 accepted without review, but its values have not yet been
+  confirmed by a person, so real-specimen accuracy is not yet proven.
 - US driving licences and state IDs (no MRZ) and old non-standard EU cards are not supported.
 - Kuwait, Qatar, Bahrain and UAE card layouts are assumptions until real cards are tested.
-- Not load-tested beyond a few parallel uploads.
+- Load-tested on generated documents only (2 and 4 core machines, up to 16 clients: `docs/SERVER_SIZING.md`); no load test on
+  the target cluster yet.
 - The real fine-tuning step has not run on a GPU with production weights.
 - The rate limiter counts per API process, in memory. Behind a load balancer the effective limit is per node.

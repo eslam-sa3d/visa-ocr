@@ -6,7 +6,7 @@
 | Saudi national ID | Parsed by the same label rules, **not tested** | no specimen |
 | Iqama / ID back side | Not supported | no specimen |
 | UAE Emirates ID, Kuwait civil ID, Qatar ID, Bahrain CPR | **Recognised from the ID number only** (`app/gcc_ids.py`: Luhn for UAE, birth date and weak check for Kuwait, structure for Qatar and Bahrain). Always `needsReview`, flag `gcc_layout_unverified`. Layouts not tested | no specimens |
-| Oman ID | **Not supported** (no public number structure) | no specimens |
+| Oman resident or identity card (front) | **Civil number only**, read from the printed text (`app/permits.py`, `oman_resident_card`); the number has no public check structure, so nothing proves it. Always `needsReview` | sample images only, values not yet checked by a person |
 | UAE/Qatar IDs with an MRZ on the back | Work through the MRZ path | none |
 
 Every visual-zone result is returned with `needsReview: true` until accuracy is measured on real cards
