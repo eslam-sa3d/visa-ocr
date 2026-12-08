@@ -58,8 +58,9 @@ curl.exe -sk https://localhost:8443/readyz
 - For a test without TLS certificates, use `-e PRODUCTION=0 -e ALLOW_ANONYMOUS=1` instead of the env file. Never on a
   shared machine.
 
-The service is ready when `/readyz` answers `"status":"ready"` with the number of readers (one per CPU it is given, each
-counted at 1.6 GB plus 0.6 GB for the service). The first start loads every model and can take a minute or two.
+The service is ready when `/readyz` answers `"status":"ready"`. Sent with a key that may list models (role `admin` or `full`),
+it also gives the number of readers (one per CPU it is given, each counted at 1.6 GB plus 0.6 GB for the service); without a
+key it gives the status alone. The first start loads every model and can take a minute or two.
 
 ### Timing the image on your machine
 

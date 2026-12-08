@@ -603,7 +603,7 @@
     },
     "/readyz": {
       "get": {
-        "description": "Ready when the job store works and every active OCR model is present and unchanged.",
+        "description": "Ready when the job store works and every active OCR model is present and unchanged.\nWithout an API key that may list models the answer is the status alone; the reasons are in the service log.",
         "operationId": "readyz_readyz_get",
         "responses": {
           "200": {

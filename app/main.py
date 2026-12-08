@@ -214,9 +214,36 @@ def _model_problems() -> list[str]:
         return list(out)
 
 
+_not_ready_logged = {"text": ""}
+
+
+def _log_not_ready(text: str) -> None:
+    """The reasons for a 503 go to the service log, once per change (a probe asks every few seconds); "" = ready again."""
+    if text != _not_ready_logged["text"]:
+        _not_ready_logged["text"] = text
+        if text:
+            log.warning("not ready: %s", text)
+
+
+def _readiness_detail_allowed(request: Request) -> bool:
+    """True for a caller whose API key may list models (the permission /v1/models asks for). Everyone else, with no key, a wrong
+    key or a key without that permission, gets the status alone: model ids, refusal text, reader count and warnings are for
+    operators. A key sent is checked by security.authenticate, which audits and throttles a wrong one; the caller still gets the
+    anonymous answer, never a 401 or 429. With no keys configured /v1/models is open as well, so the details are too."""
+    try:
+        if security.auth_enabled():
+            if not (request.headers.get("X-API-Key") or request.headers.get("Authorization", "").lower().startswith("bearer ")):
+                return False        # no key sent: nothing to check and nothing to audit (health checks ask without one)
+            security.authenticate(request)
+    except (HTTPException, RuntimeError):      # a wrong, expired or throttled key; or an unusable key file: the status code stays
+        return False
+    return "models" in security.PERMISSIONS.get(getattr(request.state, "role", "full"), ())
+
+
 @app.get("/readyz")
-def readyz() -> dict:
-    """Ready when the job store works and every active OCR model is present and unchanged."""
+def readyz(request: Request) -> dict:
+    """Ready when the job store works and every active OCR model is present and unchanged.
+    Without an API key that may list models the answer is the status alone; the reasons are in the service log."""
     problems: list[str] = []
     try:
         getattr(store, "ping", store.count)()      # a cheap check: this route is open to anonymous callers
@@ -241,13 +268,18 @@ def readyz() -> dict:
     if config.face_compare_enabled():
         problems += [f"face {k} model {v}" for k, v in faces.items() if v != "ready"]
     if problems:
-        raise HTTPException(503, {"code": "not_ready", "message": "; ".join(problems)})
+        text = "; ".join(problems)
+        _log_not_ready(text)
+        raise HTTPException(503, {"code": "not_ready", "message": text if _readiness_detail_allowed(request) else "The service is not ready"})
+    _log_not_ready("")
     # The service cannot see whether its volumes are encrypted. The operator confirms it; until then every readiness answer
     # carries the reminder (identity documents and results are written to these places in plain form).
     # With DATA_KEY_FILE the service encrypts what it stores itself (app/crypto.py) and no reminder is needed.
     if (training.enabled or config.job_db_path() or config.database_url()) and not (crypto.enabled() or config.storage_encrypted()):
         warnings.append("stored personal data is not encrypted: set DATA_KEY_FILE so the service encrypts it, or put the job "
                         "database and the training store on encrypted volumes and set DATA_AT_REST_ENCRYPTED=1")
+    if not _readiness_detail_allowed(request):
+        return {"status": "ready"}
     out = {"status": "ready", "authEnabled": security.auth_enabled(), "readers": readers.count(), "faceModels": faces}
     if warnings:
         out["warnings"] = warnings
@@ -326,10 +358,12 @@ def _decode_slots() -> asyncio.Semaphore:
 
 
 async def _upload_images(data: bytes, claimed_type: str | None, first_page_only: bool = False) -> list[bytes]:
-    """The image(s) in one uploaded file. A JPEG or PNG is itself. A PDF is checked by the malware scanner as it came, then
-    drawn page by page in a separate, limited process (app/pdf.py); the PDF itself goes no further. Every page image then
-    passes validate_image like any upload. Raises UploadError."""
+    """The image(s) in one uploaded file. Every upload, image or PDF, is checked by the malware scanner as it came, before
+    anything opens it (only when a scanner is configured). A JPEG, PNG or WebP is itself. A PDF is drawn page by page in a
+    separate, limited process (app/pdf.py); the PDF itself goes no further. Every page image then passes validate_image like
+    any upload. Raises UploadError."""
     if not pdf.is_pdf(data):
+        await run_in_threadpool(scan_for_malware, data)         # the image as uploaded, before Pillow opens it
         validate_image(data, claimed_type)
         return [data]
     if len(data) > config.max_bytes():
@@ -433,14 +467,11 @@ async def extract(
         images: list[bytes] = []
         for f in files:
             data = await f.read(config.max_bytes() + 1)
-            was_pdf = pdf.is_pdf(data)
-            pages = await _upload_images(data, f.content_type)    # a PDF becomes one image per page
+            pages = await _upload_images(data, f.content_type)    # scanned there; a PDF becomes one image per page
             if len(images) + len(pages) > config.max_files():
                 raise HTTPException(422, {"code": "bad_file_count",
                                           "message": f"Send at most {config.max_files()} images in total (each PDF page counts as one)"})
             for page in pages:
-                if not was_pdf:
-                    await run_in_threadpool(scan_for_malware, page)    # only when UPLOAD_SCAN_COMMAND is set
                 async with _decode_slots():        # decode and resize off the event loop
                     images.append(await run_in_threadpool(shrink_for_ocr, page))   # queue, readers and training store get this image
         if config.refuse_unclear_at_upload():

@@ -9,8 +9,8 @@ WHAT THIS IS
 BEFORE YOU START
   [ ] Linux server, Intel/AMD 64-bit, Docker with the compose plugin. The service sizes itself to its container:
       one reader for each CPU core, as long as each has about 2 GB RAM (6 cores and 18 GB -> 6 readers). Measured on a
-      2-core test machine with generated documents: about 17 documents a minute for each core. GET /readyz shows the
-      number of readers chosen.
+      2-core test machine with generated documents: about 17 documents a minute for each core. GET /readyz with the ops key
+      shows the number of readers chosen.
   [ ] The server does NOT need internet access.
   [ ] Only the portal's servers should be able to reach this service. Do not expose it to the internet.
   [ ] A TLS certificate and key for the service's host name, from your organisation's CA.
@@ -59,10 +59,11 @@ BEFORE YOU START
 
 5. CHECK IT WORKS
      curl --cacert <your CA> https://<host>/healthz                         -> {"status":"ok"}
-     curl --cacert <your CA> https://<host>/readyz                          -> {"status":"ready","authEnabled":true}
+     curl --cacert <your CA> https://<host>/readyz                          -> {"status":"ready"}   (no key: the status only)
    Keys are read from a private header file, so they never appear on a command line (other accounts can see those):
      umask 077; read -rs K; printf 'X-API-Key: %s\n' "$K" > ops.hdr; read -rs K; printf 'X-API-Key: %s\n' "$K" > portal.hdr; unset K
      curl --cacert <your CA> -H @ops.hdr https://<host>/v1/models          -> the models, each "verified"
+     curl --cacert <your CA> -H @ops.hdr https://<host>/readyz             -> also authEnabled, readers, faceModels, warnings
    Upload a test image with the portal key: the answer (200) holds the result; there is no job id and nothing to call
    after it:
      curl --cacert <your CA> -H @portal.hdr -F "files=@passport.jpg" https://<host>/v1/documents/extract
@@ -84,12 +85,14 @@ BEFORE YOU START
    It prints, for each number of clients uploading at once: documents read a minute, the median wait and the wait 95 in
    100 uploads stay within. "per minute" stops rising at the service's capacity. Size the servers so that the expected
    uploads a minute at peak are about 60% of it (docs/SERVER_SIZING.md in docs.tar.gz has the arithmetic). GET /readyz
-   shows how many readers each container started. Every figure known so far is from a 2-core test machine and a laptop.
+   with the ops key shows how many readers each container started. Every figure known so far is from a 2-core test machine and a laptop.
 
 7. OPERATE
    Logs      docker logs visa-ocr            application log; holds no document data
              /var/log/visa-ocr/audit.log     security events, one JSON line each: send to your SIEM
-   Health    /healthz for liveness, /readyz for readiness (both need no key)
+   Health    /healthz for liveness, /readyz for readiness (both need no key; /readyz
+             gives the reasons for a 503, the readers and the warnings only to a key that may list models, such as ops;
+             anyone else gets the status, and the reasons are written to docker logs)
    Data      Results are deleted after 60 minutes and are encrypted while stored.
    Training  The service keeps no uploaded image for training (2.0.0 removed consent_training and corrections).
              /data/training only holds what an earlier version saved, deleted after TRAINING_RETENTION_DAYS (30).

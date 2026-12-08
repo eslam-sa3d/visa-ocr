@@ -11,7 +11,14 @@ import os
 import stat
 
 
+class _FromEnv(str):
+    """A key taken from the environment. argparse passes a string default through `type`, so this marks the default as the key
+    itself, not the name of a file: read_file hands it back unread, and it can never reach an error message as a "path"."""
+
+
 def read_file(path: str) -> str:
+    if isinstance(path, _FromEnv):
+        return str(path)
     try:
         st = os.stat(path)
         if os.name != "nt" and st.st_mode & (stat.S_IRWXG | stat.S_IRWXO):     # Windows: no mode bits; access is the ACL's
@@ -27,6 +34,7 @@ def read_file(path: str) -> str:
 
 def add(ap: argparse.ArgumentParser, option: str = "--key-file", dest: str = "key", env: str = "VISA_OCR_API_KEY") -> None:
     ap.allow_abbrev = False          # "--key <value>" must not be taken as a short form of --key-file
-    ap.add_argument(option, dest=dest, type=read_file, default=os.environ.get(env) or None, metavar="PATH",
+    value = os.environ.get(env)
+    ap.add_argument(option, dest=dest, type=read_file, default=_FromEnv(value) if value else None, metavar="PATH",
                     help=f"file holding the API key, readable only by you (default: ${env}). The key itself is never "
                          "taken on the command line, where other accounts and the shell history can see it")

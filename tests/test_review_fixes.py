@@ -941,6 +941,40 @@ def test_a_file_manager_looking_at_a_model_folder_does_not_break_its_checksum(tm
     assert reg.status(m) == "mismatch"
 
 
+def _folder(root: Path, files: dict) -> Path:
+    root.mkdir(parents=True)
+    for name, data in files.items():
+        (root / name).write_bytes(data)
+    return root
+
+
+def test_model_folder_digest_cannot_be_kept_by_moving_bytes_between_files(tmp_path):
+    """F11: names and contents were fed to the hash with no separator, so a different layout of the same bytes had the
+    same digest (a cut-off config with its tail moved into a new file)."""
+    whole = _folder(tmp_path / "whole", {"inference.yml": b"head: 1\nzzcharacter_dict: [a, b]\n"})
+    split = _folder(tmp_path / "split", {"inference.yml": b"head: 1\n", "zz": b"character_dict: [a, b]\n"})
+    cut = _folder(tmp_path / "cut", {"a": b"x", "b": b"Q"})
+    joined = _folder(tmp_path / "joined", {"a": b"xbQ"})
+    shifted = _folder(tmp_path / "shifted", {"ab": b"c"})
+    plain = _folder(tmp_path / "plain", {"a": b"bc"})
+    assert len({dir_sha256(whole), dir_sha256(split)}) == 2
+    assert len({dir_sha256(cut), dir_sha256(joined)}) == 2          # "a"+"x"+"b"+"Q" and "a"+"xbQ" were the same stream
+    assert len({dir_sha256(shifted), dir_sha256(plain)}) == 2       # the name and content boundary moved
+    assert dir_sha256(whole) == dir_sha256(whole)                    # and it is still stable
+
+
+def test_desktop_file_names_are_left_out_of_the_digest_at_the_top_of_a_model_folder_only(tmp_path):
+    """F11: .DS_Store, Thumbs.db and desktop.ini were skipped wherever they were, so a file of that name could be added or
+    changed in a sub-folder without the checksum noticing."""
+    base = dir_sha256(_folder(tmp_path / "m", {"inference.yml": b"x"}))
+    for name in (".DS_Store", "Thumbs.db", "desktop.ini"):
+        (tmp_path / "m" / name).write_bytes(b"finder was here")
+        assert dir_sha256(tmp_path / "m") == base                    # top level: still ignored
+    (tmp_path / "m" / "sub").mkdir()
+    (tmp_path / "m" / "sub" / ".DS_Store").write_bytes(b"not a desktop file's business")
+    assert dir_sha256(tmp_path / "m") != base                        # further down: counted
+
+
 def test_auto_engine_reads_with_the_other_pair_when_paddleocr_breaks(monkeypatch, caplog):
     """Found by the first container run: PaddleOCR was installed with its models but could not start, and the job failed
     although Tesseract and RapidOCR were ready."""

@@ -12,7 +12,7 @@ servers before buying to the last core.
 - **It sizes itself.** At start-up the service reads the processor and memory limits of its container and starts one
   reader for each core, as long as each has 1.6 GB of memory after 0.6 GB kept for the service (`READER_MEMORY_GB`).
   So 2 CPU / 4 GB starts 2 readers and 4 CPU / 8 GB starts 4: the service uses every core of the specified servers and
-  sets no lower limit of its own. `GET /readyz` shows the number. `READER_PROCESSES` forces a number.
+  sets no lower limit of its own. `GET /readyz` shows the number to a key that may list models (role `admin` or `full`). `READER_PROCESSES` forces a number.
 - **A reader reads one document at a time.** Each reader is a separate process with its own copy of the models.
 - **Cores decide capacity, not memory.** A reader uses about 1 GB at rest and up to 1.6 GB while reading (peak 1.58 GB measured on 8 Dec 2026 over 16 documents, largest 12 MP photos).
 - **Uploads beyond capacity wait.** 32 uploads may wait for each reader (`MAX_PENDING_JOBS`); beyond that the service
