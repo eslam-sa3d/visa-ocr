@@ -45,5 +45,5 @@ if __name__ == "__main__":
             for k in range(n) for v in ("clean", "rot+4", "blur", "noise")]
     with Pool(2) as p:
         res = p.map(job, jobs, chunksize=1)
-    Path(sys.argv[2] if len(sys.argv) > 2 else "e2e_results.json").write_text(json.dumps(res, default=str))
+    Path(sys.argv[2] if len(sys.argv) > 2 else "e2e_results.json").write_text(json.dumps(res, default=str), encoding="utf-8")
     print(len(res), "done")

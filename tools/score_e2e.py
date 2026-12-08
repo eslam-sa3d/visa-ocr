@@ -1,6 +1,6 @@
 """Summarise tools/e2e_accuracy.py output: python tools/score_e2e.py res.json"""
 import json, sys, collections
-R = json.load(open(sys.argv[1]))
+R = json.load(open(sys.argv[1], encoding="utf-8"))
 def cls(r):
     if r["status"] != "done": return "not_read"
     if not r["wrong"]: return "correct_auto" if not r["needsReview"] else "correct_review"

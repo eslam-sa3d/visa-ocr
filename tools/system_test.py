@@ -471,7 +471,7 @@ def main() -> None:
     n = {s: sum(1 for r in RESULTS if r["status"] == s) for s in ("PASS", "FAIL", "SKIP")}
     print(f"\n{n['PASS']} passed, {n['FAIL']} failed, {n['SKIP']} skipped")
     if a.json:
-        Path(a.json).write_text(json.dumps(RESULTS, indent=1))
+        Path(a.json).write_text(json.dumps(RESULTS, indent=1), encoding="utf-8")
     sys.exit(1 if n["FAIL"] else 0)
 
 

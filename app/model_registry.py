@@ -30,6 +30,7 @@ import hashlib
 import hmac
 import json
 import os
+import sys
 import re
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
@@ -300,13 +301,25 @@ class Registry:
     def locked(self):
         """One writer at a time: read, change and save the manifest inside this block."""
         self.base.mkdir(parents=True, exist_ok=True)
-        with open(self.base / "manifest.lock", "w") as fh:
-            try:
-                import fcntl  # noqa: WPS433 - not on Windows; there the lock is skipped
+        with open(self.base / "manifest.lock", "a+b") as fh:
+            if sys.platform == "win32":                           # pragma: no cover - Windows: lock the file's first byte
+                import msvcrt
+                fh.seek(0)
+                while True:
+                    try:
+                        msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)   # retries for 10 s, then raises
+                        break
+                    except OSError:
+                        continue
+                try:
+                    yield
+                finally:
+                    fh.seek(0)
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
                 fcntl.flock(fh, fcntl.LOCK_EX)
-            except ImportError:  # pragma: no cover
-                pass
-            yield
+                yield
 
     def active(self, task: str, lang: str, engine: str = "") -> ModelInfo | None:
         """The model in use for a task and language, for one inference engine ("" or "paddle": PaddlePaddle's own)."""

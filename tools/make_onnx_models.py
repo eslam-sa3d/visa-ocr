@@ -37,7 +37,7 @@ def convert(src: Path, out: Path, opset: int) -> None:
     out.mkdir(parents=True, exist_ok=True)
     cmd = [converter(), "--paddle2onnx", "--paddle_model_dir", str(src), "--onnx_model_dir", str(out),
            "--opset_version", str(opset)]
-    done = subprocess.run(cmd, capture_output=True, text=True)
+    done = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if done.returncode != 0 or not (out / "inference.onnx").exists():
         tail = (done.stderr or done.stdout or "").strip().splitlines()[-5:]
         raise SystemExit(f"conversion of {src.name} failed:\n" + "\n".join(tail)

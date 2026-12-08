@@ -72,11 +72,11 @@ def main() -> int:
         out.append(line)
 
     try:
-        commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
+        commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                                 cwd=Path(__file__).parent).stdout.strip()
     except Exception:  # noqa: BLE001
         commit = ""
-    version = (Path(__file__).resolve().parent.parent / "VERSION").read_text().strip()
+    version = (Path(__file__).resolve().parent.parent / "VERSION").read_text(encoding="utf-8").strip()
     say(f"TrueZone go-live check, version {version} {commit}, {time.strftime('%Y-%m-%d %H:%M')}, {os.cpu_count()} cores")
     say(f"settings: deadline {config.response_deadline_seconds():.0f} s, printed fields {config.printed_fields_scope()}, "
         f"strip first {config.strip_first()}, face compare {config.face_compare_enabled()}")

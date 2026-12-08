@@ -24,7 +24,7 @@ class UploadError(HTTPException):
 
     def __init__(self, status: int, code: str, message: str) -> None:
         from .messages_ar import UPLOAD
-        detail = {"code": code, "message": message}
+        detail: dict[str, object] = {"code": code, "message": message}
         if code in UPLOAD:
             detail["messages"] = {"en": message, "ar": UPLOAD[code]}
         super().__init__(status_code=status, detail=detail)
@@ -138,7 +138,7 @@ def _scan_command(data: bytes) -> str:
             fh.write(data)
         os.chmod(path, 0o640)                      # the scanner reads it through the group; no other account can
         try:
-            code = subprocess.run([*shlex.split(config.upload_scan_command()), path], capture_output=True,
+            code = subprocess.run([*shlex.split(config.upload_scan_command(), posix=os.name != "nt"), path], capture_output=True,
                                   timeout=config.upload_scan_seconds()).returncode
         except (OSError, subprocess.SubprocessError) as exc:
             return f"command:{type(exc).__name__}"

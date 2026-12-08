@@ -24,10 +24,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import card_gaps  # noqa: E402
-from app import config, pipeline, timing  # noqa: E402
+from app import config, pipeline  # noqa: E402
 from app.engines import get_engine  # noqa: E402
 from app.review import Applicant  # noqa: E402
-from app.uploads import shrink_for_ocr  # noqa: E402
 from go_live_check import _empty_fields, _images  # noqa: E402
 
 card_gaps._LABEL = card_gaps.re.compile(card_gaps._LABEL.pattern + "|" + "|".join([

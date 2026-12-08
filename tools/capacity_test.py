@@ -82,6 +82,8 @@ def main() -> int:
     ap.add_argument("--insecure", action="store_true")
     ap.add_argument("--json", type=Path)
     ap.add_argument("--deadline", type=float, default=5.0, help="seconds an answer must come within (RESPONSE_DEADLINE_SECONDS)")
+    ap.add_argument("--require-all", action="store_true",
+                    help="exit 1 unless every upload at every level was answered within the deadline and none was busy or failed")
     a = ap.parse_args()
     a.url = a.url.rstrip("/")
     if a.insecure:
@@ -111,6 +113,11 @@ def main() -> int:
     if a.json:
         a.json.write_text(json.dumps({"url": a.url, "readers": ready.get("readers"), "images": len(images), "levels": rows,
                                       "capacityPerMinute": best}, indent=2), encoding="utf-8")
+    if a.require_all:
+        short = [r for r in rows if r["withinDeadline"] < r["uploads"] or r["busy"] or r["other"]]
+        if short:
+            print("not every upload was answered in time: " + ", ".join(f"{r['clients']} clients" for r in short))
+            return 1
     return 0
 
 

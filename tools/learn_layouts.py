@@ -158,7 +158,7 @@ def main() -> int:
         layouts.setdefault(state, entry)
     a.out.write_text(json.dumps(layouts, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print("\n".join(report))
-    print(f"\npassports measured from their MRZ per state: " + ", ".join(f"{s} {n}" for s, n in sorted(framed.items())))
+    print("\npassports measured from their MRZ per state: " + ", ".join(f"{s} {n}" for s, n in sorted(framed.items())))
     if WHY:
         print("passports that gave no positions: " + ", ".join(f"{k} {v}" for k, v in WHY.most_common()))
     print(f"layouts for {len(layouts) - 1} states written to {a.out}")

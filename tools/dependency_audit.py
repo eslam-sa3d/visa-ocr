@@ -67,7 +67,7 @@ def main() -> None:
     if a.check:
         report = a.out.with_suffix(".audit.json")
         run = subprocess.run([sys.executable, "-m", "pip_audit", "-r", str(a.lock), "--require-hashes", "--disable-pip",
-                              "-f", "json", "-o", str(report)], capture_output=True, text=True)
+                              "-f", "json", "-o", str(report)], capture_output=True, text=True, encoding="utf-8", errors="replace")
         if not report.exists():
             sys.exit("the vulnerability check did not run: " + (run.stderr.strip().splitlines() or ["pip-audit is not installed"])[-1])
         deps = json.loads(report.read_text(encoding="utf-8")).get("dependencies", [])

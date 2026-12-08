@@ -202,7 +202,7 @@ def main() -> None:
         print("soak:", json.dumps(s), flush=True)
 
     if a.json:
-        Path(a.json).write_text(json.dumps(report, indent=1))
+        Path(a.json).write_text(json.dumps(report, indent=1), encoding="utf-8")
     bad = sum(v.get("outcomes", {}).get("WRONG", 0) for v in report.values() if isinstance(v, dict))
     sys.exit(1 if bad else 0)
 

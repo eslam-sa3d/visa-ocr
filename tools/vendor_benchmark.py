@@ -273,7 +273,7 @@ class Google(Service):
         tok = os.environ.get("GOOGLE_ACCESS_TOKEN")
         if tok:
             return tok
-        return subprocess.run(["gcloud", "auth", "print-access-token"], capture_output=True, text=True,
+        return subprocess.run(["gcloud", "auth", "print-access-token"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                               check=True).stdout.strip()
 
     def read(self, path):
@@ -301,9 +301,8 @@ class Aws(Service):
     name = "aws"
 
     def ready(self):
-        try:
-            import boto3  # noqa: F401
-        except ImportError:
+        import importlib.util
+        if importlib.util.find_spec("boto3") is None:
             return "pip install boto3, and AWS credentials"
         return ""
 
@@ -394,7 +393,7 @@ class Command(Service):
         return "" if self.cmd else "a program to run"
 
     def read(self, path):
-        done = subprocess.run([*self.cmd, str(path)], capture_output=True, text=True, timeout=120)
+        done = subprocess.run([*self.cmd, str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
         body = json.loads(done.stdout or "{}")
         return {f: body.get(f) for f in [*FIELDS, "mrz"]}, body
 

@@ -58,3 +58,83 @@ jobs:
           image: visa-ocr:ci
           format: spdx-json
           output-file: sbom.spdx.json
+
+  portable:
+    # The service from source on Windows, Linux and macOS: the test suite, then the service itself answering uploads of
+    # generated documents (passports, visas, ID cards) within the 20 s limit.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "0"          # the code must not rely on UTF-8 mode: Windows' default code page stays in force
+      PRODUCTION: "0"
+      ALLOW_ANONYMOUS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: tesseract (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng
+      - name: tesseract (macOS)
+        if: runner.os == 'macOS'
+        run: brew install tesseract tesseract-lang
+      - name: tesseract (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          choco install tesseract -y --no-progress
+          curl -sSL -o "/c/Program Files/Tesseract-OCR/tessdata/ara.traineddata" https://github.com/tesseract-ocr/tessdata_fast/raw/main/ara.traineddata
+          echo "C:\\Program Files\\Tesseract-OCR" >> "$GITHUB_PATH"
+      - run: python -m pip install -r requirements-dev.txt
+      - run: tesseract --version
+      - run: python tools/fetch_models.py
+      - run: python -m pytest -q -p no:cacheprovider
+      - name: the service answers uploads
+        run: |
+          python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > service.log 2>&1 &
+          for i in $(seq 1 90); do curl -fsS http://127.0.0.1:8000/readyz && break; sleep 4; done
+          echo
+          python tools/capacity_test.py --url http://127.0.0.1:8000 --images scenarios/images --levels 1,2 --deadline 20 --require-all
+      - name: service log
+        if: always()
+        run: tail -80 service.log || true
+
+  image-timing:
+    # The full release image on a real x86-64 Linux machine (no emulation), held to the two server sizes: 2 CPU / 4 GB and
+    # 4 CPU / 8 GB. Every upload must be answered within 20 s.
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python -m pip install -r requirements.txt requests
+      - run: python tools/fetch_models.py
+      - name: build
+        run: |
+          docker pull python:3.12-slim
+          BASE="$(docker image inspect python:3.12-slim --format '{{index .RepoDigests 0}}')"
+          docker build --build-arg BASE_IMAGE="$BASE" -t visa-ocr:timing .
+      - run: nproc && free -g
+      - name: 2 CPU / 4 GB
+        run: |
+          docker run -d --name t2 --cpus 2 --memory 4g -p 8443:8443 -e PRODUCTION=0 -e ALLOW_ANONYMOUS=1 visa-ocr:timing
+          for i in $(seq 1 60); do curl -sk https://localhost:8443/readyz | grep -q '"status":"ready"' && break; sleep 5; done
+          curl -sk https://localhost:8443/readyz; echo
+          python tools/capacity_test.py --url https://localhost:8443 --insecure --images scenarios/images --levels 1,2 --deadline 20 --require-all
+          docker stats --no-stream t2
+          docker rm -f t2
+      - name: 4 CPU / 8 GB
+        run: |
+          docker run -d --name t4 --cpus 4 --memory 8g -p 8443:8443 -e PRODUCTION=0 -e ALLOW_ANONYMOUS=1 visa-ocr:timing
+          for i in $(seq 1 60); do curl -sk https://localhost:8443/readyz | grep -q '"status":"ready"' && break; sleep 5; done
+          curl -sk https://localhost:8443/readyz; echo
+          python tools/capacity_test.py --url https://localhost:8443 --insecure --images scenarios/images --levels 1,2,4 --deadline 20 --require-all
+          docker stats --no-stream t4
+          docker rm -f t4

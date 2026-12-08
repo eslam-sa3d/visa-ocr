@@ -110,7 +110,7 @@ def main() -> int:
         env_add, what = SETTINGS[name]
         env = {**os.environ, **env_add}
         cmd = [sys.executable, str(Path(__file__).resolve()), str(a.folder), "--child", *sample]
-        out = subprocess.run(cmd, env=env, capture_output=True, text=True, cwd=ROOT)       # noqa: S603
+        out = subprocess.run(cmd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=ROOT)       # noqa: S603
         rows = [json.loads(x) for x in out.stdout.splitlines() if x.startswith("{\"seconds\"")]
         if not rows:
             print(f"{name:<18} failed: {out.stderr.strip().splitlines()[-1] if out.stderr.strip() else 'no output'}")

@@ -113,7 +113,7 @@ for sid, label, country, kind, lines in SPEC:
         "id": sid, "label": label, "country": country, "kind": kind,
         "synthetic": True, "lines": lines, "expected": parsed.to_dict(),
     })
-(SAMPLES / "mrz_samples.json").write_text(json.dumps(samples, indent=2, ensure_ascii=False) + "\n")
+(SAMPLES / "mrz_samples.json").write_text(json.dumps(samples, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 by_id = {s["id"]: s for s in samples}
 
 
@@ -148,7 +148,7 @@ def run_job(lines, hint="passport"):
 
 def save(name, obj):
     text = obj if isinstance(obj, str) else json.dumps(obj, indent=2, ensure_ascii=False)
-    (API / name).write_text(text.rstrip("\n") + "\n")
+    (API / name).write_text(text.rstrip("\n") + "\n", encoding="utf-8")
     return text
 
 
@@ -224,5 +224,5 @@ md.append("")
 for s in samples:
     md.append(f"**{s['id']}**\n")
     md.append(block("", "\n".join(s["lines"])))
-(DOCS / "API_EXAMPLES.md").write_text("\n".join(md))
+(DOCS / "API_EXAMPLES.md").write_text("\n".join(md), encoding="utf-8")
 print("samples:", len(samples), "| api examples:", len(ex))

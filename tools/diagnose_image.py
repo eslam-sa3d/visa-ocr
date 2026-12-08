@@ -195,7 +195,7 @@ def _choose_on_mac() -> str | None:
         return None
     script = 'POSIX path of (choose file with prompt "Choose the document image to diagnose" of type {"public.image", "com.adobe.pdf"})'
     try:
-        out = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=600)  # noqa: S603,S607
+        out = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)  # noqa: S603,S607
     except (OSError, subprocess.TimeoutExpired):
         return None
     return out.stdout.strip() or None
