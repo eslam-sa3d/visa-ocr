@@ -115,7 +115,9 @@ def _strip_answer(images, doc_type_hint):
         upload is answered now (RESPONSE_DEADLINE_SECONDS) with what the strip has: a reading with a failing check digit
         goes to a person, and no MRZ at all is answered as not found, with the retake advice."""
         missed(why)
-        if config.time_left() >= config.page_read_seconds():
+        from .paddle_ocr import rows_saw_mrz
+        no_mrz_at_all = not held and not rows_saw_mrz()
+        if config.time_left() >= config.page_read_seconds() and not (no_mrz_at_all and doc_type_hint != "passport"):
             return None
         if not held and doc_type_hint != "passport":
             # no MRZ, and the page may be a card front (the documents endpoint takes cards too): its printed text is read

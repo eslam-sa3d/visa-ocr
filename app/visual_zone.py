@@ -649,9 +649,25 @@ def _packed_date(digits: str) -> tuple[str, str] | None:
     return found.pop() if len(found) == 1 else None
 
 
+_LOOK_ALIKE_DIGITS = str.maketrans({"O": "0", "o": "0", "D": "0", "Q": "0", "U": "0", "I": "1", "l": "1", "i": "1",
+                                     "|": "1", "L": "1", "T": "1", "Z": "2", "z": "2", "S": "5", "s": "5", "B": "8",
+                                     "G": "6", "b": "6", "g": "9", "q": "9", "A": "4"})
+_DATE_SHAPED = re.compile(r"(?<![0-9A-Za-z|])(?:[0-9A-Za-z|]{4}[/\-.][0-9A-Za-z|]{1,2}[/\-.][0-9A-Za-z|]{1,2}"
+                          r"|[0-9A-Za-z|]{1,2}[/\-.][0-9A-Za-z|]{1,2}[/\-.][0-9A-Za-z|]{4})(?![0-9A-Za-z|])")
+
+
+def _digits_set_right(text: str) -> str:
+    """Letters read in place of digits inside a token shaped like a date (2O28/O4/I2 is 2028/04/12): the date line of a
+    Bahrain identity card is often read with letters in it. Only a token with at least five real digits is touched."""
+    def fix(m):
+        token = m.group(0)
+        return token.translate(_LOOK_ALIKE_DIGITS) if sum(c.isdigit() for c in token) >= 5 else token
+    return _DATE_SHAPED.sub(fix, text)
+
+
 def _line_dates(text: str) -> list[tuple[int, tuple[str, str]]]:
     """The dates in one printed line, with where each starts: two dates often share a line on a Saudi residence card."""
-    t = to_ascii_digits(normalize_arabic(text))
+    t = _digits_set_right(to_ascii_digits(normalize_arabic(text)))
     out = []
     for m in _LINE_DATE.finditer(t):
         if m[1]:

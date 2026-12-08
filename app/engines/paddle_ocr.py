@@ -645,6 +645,7 @@ class PaddleOcrEngine:
         from ..mrz import check_score
         from .mrz_band import find_bands
         _STRIP_PAGE.set(None)
+        _ROWS_SAW_MRZ.set(False)
         with timing.step("paddle.mrzRowsFound"):
             best = self._mrz_rows_by_detector(images)
         best_score = check_score(best[0]) if best[0] else (-2, False)
@@ -736,6 +737,8 @@ class PaddleOcrEngine:
                         sc = d.get("rec_score")
                         scores.append(float((sc[0] if isinstance(sc, (list, tuple)) and sc else sc) or 0.0))
                     any_like = any_like or any(_mrz_like(t) for t in texts)
+                    if any_like:
+                        _ROWS_SAW_MRZ.set(True)
                     got = find_mrz_lines(texts)
                     if got and check_score(got) > best_score:
                         best, best_score = (got, _mrz_score(got, texts, scores)), check_score(got)
@@ -1044,6 +1047,15 @@ class PaddleOcrEngine:
             fields=fields,
             confidence=round(sum(scores) / len(scores), 4) if scores else None,
         )
+
+
+_ROWS_SAW_MRZ: contextvars.ContextVar = contextvars.ContextVar("rows_saw_mrz", default=False)
+
+
+def rows_saw_mrz() -> bool:
+    """Whether this request's MRZ row reader saw any MRZ-like text (30 or more characters with "<"): when it saw none, the
+    page has no MRZ to search for (a card front), and the slow whole-page MRZ searches are not worth their time."""
+    return _ROWS_SAW_MRZ.get()
 
 
 def _marker(name: str) -> None:

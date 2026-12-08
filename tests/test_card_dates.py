@@ -48,3 +48,12 @@ def test_nationalities_printed_as_adjectives():
 def test_a_state_name_on_its_own_is_not_a_nationality():
     doc, _ = _doc(["SAUDI ARABIA", "رقم الإقامة ٢٣٤٥٦٧٨٩٠١"])
     assert not doc.get("nationalityCode")
+
+
+def test_a_date_read_with_letters_for_digits_is_set_right():
+    from app.visual_zone import _digits_set_right
+    assert _digits_set_right("2O28/O4/I2 EXP") == "2028/04/12 EXP"
+    assert _digits_set_right("Z029/04/12") == "2029/04/12"
+    assert _digits_set_right("NAME/AB/CD") == "NAME/AB/CD"           # too few digits: left alone
+    doc, flags = _doc(["KINGDOM OF BAHRAIN", "IDENTITY CARD", "2O29/O4/12 EXP", "850412345", "BAHRAINI"])
+    assert doc["expiryDate"] == "2029-04-12" and "card_date_by_position" in flags
