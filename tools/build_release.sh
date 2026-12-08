@@ -30,9 +30,17 @@ docker build --quiet --platform "$PLATFORM" --build-arg BASE_IMAGE="$DIGEST" --b
 
 echo "== 3/7 sign the models inside the image"
 if [ ! -s "$SIGNING_KEY" ]; then
+  # Never make a new key quietly: every server trusts the public key of the existing one, so a release signed with a new
+  # key would be refused everywhere. A first key is made only when asked for, once.
+  if [ "${VISA_OCR_NEW_SIGNING_KEY:-0}" != "1" ]; then
+    echo "release signing key not found: $SIGNING_KEY" >&2
+    echo "Restore it from its escrow copy (or point VISA_OCR_SIGNING_KEY at it)." >&2
+    echo "Only for the very first release: VISA_OCR_NEW_SIGNING_KEY=1 makes a new key; every server then needs its public key." >&2
+    exit 1
+  fi
   mkdir -p "$(dirname "$SIGNING_KEY")"; chmod 700 "$(dirname "$SIGNING_KEY")"
   ( umask 077; docker run --rm --network none --entrypoint python "$IMAGE-unsigned" -m app.sign_models --new-key > "$SIGNING_KEY" )
-  echo "   new release signing key: $SIGNING_KEY (keep it here only; back it up offline)"
+  echo "   NEW release signing key: $SIGNING_KEY. Put two copies in escrow (offline, separate places) before you release."
 fi
 chmod 600 "$SIGNING_KEY"
 DOCKER_BUILDKIT=1 docker build --quiet --platform "$PLATFORM" --secret id=signing_key,src="$SIGNING_KEY" \

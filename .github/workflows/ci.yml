@@ -26,6 +26,8 @@ jobs:
       - run: python -m bandit -q -r app -ll -c bandit.yaml
       # known vulnerabilities in every pinned package
       - run: python -m pip_audit --strict --progress-spinner off -r requirements.txt
+      # the lock holds every indirect package that ships, at the exact version installed
+      - run: python -m pip_audit --strict --progress-spinner off --disable-pip -r requirements.lock
       # the published API contract (docs/openapi.json) must be the API in this commit
       - run: python tools/export_openapi.py --check
       # the face models, checked against their pinned SHA-256, so the landmark and face-comparison tests run on the models
@@ -36,15 +38,19 @@ jobs:
       - run: python tools/accuracy_gate.py --n 2   # fails the build on any silent wrong read or a drop in accuracy
 
   image:
-    # the lite image: built, scanned for known vulnerabilities and given a bill of materials on every change
+    # both images (lite and the full one that ships): built, scanned for known vulnerabilities and given a bill of materials
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [lite, full]
     steps:
       - uses: actions/checkout@v4
       - name: build
         run: |
           docker pull python:3.12-slim
           BASE="$(docker image inspect python:3.12-slim --format '{{index .RepoDigests 0}}')"
-          docker build --build-arg BASE_IMAGE="$BASE" --build-arg VARIANT=lite -t visa-ocr:ci .
+          docker build --build-arg BASE_IMAGE="$BASE" --build-arg VARIANT=${{ matrix.variant }} -t visa-ocr:ci .
       - name: image scan (fails on a fixable critical or high vulnerability)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
@@ -57,7 +63,7 @@ jobs:
         with:
           image: visa-ocr:ci
           format: spdx-json
-          output-file: sbom.spdx.json
+          output-file: sbom-${{ matrix.variant }}.spdx.json
 
   portable:
     # The service from source on Windows, Linux and macOS: the test suite, then the service itself answering uploads of
