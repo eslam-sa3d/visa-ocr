@@ -118,4 +118,6 @@ def main(out: Path) -> int:
 
 
 if __name__ == "__main__":
+    for _stream in (sys.stdout, sys.stderr):    # UTF-8 out, also when piped on Windows (code page 1252 has no Arabic)
+        _stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
     raise SystemExit(main(Path(sys.argv[1] if len(sys.argv) > 1 else "test-pack")))

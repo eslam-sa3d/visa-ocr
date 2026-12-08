@@ -3,6 +3,7 @@ import io
 import subprocess
 
 import pytest
+import sys
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
@@ -116,7 +117,8 @@ def test_the_drawing_process_runs_isolated_and_limited(monkeypatch):
     monkeypatch.setattr(pdf.subprocess, "run", spy)
     pdf.render(_pdf())
     cmd, kw = calls[0]
-    assert cmd[1] == "-I" and kw["cwd"] == "/" and set(kw["env"]) <= {"PATH", "OMP_NUM_THREADS", "LANG"}
+    assert cmd[1] == "-I" and kw["cwd"] == "/" and set(kw["env"]) <= {"PATH", "OMP_NUM_THREADS", "LANG"} | (
+        {"SYSTEMROOT", "SYSTEMDRIVE", "TEMP", "TMP"} if sys.platform == "win32" else set())
     assert "RLIMIT_AS" in cmd[3] and "RLIMIT_CPU" in cmd[3] and "RLIMIT_FSIZE" in cmd[3]
 
 

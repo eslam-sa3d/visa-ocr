@@ -18,6 +18,7 @@ Set VISA_OCR_API_KEY (or --key-file PATH) when the server has API keys. Use gene
 --make-sample DIR writes a generated passport page for the cluster job (deploy/openshift/load-test.yaml). The tool uses
 the standard library only, so it runs inside the service image.
 """
+import sys
 import keyarg  # noqa: E402 - tools/keyarg.py, beside this file
 import argparse
 import concurrent.futures as cf
@@ -205,4 +206,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    for _stream in (sys.stdout, sys.stderr):    # UTF-8 out, also when piped on Windows (code page 1252 has no Arabic)
+        _stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
     main()

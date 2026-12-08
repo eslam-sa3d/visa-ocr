@@ -37,3 +37,12 @@ def test_every_text_file_names_its_encoding():
     found = [hit for folder in ("app", "tools", "tests") for p in sorted((ROOT / folder).rglob("*.py"))
              for hit in _text_io_without_encoding(p)]
     assert not found, "text read or written without encoding=\"utf-8\" (breaks on Windows):\n" + "\n".join(found)
+
+
+def test_every_script_writes_utf8_output():
+    """A script's printed output (Arabic names, labels) goes out as UTF-8 even when piped to a file on Windows, where the
+    default would be code page 1252 and printing Arabic would stop the script (seen on the Windows CI runner)."""
+    missing = [str(p.relative_to(ROOT)) for folder in ("tools", "training") for p in sorted((ROOT / folder).glob("*.py"))
+               if 'if __name__ == "__main__":' in p.read_text(encoding="utf-8")
+               and "_stream.reconfigure(encoding=\"utf-8\"" not in p.read_text(encoding="utf-8")]
+    assert not missing, "scripts without UTF-8 output: " + ", ".join(missing)

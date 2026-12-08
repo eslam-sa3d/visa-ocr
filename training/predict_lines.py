@@ -11,6 +11,7 @@ Check the TextRecognition API against the PaddleOCR version you installed; names
 """
 from __future__ import annotations
 
+import sys
 import argparse
 import os
 from pathlib import Path
@@ -46,4 +47,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    for _stream in (sys.stdout, sys.stderr):    # UTF-8 out, also when piped on Windows (code page 1252 has no Arabic)
+        _stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
     main()

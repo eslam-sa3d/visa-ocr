@@ -50,7 +50,7 @@ def test_clear_page_has_no_complaint():
     (_page(blur=9), "blurred"),
     (_page(level=0.12), "too_dark"),
     (_page(size=(320, 240)), "too_small"),
-])
+], ids=["blurred", "too_dark", "too_small"])     # short names: the bytes as a name pass Windows' 32,767-character limit
 def test_unusable_photo_is_turned_back_before_reading(image, reason):
     reader = _Reader(GOOD)
     status, res = pipeline.run([image], None, Applicant(), reader)

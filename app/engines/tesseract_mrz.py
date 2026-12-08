@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import io
 import logging
+import os
 import shlex
 import time
 
@@ -82,6 +83,20 @@ def estimate_tilt(img, Image) -> int:
     return best
 
 
+
+def _config_path(path: str) -> str:
+    """A folder for pytesseract's option string. pytesseract splits that string like a shell line on Linux and macOS, so the
+    path is quoted there. On Windows it splits without removing quotes, so a quoted path would reach Tesseract with its quotes
+    and not be found: the path goes unquoted, in its short 8.3 form when it holds a space."""
+    if os.name != "nt":
+        return shlex.quote(path)
+    if " " in path:
+        import ctypes
+        buf = ctypes.create_unicode_buffer(32768)
+        if ctypes.windll.kernel32.GetShortPathNameW(path, buf, len(buf)):  # type: ignore[attr-defined]
+            path = buf.value
+    return path
+
 class _Found:
     """The best reading so far: the one with the most check digits passing."""
     def __init__(self) -> None:
@@ -131,7 +146,7 @@ class TesseractMrzEngine:
         """(read a crop of the page, read a located strip): each returns MRZ lines or None."""
         config = f"--psm 6 -c tessedit_char_whitelist={_WHITELIST}"
         if self.data_dir:
-            config += f" --tessdata-dir {shlex.quote(self.data_dir)}"     # the option string is split like a shell line
+            config += f" --tessdata-dir {_config_path(self.data_dir)}"
 
         def read(img, top: float, width: int) -> list[str] | None:
             crop = ImageOps.autocontrast(img.crop((0, int(img.height * top), img.width, img.height)))

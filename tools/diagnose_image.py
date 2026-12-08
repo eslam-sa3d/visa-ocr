@@ -202,6 +202,8 @@ def _choose_on_mac() -> str | None:
 
 
 if __name__ == "__main__":
+    for _stream in (sys.stdout, sys.stderr):    # UTF-8 out, also when piped on Windows (code page 1252 has no Arabic)
+        _stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
     args = [a for a in sys.argv[1:] if a != "--arabic"]
     want_arabic = "--arabic" in sys.argv[1:]
     chosen = args[0] if args else _choose_on_mac()

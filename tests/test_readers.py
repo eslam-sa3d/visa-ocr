@@ -93,7 +93,7 @@ def test_reader_processes_read_documents_and_stop_with_the_service(monkeypatch):
         image = perf_test.make("TD3", 3)[0]
         with ThreadPoolExecutor(2) as ex:
             results = list(ex.map(lambda i: worker._run(f"j{i}", [image], None, Applicant(), None), range(2)))
-        assert [status for status, _ in results] == ["done", "done"]
+        assert [status for status, _ in results] == ["done", "done"], [str(payload)[:600] for _, payload in results]
         assert all(res["document"]["format"] == "TD3" and "timings" in res for _, res in results)
     finally:
         readers.stop()
