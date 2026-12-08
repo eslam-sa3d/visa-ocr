@@ -211,6 +211,7 @@ def _fill_from_second_reader(result: dict, images: list[bytes], engine_name: str
     if "nationality" in filled:
         doc["nationalityCode"], doc["nationalityName"] = sdoc.get("nationalityCode", ""), sdoc.get("nationalityName", "")
         doc["nationalityNameAr"] = sdoc.get("nationalityNameAr", "")
+        doc["nationalityAr"] = sdoc.get("nationalityAr", "")
     result["flags"] = [f for f in result["flags"] if not (f["code"].endswith("_not_found") and f["code"].split("_")[0] in filled)]
     # The first reading was validated before these values existed, so validate them now. With auto-accept on, a filled field
     # always reaches a person: it came from a second reader and nothing else confirms it.
