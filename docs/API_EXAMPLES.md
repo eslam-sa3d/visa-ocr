@@ -113,7 +113,7 @@ A reading that does not finish within `EXTRACT_WAIT_SECONDS` (5 seconds from arr
 {"detail": {"code": "timed_out", "message": "The reading took too long. Send the document again."}}
 ```
 
-Send the same `Idempotency-Key` on a retry: when the first reading has finished meanwhile, the retry gets its answer instead of reading the document again.
+Send the same `Idempotency-Key` on a retry: when the first reading has finished meanwhile, the retry gets its answer instead of reading the document again. The key is bound to the API key, the files and the form fields sent: the same key sent with another document or other form values is a new upload and is read, so one applicant can never receive another's answer. Use a new key for each upload all the same.
 
 ## 3. Result that needs human review
 
