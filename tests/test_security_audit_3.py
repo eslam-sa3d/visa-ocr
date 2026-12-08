@@ -365,7 +365,7 @@ def test_check_routes_share_the_decode_limit(monkeypatch):
     assert slots is main._decode_slots() and slots._value == 2
     import inspect
     for route in (main.check_image, main.check_photo, main.extract):
-        assert "_decode_slots()" in inspect.getsource(route)
+        assert "_decode_slot()" in inspect.getsource(route)
 
 
 def test_older_signed_manifest_put_back_is_refused(tmp_path, monkeypatch):

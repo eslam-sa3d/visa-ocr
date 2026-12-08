@@ -81,9 +81,10 @@ python tools/approve_corrections.py --store-dir "$TRAINING_STORE_DIR" --show JOB
 python tools/approve_corrections.py --store-dir "$TRAINING_STORE_DIR" --approve JOB_ID --correction DIGEST --approver "Name"
 ```
 
-`--show` prints each correction with a digest in square brackets, and writes the image crop each line's box covers to a
-private folder: look at the crops, not only at the text and the box numbers. `--approve` decides only the correction whose
-digest you give, and only if it is unchanged since you looked; a correction posted afterwards stays pending. The digests of
+`--show` prints each correction with its full 64-character digest in square brackets, its reading statistics (`ocr`), and a
+crops fingerprint, and writes the image crop each line's box covers to a private folder: look at the crops, not only at the
+text and the box numbers. `--approve` needs both the digest (`--correction`) and the crops fingerprint (`--crops`), and
+decides the correction only if neither has changed since you looked; a correction posted or edited afterwards stays pending. The digests of
 the crops you were shown are recorded with the approval, and a line whose crop differs is never used. Stored text is shown
 with every control or formatting character as a visible escape. Delete the crops folder when you are done.
 

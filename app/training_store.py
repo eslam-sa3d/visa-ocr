@@ -75,13 +75,13 @@ def approval_message(job_id: str, digest: str, decision: str, approver: str, cro
     return json.dumps(body, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
-def _signature_ok(rec: dict, keys: dict) -> bool:
+def _signature_ok(rec: dict, keys: dict, job_id: str) -> bool:
     from . import signing  # noqa: WPS433
     approver = str(rec.get("approvedBy") or "")
     key = keys.get(approver)
-    if key is None or rec.get("approvedDigest") != record_digest(rec):
-        return False
-    msg = approval_message(str(rec.get("jobId", "")), str(rec.get("approvedDigest")), "approved", approver,
+    if key is None or rec.get("jobId") != job_id or rec.get("approvedDigest") != record_digest(rec):
+        return False                                    # a signed record copied into another job's folder does not count
+    msg = approval_message(job_id, str(rec.get("approvedDigest")), "approved", approver,
                            rec.get("approvedCrops") or [])
     return signing.verify(key, msg, str(rec.get("approvalSignature", "")))
 
@@ -93,7 +93,7 @@ def approved_correction(job_dir: Path) -> dict | None:
     for _, rec in reversed(load_corrections(job_dir)):
         by = str(rec.get("approvedBy") or "").strip().casefold()
         if rec.get("status") == "approved" and by and by not in _submitters(rec):
-            if keys is not None and not _signature_ok(rec, keys):
+            if keys is not None and not _signature_ok(rec, keys, job_dir.name):
                 continue
             return rec
     return None
@@ -104,11 +104,13 @@ class StoreFull(RuntimeError):
 
 
 def record_digest(rec: dict) -> str:
-    """A short fingerprint of what a correction says. --show prints it and --approve must name it, so the record approved is
-    the record the approver read, and not one posted after they looked."""
+    """The fingerprint (full SHA-256) of everything a correction says that is used afterwards. --show prints it and --approve
+    must name it in full, so the record approved is the record the approver read, and not one posted or edited after they
+    looked. The decision fields are left out, so the digest is the same before and after the decision."""
     import hashlib  # noqa: WPS433
-    body = {k: rec.get(k) for k in ("reviewer", "submittedBy", "document", "lines", "createdAt")}
-    return hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+    body = {k: rec.get(k) for k in ("jobId", "reviewer", "submittedBy", "submittedByName", "document", "lines", "ocr",
+                                    "createdAt")}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
 def _ext(data: bytes) -> str:
@@ -207,7 +209,7 @@ class TrainingStore:
 
     def decide(self, job_id: str, approver: str, approve: bool = True, note: str = "", correction: str = "",
                approved_crops: list | None = None, signature: str = "") -> Path:
-        """Approve or reject one pending correction, named by its file name or digest as --show prints them: the record decided
+        """Approve or reject one pending correction, named by its full digest as --show prints it: the record decided
         is the one the approver read, never one posted afterwards. The approver must be a different person from the one who
         submitted it: a single account must not be able to put a label into the training data on its own."""
         assert self.root is not None
@@ -217,9 +219,10 @@ class TrainingStore:
         waiting = [(p, r) for p, r in load_corrections(self.root / "jobs" / job_id) if r.get("status") == "pending"]
         if not waiting:
             raise FileNotFoundError("no pending correction for this job")
-        chosen = [(p, r) for p, r in waiting if correction and correction.strip() in (p.name, record_digest(r))]
+        chosen = [(p, r) for p, r in waiting if correction and correction.strip() == record_digest(r)]
         if len(chosen) != 1:
-            raise ValueError("name the correction to decide with --correction: its file name or digest, as --show prints it")
+            raise ValueError("name the correction to decide with --correction: its full 64-character digest, as --show prints "
+                             "it (a correction changed since --show no longer matches)")
         path, rec = chosen[0]
         if approve and approver.casefold() in _submitters(rec):
             raise PermissionError("a correction cannot be approved by the person who submitted it")

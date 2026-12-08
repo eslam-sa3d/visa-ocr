@@ -56,6 +56,12 @@ def validate_image(data: bytes, claimed_type: str | None) -> tuple[int, int]:
     if width * height > config.max_pixels():
         raise UploadError(413, "image_too_many_pixels",
                           f"The image has {width * height // 1_000_000} megapixels; the limit is {config.max_pixels() // 1_000_000}")
+    if fmt != "JPEG" and width * height > config.max_lossless_pixels():
+        # A JPEG is decoded at a reduced scale; a PNG or WebP can only be decoded whole, at 4 bytes a pixel, however few
+        # bytes the file has. A page photo or scan needs far fewer pixels than the JPEG cap allows.
+        raise UploadError(413, "image_too_many_pixels",
+                          f"The image has {width * height // 1_000_000} megapixels; the limit for PNG and WebP is "
+                          f"{config.max_lossless_pixels() // 1_000_000}")
     if max(width, height) > config.max_aspect() * min(width, height):
         raise UploadError(422, "image_bad_aspect", "The image is too long and narrow; upload a photo of the whole page")
     if min(width, height) < config.min_side():
@@ -178,14 +184,18 @@ def shrink_for_ocr(data: bytes) -> bytes:
                 return data
             if src.format == "JPEG" and not small:
                 src.draft("RGB", (limit, limit))            # decode at a reduced scale: several times faster
-            img = ImageOps.exif_transpose(img)
-            img = img.convert("RGBA" if see_through else "RGB")
+            img.load()
+            ImageOps.exif_transpose(img, in_place=True)       # no second full-size copy
+            want = "RGBA" if see_through else "RGB"
+            if img.mode != want:
+                img = img.convert(want)
             ratio = 1 if small else limit / max(img.size)
             if ratio < 1:                                 # reduce first: the white paper below is then working-size
                 img = img.resize((max(1, round(img.width * ratio)), max(1, round(img.height * ratio))), Image.Resampling.LANCZOS)
             if see_through:
                 img = Image.alpha_composite(Image.new("RGBA", img.size, (255, 255, 255, 255)), img)
-            img = img.convert("RGB")
+            if img.mode != "RGB":
+                img = img.convert("RGB")
             out = io.BytesIO()
             if small:
                 img.save(out, "PNG", compress_level=1)      # not shrunk: keep every pixel as it was

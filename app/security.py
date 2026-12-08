@@ -253,11 +253,31 @@ limiter = RateLimiter()
 def client_id(request: Request, owner: str) -> str:
     if owner != "anonymous":
         return owner
-    if config.trust_proxy():
-        fwd = request.headers.get("X-Forwarded-For", "")
-        if fwd:
-            return fwd.split(",")[-1].strip()           # the hop your own proxy appended; earlier hops are client-chosen
+    if config.trust_proxy() and _from_trusted_proxy(request):
+        # The router appends its own line after any the caller sent, so only the LAST element of the LAST line is the
+        # address your own proxy saw; everything before it is client-chosen.
+        lines = request.headers.getlist("X-Forwarded-For")
+        hop = lines[-1].split(",")[-1].strip() if lines else ""
+        if hop:
+            return hop
     return request.client.host if request.client else "unknown"
+
+
+def _from_trusted_proxy(request: Request) -> bool:
+    """With TRUSTED_PROXIES set, X-Forwarded-For counts only when the connecting peer is one of them."""
+    nets = config.trusted_proxies()
+    if nets is None:
+        return True
+    import ipaddress  # noqa: WPS433
+    try:
+        peer = ipaddress.ip_address(request.client.host) if request.client else None
+    except ValueError:
+        return False
+    if peer is None:
+        return False
+    if getattr(peer, "ipv4_mapped", None):
+        peer = peer.ipv4_mapped
+    return any(peer.version == n.version and peer in n for n in nets)
 
 
 def safe_correlation_id(value: str | None, fallback: str) -> str:
@@ -286,8 +306,24 @@ def add_security_headers(response, path: str) -> None:
 _ROUTE_PERMISSION = (
     (re.compile(r"/v1/(documents|passports|cards)/extract"), "upload"),
     (re.compile(r"/v1/(documents|photos)/check"), "upload"),
+    (re.compile(r"/v1/faces/compare"), "upload"),
     (re.compile(r"/v1/mrz/parse"), "parse"),
 )
+
+# The routes that take a multipart upload and so may carry the whole-upload body (MAX_FILES x MAX_UPLOAD_BYTES). Every other
+# /v1 path, the JSON /v1/mrz/parse among them, gets MAX_JSON_BODY_BYTES (16 KiB). Matched exactly (a trailing slash aside,
+# which only earns Starlette's redirect), so an odd spelling of a JSON route can never borrow the upload ceiling.
+UPLOAD_ROUTES = frozenset({
+    "/v1/documents/check", "/v1/documents/extract", "/v1/passports/extract", "/v1/cards/extract",
+    "/v1/photos/check", "/v1/faces/compare",
+})
+
+
+def body_limit_for(path: str) -> int:
+    """The largest body a /v1 path may carry."""
+    if path.rstrip("/") in UPLOAD_ROUTES:
+        return config.max_body_bytes()
+    return config.max_json_body_bytes()
 
 
 def permission_for(path: str) -> str | None:
@@ -356,7 +392,7 @@ class BodyLimit:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or not scope.get("path", "").startswith("/v1"):
             return await self.app(scope, receive, send)
-        limit = config.max_body_bytes()
+        limit = body_limit_for(scope.get("path", ""))
         declared = dict(scope.get("headers") or []).get(b"content-length")
         if declared and declared.isdigit() and int(declared) > limit:
             return await self._reject(send)

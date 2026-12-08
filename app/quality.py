@@ -83,11 +83,16 @@ def open_reduced(raw: bytes, mode: str, work_side: int):
     see_through = img.mode in ("RGBA", "LA", "PA") or "transparency" in img.info
     if img.format == "JPEG":
         img.draft("RGB" if mode == "RGB" else "L", (2 * work_side, 2 * work_side))   # still at least twice the working size
-    img = ImageOps.exif_transpose(img)
+    img.load()
+    ImageOps.exif_transpose(img, in_place=True)                 # no second full-size copy
     scale = work_side / max(img.size)
-    if see_through:
+    if scale < 1 and img.mode in ("RGB", "L", "RGBA"):
+        # reduce first, while the image is in its decoded mode: the conversions below then work on working-size buffers
+        img = img.resize((max(1, round(img.width * scale)), max(1, round(img.height * scale))), Image.LANCZOS)
+        scale = 1
+    if see_through and img.mode != "RGBA":
         img = img.convert("RGBA")
-    elif img.mode not in ("RGB", "L"):
+    elif not see_through and img.mode not in ("RGB", "L"):
         img = img.convert("RGB")
     if scale < 1:
         img = img.resize((max(1, round(img.width * scale)), max(1, round(img.height * scale))), Image.LANCZOS)

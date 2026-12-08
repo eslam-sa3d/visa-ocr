@@ -59,6 +59,9 @@ data:
   # second line behind the gateway's own quota; per pod
   RATE_LIMIT_PER_MIN: "600"
   TRUST_PROXY: "1"
+  # DECIDE: the router pods' address range. Until it is set, any pod the NetworkPolicies let reach port 8443 (the monitoring
+  # namespaces among them) can choose the client address the wrong-key throttle and the audit log use.
+  # TRUSTED_PROXIES: "10.131.0.0/23"
   # DECIDE (verification S1): with a client CA here, only the gateway's or the portal backend's certificate connects (mTLS).
   # Mount it from a Secret and set the path:
   # TLS_CLIENT_CA: "/etc/visa-ocr/client-ca/ca.crt"

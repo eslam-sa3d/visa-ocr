@@ -179,6 +179,12 @@ Examples of each are in `docs/API_EXAMPLES.md`.
 | `PDF_DPI` | 300 | Resolution a PDF page with text is drawn at. A scanned page (one image filling the page) is drawn at the scan's own resolution, pixel for pixel |
 | `PDF_MAX_SIDE` | 4000 | Longest side of a drawn page, in pixels |
 | `PDF_RENDER_SECONDS` | 15 | CPU seconds one PDF may take to draw, in its own process |
+| `PDF_RENDER_SLOTS` | 2 | PDFs drawn at once in one process; a pool of their own, apart from the image decodes |
+| `PDF_RENDER_PER_CALLER` | 1 | PDFs one caller (key and client address) may have drawing at once; more get 429 `pdf_busy` |
+| `DECODE_WAIT_SECONDS` | 30 | How long an upload waits for a decode or PDF slot before 503 `busy` |
+| `MAX_LOSSLESS_PIXELS` | 16 000 000 | Pixel cap for PNG and WebP, which can only be decoded whole (JPEG keeps `MAX_IMAGE_PIXELS`) |
+| `MAX_JSON_BODY_BYTES` | 16 KB | Body cap for every `/v1` route that is not an upload (`/v1/mrz/parse` among them) |
+| `TRUSTED_PROXIES` | (unset) | With `TRUST_PROXY=1`: the proxies (IPs or CIDRs) whose `X-Forwarded-For` is believed. Unset: any peer |
 | `PDF_RENDER_MEMORY_MB` | 768 | Memory the PDF drawing process may use |
 | `JOB_TTL_MINUTES` | 60 | How long results are kept |
 | `READER_PROCESSES` | one per core, 1.6 GB each (0.6 GB kept for the service) | Documents read at the same time. Unset: the service reads the container's own core and memory limits at start-up and starts that many readers (each a separate process with its own copy of the models). `/readyz` shows the number to a key that may list models (role `admin` or `full`). Set a number to force it |
