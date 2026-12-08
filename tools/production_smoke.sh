@@ -20,13 +20,15 @@ PORTAL_KEY="$(awk '$1=="portal"{print $NF}' "$WORK/keys.txt")"
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \
   -keyout "$WORK/etc/tls/server.key" -out "$WORK/etc/tls/server.crt" 2>/dev/null
 chmod -R a+rX "$WORK/etc"; chmod a+r "$WORK/etc/keys.json" "$WORK/etc/data.key" "$WORK/etc/tls/server.key"; chmod a+rwx "$WORK/log"
+# RESPONSE_DEADLINE_SECONDS=85: this proof shows the image works, not how fast; on a build Mac the amd64 image runs under
+# emulation several times slower than on a server, and the shipped 20 s answer limit would make the result depend on timing.
 docker run -d --name "$NAME" --network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
   --user 1000770000:0 \
   -v "$WORK/etc:/etc/visa-ocr:ro" -v "$WORK/log:/var/log/visa-ocr" -v "$NAME-data:/data" \
   -v "$(cd "$(dirname "$SAMPLE")" && pwd)/$(basename "$SAMPLE"):/tmp/sample:ro" \
   -e PRODUCTION=1 -e API_KEYS_FILE=/etc/visa-ocr/keys.json -e DATA_KEY_FILE=/etc/visa-ocr/data.key -e DATA_CIPHER=aes256gcm \
   -e JOB_DB_PATH=/data/jobs.db -e TLS_CERT=/etc/visa-ocr/tls/server.crt -e TLS_KEY=/etc/visa-ocr/tls/server.key \
-  -e AUDIT_LOG_FILE=/var/log/visa-ocr/audit.log -e RATE_LIMIT_PER_MIN=0 -e TRAINING_STORE_DIR=/data/training -e READER_PROCESSES=2 -e SINGLE_HOST=1 "$IMAGE" >/dev/null
+  -e AUDIT_LOG_FILE=/var/log/visa-ocr/audit.log -e RATE_LIMIT_PER_MIN=0 -e TRAINING_STORE_DIR=/data/training -e READER_PROCESSES=2 -e SINGLE_HOST=1 -e RESPONSE_DEADLINE_SECONDS=85 "$IMAGE" >/dev/null
 OUT="$(docker exec -i -e PORTAL_KEY="$PORTAL_KEY" "$NAME" python - <<'PY'
 import io, json, os, sqlite3, ssl, time, urllib.error, urllib.request, uuid
 from PIL import Image

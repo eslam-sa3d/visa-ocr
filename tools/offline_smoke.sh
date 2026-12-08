@@ -9,7 +9,9 @@ IMAGE="${1:?image name}"; SAMPLE="${2:?a JPEG or PNG of a document}"
 NAME="visa-ocr-offline-smoke-$$"
 # On any failure the container's own output is printed first: it says why the service stopped.
 trap 'code=$?; if [ $code -ne 0 ]; then echo "--- container output ---"; docker logs "$NAME" 2>&1 | tail -40; echo "--- container state: $(docker inspect -f "{{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}" "$NAME" 2>/dev/null) ---"; fi; docker rm -f "$NAME" >/dev/null 2>&1 || true; exit $code' EXIT
-docker run -d --name "$NAME" --network none -e PRODUCTION=0 -e ALLOW_ANONYMOUS=1 -e READER_PROCESSES=1 -v "$(cd "$(dirname "$SAMPLE")" && pwd)/$(basename "$SAMPLE"):/tmp/sample:ro" "$IMAGE" >/dev/null
+# RESPONSE_DEADLINE_SECONDS=85: this proof shows the image works, not how fast; on a build Mac the amd64 image runs under
+# emulation several times slower than on a server, and the shipped 20 s answer limit would make the result depend on timing.
+docker run -d --name "$NAME" --network none -e PRODUCTION=0 -e ALLOW_ANONYMOUS=1 -e READER_PROCESSES=1 -e RESPONSE_DEADLINE_SECONDS=85 -v "$(cd "$(dirname "$SAMPLE")" && pwd)/$(basename "$SAMPLE"):/tmp/sample:ro" "$IMAGE" >/dev/null
 # -i passes the script below to Python inside the container; without it Python gets no input, does nothing and exits 0.
 OUT="$(docker exec -i "$NAME" python - <<'PY'
 import json, ssl, time, urllib.request, uuid

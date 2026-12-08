@@ -98,6 +98,9 @@ Arabic name found on 78 Tunisian passports (58 before), place of birth in Arabic
   warning: a stalled warm-up never keeps a pod out of work. The production proof checks readiness once a second for up
   to 240 s (its loop never slept on a 503, so it gave up within seconds once readiness waited for the readers) and
   prints the last /readyz answer when it fails; the offline proof waits up to 240 s.
+- Both release proofs run the image with `RESPONSE_DEADLINE_SECONDS=85`: under emulation on the build Mac the same
+  generated passport was read in 18.8 s on one run and answered "not found" at the 20 s limit on the next. The proofs
+  show that the image works offline and in production; speed is measured on server hardware.
 - The enlarged Arabic re-reading starts a spot only when the time one spot takes (timed on the first) is still left
   before the answer is due; it checked for 0.6 s, and one re-read of a large photo takes over a second. Run 12
   (MacBook, 30 real passports, daae71d): median 2.9 s, max 5.3 s, 29 of 30 within 5 s; the one over was an Arab
