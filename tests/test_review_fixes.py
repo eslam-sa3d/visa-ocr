@@ -1717,3 +1717,16 @@ def test_quick_look_reading_is_used_when_paddle_fails_a_check_digit(monkeypatch)
     monkeypatch.setattr(engines, "get_engine_by_name", lambda name: Paddle() if name == "paddle-ocr" else Pair())
     out = engines.AutoEngine().extract([b"x"], None)
     assert out.engine == "ensemble" and out.mrz_lines == good and len(pair_calls) == 1
+
+
+def test_corrections_with_the_same_clock_reading_are_both_kept(tmp_path, monkeypatch):
+    """Windows' clock moves only every 15 ms or so: two quick corrections read the same nanoseconds, and the second used to
+    overwrite the first (seen on the Windows CI runner, 8 Dec 2026)."""
+    from app import training_store
+    monkeypatch.setattr(training_store.time, "time_ns", lambda: 1_796_000_000_000_000_000)
+    ts = TrainingStore(tmp_path / "store")
+    ts.save_images("job1", [png_bytes()])
+    for text in ("FIRST", "SECOND", "THIRD"):
+        ts.save_correction("job1", {"reviewer": "a", "lines": [_line(text)]})
+    files = sorted((tmp_path / "store" / "jobs" / "job1" / "corrections").glob("*.json"))
+    assert [json.loads(f.read_text(encoding="utf-8"))["lines"][0]["text"] for f in files] == ["FIRST", "SECOND", "THIRD"]

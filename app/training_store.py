@@ -175,8 +175,19 @@ class TrainingStore:
             raise StoreFull("no more corrections can be stored for this job")
         if not self._room_left():
             raise StoreFull("the training store's volume is nearly full")
-        path = folder / f"{time.time_ns()}.json"                   # append-only: an earlier correction is never overwritten
-        path.write_text(crypto.seal_text(json.dumps(record, indent=2, ensure_ascii=False)), encoding="utf-8")
+        # Append-only: an earlier correction is never overwritten. The name is the time in nanoseconds, created exclusively;
+        # when that name is taken (Windows' clock moves only every 15 ms or so, so two quick corrections can share it), the
+        # next nanosecond is tried, which keeps the names in the order the corrections came.
+        text = crypto.seal_text(json.dumps(record, indent=2, ensure_ascii=False))
+        stamp = time.time_ns()
+        while True:
+            path = folder / f"{stamp}.json"
+            try:
+                with open(path, "x", encoding="utf-8") as fh:
+                    fh.write(text)
+                break
+            except FileExistsError:
+                stamp += 1
         path.chmod(0o600)
         return path
 
