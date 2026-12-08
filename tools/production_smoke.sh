@@ -17,6 +17,7 @@ trap 'code=$?; if [ $code -ne 0 ]; then echo "--- container output ---"; docker 
 mkdir -p "$WORK/etc/tls" "$WORK/log"
 python3 "$HERE/../deploy/production/make_keys.py" "$WORK/etc" > "$WORK/keys.txt"
 PORTAL_KEY="$(awk '$1=="portal"{print $NF}' "$WORK/keys.txt")"
+OPS_KEY="$(awk '$1=="ops"{print $NF}' "$WORK/keys.txt")"          # role admin: the only key here that may see the details in /readyz
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \
   -keyout "$WORK/etc/tls/server.key" -out "$WORK/etc/tls/server.crt" 2>/dev/null
 chmod -R a+rX "$WORK/etc"; chmod a+r "$WORK/etc/keys.json" "$WORK/etc/data.key" "$WORK/etc/tls/server.key"; chmod a+rwx "$WORK/log"
@@ -29,10 +30,11 @@ docker run -d --name "$NAME" --network none --read-only --tmpfs /tmp --cap-drop 
   -e PRODUCTION=1 -e API_KEYS_FILE=/etc/visa-ocr/keys.json -e DATA_KEY_FILE=/etc/visa-ocr/data.key -e DATA_CIPHER=aes256gcm \
   -e JOB_DB_PATH=/data/jobs.db -e TLS_CERT=/etc/visa-ocr/tls/server.crt -e TLS_KEY=/etc/visa-ocr/tls/server.key \
   -e AUDIT_LOG_FILE=/var/log/visa-ocr/audit.log -e RATE_LIMIT_PER_MIN=0 -e TRAINING_STORE_DIR=/data/training -e READER_PROCESSES=2 -e SINGLE_HOST=1 -e RESPONSE_DEADLINE_SECONDS=85 "$IMAGE" >/dev/null
-OUT="$(docker exec -i -e PORTAL_KEY="$PORTAL_KEY" "$NAME" python - <<'PY'
+OUT="$(docker exec -i -e PORTAL_KEY="$PORTAL_KEY" -e OPS_KEY="$OPS_KEY" "$NAME" python - <<'PY'
 import io, json, os, sqlite3, ssl, time, urllib.error, urllib.request, uuid
 from PIL import Image
 ctx = ssl._create_unverified_context(); base = "https://127.0.0.1:8443"; key = {"X-API-Key": os.environ["PORTAL_KEY"]}
+ops = {"X-API-Key": os.environ["OPS_KEY"]}          # /readyz tells readers, face models and the reasons for a 503 to a key that may list models
 seen_headers = {}
 def call(path, data=None, headers=None):
     try:
@@ -47,7 +49,7 @@ def call(path, data=None, headers=None):
 last = None
 for _ in range(240):                       # one check a second: a 503 while the readers load is an answer, not an error
     try:
-        last = call("/readyz")
+        last = call("/readyz", headers=ops)
         if last[0] == 200: break
     except Exception as exc:
         last = (type(exc).__name__, {})
@@ -91,7 +93,8 @@ pjob = read_at("/v1/passports/extract", sample)   # passport-only endpoint reads
 pdf = io.BytesIO(); Image.open(io.BytesIO(sample)).convert("RGB").save(pdf, "PDF", resolution=300)
 pdfjob = read_at("/v1/documents/extract", pdf.getvalue(), "s.pdf", "application/pdf")   # drawn in its own limited process
 pdf_ok = pdfjob.get("status") == "done" and ((pdfjob.get("result") or {}).get("document") or {}).get("format") == ((done.get("result") or {}).get("document") or {}).get("format")
-readers = call("/readyz")[1].get("readers")
+readers = call("/readyz", headers=ops)[1].get("readers")
+anonymous_readyz = call("/readyz")[1] == call("/readyz", headers=key)[1] == {"status": "ready"}      # no key, or the portal key: the status alone
 hsts = "max-age" in seen_headers.get("strict-transport-security", "")
 v_status, v_body = call("/v1/mrz/parse", json.dumps({"lines": "SMOKE-SECRET-VALUE"}).encode(), {"Content-Type": "application/json", **key})
 no_echo = v_status == 422 and "SMOKE-SECRET-VALUE" not in json.dumps(v_body)
@@ -102,9 +105,9 @@ idem = i1.get("status") in ("done", "failed") and i1 == i2
 uid = os.getuid()
 print("status:", done["status"], "| engine:", (done.get("result") or {}).get("engine"), "| readers:", readers, "| passport endpoint:", pjob.get("status"), "| pdf upload:", "ok" if pdf_ok else f"FAILED ({pdfjob.get('status')}, {(pdfjob.get('error') or {}).get('code')})", "| photo check:", "ok" if photo_ok else f"FAILED ({pstatus})", "| blank photo:", (turned_back.get("error") or {}).get("code"),
       "| retake message:", bool(retake), "| stored encrypted:", sealed and not plain, "| audit lines:", audit,
-      "| uid:", uid, "| hsts:", hsts, "| 422 without input:", no_echo, "| idempotency:", idem,
+      "| status-only /readyz:", anonymous_readyz, "| uid:", uid, "| hsts:", hsts, "| 422 without input:", no_echo, "| idempotency:", idem,
       "| models signed:", bool(os.environ.get("MANIFEST_PUBLIC_KEY_FILE")), "| direct answer:", bool(answers) and all(answers))
-ok = (readers == 2 and photo_ok and pdf_ok and pjob.get("status") == "done" and done["status"] == "done" and turned_back["status"] == "failed"
+ok = (readers == 2 and anonymous_readyz and photo_ok and pdf_ok and pjob.get("status") == "done" and done["status"] == "done" and turned_back["status"] == "failed"
       and retake and sealed and not plain and audit > 0 and uid == 1000770000 and hsts and no_echo and idem
       and bool(os.environ.get("MANIFEST_PUBLIC_KEY_FILE")) and bool(answers) and all(answers))
 raise SystemExit(0 if ok else "FAIL: see the line above")

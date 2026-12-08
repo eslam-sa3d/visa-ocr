@@ -70,7 +70,7 @@ validation set exists). The card parser's slow path on very many text lines is n
   `register_model.py --set-metrics <id> --metrics <its metrics.json>`.
 - **Model paths stay inside the models folder.** An entry with `../` or an absolute path is refused.
 - **Storage encryption must be confirmed.** The service writes images (training store, PostgreSQL queue) and results (job
-  database) in plain form and cannot see whether the volume is encrypted. `/readyz` carries a warning until you set
+  database) in plain form and cannot see whether the volume is encrypted. `/readyz` carries a warning (shown to a key that may list models) until you set
   `DATA_AT_REST_ENCRYPTED=1`, which you do only after putting those paths on encrypted volumes. Treat the warning as a
   go-live blocker.
 - **Logs hold no document values.** Errors are logged as type and code location (`ValueError at mrz.py:412 in parse_mrz`),

@@ -297,8 +297,8 @@ def security_checks(api: Api, a) -> None:
         assert api.get("/v1/models", key="wrong-" + "x" * 30).status_code == 401
         assert api.get("/v1/models").status_code == 200
         assert requests.get(api.url + "/v1/models", headers={"Authorization": "Bearer " + a.key}, verify=api.verify, timeout=30).status_code == 200
-        r = api.get("/readyz", key=None).json()
-        assert r.get("authEnabled") is True
+        assert api.get("/readyz").json().get("authEnabled") is True               # this key may list models: it gets the details
+        assert api.get("/readyz", key=None).json() == {"status": "ready"}         # no key: the status alone
 
     @check(g, "a retry with another key's Idempotency-Key value never returns that key's answer")
     def _():

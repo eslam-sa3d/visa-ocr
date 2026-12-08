@@ -65,7 +65,7 @@ docker run -d --name visa-ocr -p 443:8443 \
   if the path is missing, Docker creates a folder with that name and the service stops with a clear error.
   With no certificate, a self-signed one is generated (browsers warn; test only).
 - **API key.** The container refuses to start without `API_KEYS`. For a local test only, use `-e ALLOW_ANONYMOUS=1`.
-- **Check it.** `curl -k https://localhost/readyz` should answer `{"status":"ready",...}`.
+- **Check it.** `curl -k https://localhost/readyz` should answer `{"status":"ready"}`. Without a key that is all it says (and `503` with no reason when not ready; the reasons go to the service log). A key that may list models (role `admin` or `full`, sent as `X-API-Key`) also gets `authEnabled`, `readers`, `faceModels`, `warnings` and, on a `503`, the reasons.
 
 On a Mac, double-click `run_local.command`: it starts the service on port 8080 and opens the test page.
 
@@ -181,7 +181,7 @@ Examples of each are in `docs/API_EXAMPLES.md`.
 | `PDF_RENDER_SECONDS` | 15 | CPU seconds one PDF may take to draw, in its own process |
 | `PDF_RENDER_MEMORY_MB` | 768 | Memory the PDF drawing process may use |
 | `JOB_TTL_MINUTES` | 60 | How long results are kept |
-| `READER_PROCESSES` | one per core, 1.6 GB each (0.6 GB kept for the service) | Documents read at the same time. Unset: the service reads the container's own core and memory limits at start-up and starts that many readers (each a separate process with its own copy of the models). `/readyz` shows the number. Set a number to force it |
+| `READER_PROCESSES` | one per core, 1.6 GB each (0.6 GB kept for the service) | Documents read at the same time. Unset: the service reads the container's own core and memory limits at start-up and starts that many readers (each a separate process with its own copy of the models). `/readyz` shows the number to a key that may list models (role `admin` or `full`). Set a number to force it |
 | `READER_MEMORY_GB` | 1.6 | Memory counted for each reader when the number is worked out (measured peak 1.58 GB). 2 CPU / 4 GB gives 2 readers, 4 CPU / 8 GB gives 4 |
 | `JOB_THREADS` | the number of readers | Jobs handled at the same time in one container (no PostgreSQL queue) |
 | `WARM_UP` | 1 | Load the readers at start-up, so the first upload does not wait for them. 0 = load on the first upload |
@@ -241,8 +241,8 @@ Line crops and label files made for a training run are deleted when the run ends
 | `multiple_documents` | The photo shows more than one document with machine-readable lines (two passports, or a passport open at a visa) | Show `error.retake.message` to the applicant and ask for a photo of one document |
 | Flag `page_cut_off`, result carries `retake` | A passport's MRZ was read, but most of the page above it is outside the photo | Show `result.retake.message` to the applicant; the reading is there for the reviewer. `PAGE_CUT_OFF_RATIO=0` turns the check off |
 | Result carries `retake` | An MRZ check digit fails, or a card's ID number could not be read | Show `result.retake.message` to the applicant; the reading is still there for the reviewer |
-| `/readyz` answers `not_ready ... is missing` | `OCR_ENGINE=paddle-ocr` without model files | Fetch the models, or use `ensemble` |
-| `/readyz` shows a `warnings` list | `auto` is running on the fallback readers | Fine for the lite image; fetch models for PaddleOCR |
+| `/readyz` answers `not_ready ... is missing` (the reason is in the answer for a key that may list models; for anyone else it is in the service log) | `OCR_ENGINE=paddle-ocr` without model files | Fetch the models, or use `ensemble` |
+| `/readyz` shows a `warnings` list (to a key that may list models) | `auto` is running on the fallback readers | Fine for the lite image; fetch models for PaddleOCR |
 | Reads take several seconds | No hard limit set, or too few cores | Set `OCR_DEADLINE_SECONDS=1.7`; give each worker 2 cores |
 | Many documents go to review | Names have no check digit and the two readers disagreed | Send the applicant's form data (`expected_*`) so it can confirm them |
 | Changes not visible after an update | The service does not reload code | Restart the container or process |

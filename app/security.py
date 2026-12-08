@@ -33,7 +33,7 @@ import re
 import threading
 import time
 from datetime import date, datetime, timezone
-from typing import Any
+from typing import Any, NoReturn
 from collections import defaultdict, deque
 
 from fastapi import HTTPException, Request
@@ -154,6 +154,28 @@ def key_max_pending(request: Request) -> int:
     return config.max_pending_per_key() if own is None else int(own)
 
 
+def _expired(entry: dict) -> bool:
+    return entry["expires"] is not None and datetime.now(timezone.utc).date() > entry["expires"]
+
+
+def _refuse_expired(request: Request, given: str, entry: dict) -> NoReturn:
+    """Raise 401 for a key past its expiry date. A revoked key is treated like a wrong one: it counts against the per-client
+    bad-key throttle and its event is written once per client per minute, so it can neither keep the service busy nor
+    flood the security log."""
+    client = client_id(request, "anonymous")
+    path = request.url.path
+    try:
+        limiter.check("badkey:" + client, limit=config.bad_key_limit_per_minute())
+    except HTTPException:
+        if audit.first_in_window("auth_throttled:" + client):
+            audit.event("auth_throttled", client=client, path=path)
+        raise
+    if audit.first_in_window("auth_key_expired:" + given[:16] + ":" + client):
+        audit.event("auth_key_expired", key=given[:16], key_name=entry["name"], client=client, path=path)
+    raise HTTPException(401, {"code": "key_expired", "message": "This API key has expired"},
+                        headers={"WWW-Authenticate": "ApiKey"})
+
+
 def authenticate(request: Request) -> str:
     """FastAPI dependency: returns the caller's owner id (a short hash of the key) or raises 401."""
     keys = _keys()
@@ -171,10 +193,8 @@ def authenticate(request: Request) -> str:
             match = match or k
     path = request.url.path
     if match is not None:
-        if match["expires"] is not None and datetime.now(timezone.utc).date() > match["expires"]:
-            audit.event("auth_key_expired", key=given[:16], key_name=match["name"], client=client_id(request, "anonymous"), path=path)
-            raise HTTPException(401, {"code": "key_expired", "message": "This API key has expired"},
-                                headers={"WWW-Authenticate": "ApiKey"})
+        if _expired(match):
+            _refuse_expired(request, given, match)
         _set_identity(request, match)
         return given[:16]
     # Throttle wrong keys per client address so a key cannot be guessed at full speed
@@ -279,9 +299,9 @@ def permission_for(path: str) -> str | None:
 
 
 def refuse_before_body(scope) -> tuple[int, Any, dict] | None:
-    """For a request that carries a body: (status, detail, headers) when its API key is missing or unknown, so the body is
-    never read or parsed for a caller without a key. Refusals are throttled and recorded exactly as authenticate() does. A
-    known key (also an expired one, which authenticate() answers) returns None and the request goes on."""
+    """For a request that carries a body: (status, detail, headers) when its API key is missing, unknown or expired, so the
+    body is never read or parsed for a caller without a usable key. Refusals are throttled and recorded exactly as
+    authenticate() does. A known key that has not expired returns None and the request goes on."""
     from starlette.requests import Request as _Request  # noqa: WPS433
     keys = _keys()
     if not keys:
@@ -297,11 +317,21 @@ def refuse_before_body(scope) -> tuple[int, Any, dict] | None:
         if hmac.compare_digest(given, k["digest"]):
             known = known or k
     if known is not None:
+        if _expired(known):                          # refused, throttled and recorded like a wrong key, before the body
+            try:
+                _refuse_expired(request, given, known)
+            except HTTPException as exc:
+                return exc.status_code, exc.detail, dict(exc.headers or {})
         # The role is checked before the body is read too: a key that may not use this route gets 403 at once, and nothing
         # it sent is parsed (a validation error could otherwise answer before the role check).
         needed = permission_for(request.url.path)
         if needed and needed not in PERMISSIONS.get(known["role"], ()):
-            audit.event("forbidden", key=given[:16], role=known["role"], permission=needed, path=request.url.path)
+            try:
+                limiter.check(given[:16])            # the route's own per-key limit, which would have run before allow()
+            except HTTPException as exc:
+                return exc.status_code, exc.detail, dict(exc.headers or {})
+            if audit.first_in_window("forbidden:" + given[:16] + ":" + needed):   # once per key per minute, not per request
+                audit.event("forbidden", key=given[:16], role=known["role"], permission=needed, path=request.url.path)
             return 403, {"code": "forbidden", "message": f"This API key's role ({known['role']}) does not allow this action"}, {}
         return None
     client = client_id(request, "anonymous")

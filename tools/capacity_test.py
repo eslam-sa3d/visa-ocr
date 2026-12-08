@@ -15,6 +15,8 @@ What to read from the table: "per minute" stops rising at the service's capacity
 longer. Size the servers so that the expected uploads a minute at peak are about 60% of that capacity. "busy" counts uploads
 the service turned away because its queue was full; "unclear" counts photos refused at once as unusable.
 Nothing about the documents is printed or written: only counts and seconds.
+The number of readers comes from /readyz, which gives it only to a key that may list models (role admin or full) and when the
+service has no keys. With the portal key alone it is "not reported"; the portal key is all this test needs.
 """
 from __future__ import annotations
 
@@ -94,7 +96,7 @@ def main() -> int:
         print(f"no JPEG or PNG images under {a.images}")
         return 2
     try:
-        ready = requests.get(a.url + "/readyz", timeout=20, verify=not a.insecure).json()
+        ready = requests.get(a.url + "/readyz", headers={"X-API-Key": a.key} if a.key else {}, timeout=20, verify=not a.insecure).json()
     except requests.RequestException as exc:
         print(f"the service does not answer at {a.url}: {type(exc).__name__}")
         return 2

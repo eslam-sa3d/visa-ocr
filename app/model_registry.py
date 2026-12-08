@@ -184,18 +184,27 @@ _DESKTOP_FILES = {".DS_Store", "Thumbs.db", "desktop.ini"}      # written by fil
 
 
 def _model_files(path: Path) -> list[Path]:
-    return sorted(p for p in Path(path).rglob("*") if p.is_file() and p.name not in _DESKTOP_FILES)
+    """The files of a model folder, sorted. The desktop-manager files are left out at the top of the folder only: a file of
+    that name further down is part of the model as far as the checksum goes."""
+    root = Path(path)
+    return sorted(p for p in root.rglob("*") if p.is_file() and not (p.name in _DESKTOP_FILES and p.parent == root))
 
 
 def dir_sha256(path: Path) -> str:
-    """Hash of a model directory: file names and contents, in sorted order. Files a desktop file manager drops into a folder
-    (.DS_Store and the like) are left out, so looking at a model folder in Finder does not make it fail its checksum."""
+    """Hash of a model directory: file names and contents, in sorted order. Each file is written as the length of its name,
+    the name, and the SHA-256 of its content (a fixed 32 bytes), so no byte can be moved from one file or name to the next
+    without changing the digest. Files a desktop file manager drops at the top of a folder (.DS_Store and the like) are
+    left out, so looking at a model folder in Finder does not make it fail its checksum."""
     h = hashlib.sha256()
     for f in _model_files(path):
-        h.update(str(f.relative_to(path)).encode())
+        name = str(f.relative_to(path)).encode()
+        content = hashlib.sha256()
         with open(f, "rb") as fh:
             for chunk in iter(lambda: fh.read(1 << 20), b""):
-                h.update(chunk)
+                content.update(chunk)
+        h.update(len(name).to_bytes(8, "big"))
+        h.update(name)
+        h.update(content.digest())
     return h.hexdigest()
 
 

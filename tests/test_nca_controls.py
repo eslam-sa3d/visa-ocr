@@ -74,6 +74,79 @@ def test_expired_and_unknown_keys_are_refused_and_recorded(roles):
     assert "auth_throttled" in [e["event"] for e in events(log)]
 
 
+def test_readiness_details_go_only_to_a_key_that_may_list_models(roles, monkeypatch):
+    """/readyz needs no key, but model ids, readers and warnings go only where /v1/models would answer (roles admin and full)."""
+    client, log = roles
+    monkeypatch.setenv("OCR_ENGINE", "ensemble")
+    monkeypatch.setenv("FACE_COMPARE", "0")
+    plain = {"status": "ready"}
+    assert client.get("/readyz").json() == plain                                    # no key: the status alone
+    for name in ("portal", "reviewer"):                                             # keys without the "models" permission
+        r = client.get("/readyz", headers=h(name))
+        assert r.status_code == 200 and r.json() == plain, name
+    for headers in (h("admin"), {"Authorization": "Bearer " + KEYS["admin"]}):
+        r = client.get("/readyz", headers=headers)
+        assert r.status_code == 200 and r.json()["status"] == "ready" and {"authEnabled", "readers", "faceModels"} <= set(r.json())
+    for headers in (h("old"), {"X-API-Key": "wrong" * 8}, {"Authorization": "Bearer " + "wrong" * 8}):   # expired, wrong: not 401
+        r = client.get("/readyz", headers=headers)
+        assert r.status_code == 200 and r.json() == plain
+    names = [e["event"] for e in events(log)]
+    assert names.count("auth_failed") == 2 and names.count("auth_key_expired") == 1      # a wrong key is still recorded
+    assert "forbidden" not in names                                                 # a key without the permission is not an incident
+    for _ in range(config.bad_key_limit_per_minute() + 2):                          # past the limit authenticate answers 429
+        r = client.get("/readyz", headers={"X-API-Key": "wrong" * 8})
+        assert r.status_code == 200 and r.json() == plain
+    assert client.get("/readyz", headers=h("admin")).json()["status"] == "ready"
+
+
+def test_not_ready_names_its_reasons_only_to_a_key_that_may_list_models(roles, monkeypatch, caplog):
+    """The 503 stays a 503 for everyone; the reasons are in the service log, once, and in the body only for the operator's key."""
+    client, _ = roles
+    monkeypatch.setenv("OCR_ENGINE", "ensemble")
+    monkeypatch.setenv("FACE_COMPARE", "0")
+    monkeypatch.setattr(audit, "write_failed", True)                                # one reason that needs no model files
+    monkeypatch.setitem(main._not_ready_logged, "text", "")
+    with caplog.at_level("WARNING", logger="visa-ocr"):
+        none, portal, wrong, admin = (client.get("/readyz", headers=hd) for hd in ({}, h("portal"), {"X-API-Key": "wrong" * 8}, h("admin")))
+    assert [r.status_code for r in (none, portal, wrong, admin)] == [503, 503, 503, 503]
+    assert none.json() == portal.json() == wrong.json() == {"detail": {"code": "not_ready", "message": "The service is not ready"}}
+    assert "AUDIT_LOG_FILE" in admin.json()["detail"]["message"] and admin.json()["detail"]["code"] == "not_ready"
+    assert caplog.text.count("not ready:") == 1 and "AUDIT_LOG_FILE" in caplog.text
+
+
+MULTIPART = {"Content-Type": "multipart/form-data; boundary=x"}
+
+
+def test_an_expired_key_with_a_body_is_refused_before_the_body_and_throttled_like_a_wrong_key(roles, monkeypatch):
+    """CWE-770: a revoked key is no way round the wrong-key limit, the once-a-minute log line or the refusal before the body."""
+    client, log = roles
+    monkeypatch.setenv("BAD_KEY_LIMIT_PER_MIN", "3")
+    got = [client.post("/v1/documents/extract", content=b"not multipart at all", headers={**MULTIPART, **h("old")}) for _ in range(5)]
+    assert [r.status_code for r in got] == [401, 401, 401, 429, 429]
+    assert got[0].json()["detail"]["code"] == "key_expired" and got[0].headers["www-authenticate"] == "ApiKey"
+    assert got[3].headers["retry-after"]
+    names = [e["event"] for e in events(log)]
+    assert names.count("auth_key_expired") == 1 and names.count("auth_throttled") == 1
+
+
+def test_an_expired_key_without_a_body_is_throttled_and_recorded_once_a_minute(roles, monkeypatch):
+    client, log = roles
+    monkeypatch.setenv("BAD_KEY_LIMIT_PER_MIN", "2")
+    got = [client.get("/v1/models", headers=h("old")) for _ in range(5)]
+    assert [r.status_code for r in got] == [401, 401, 429, 429, 429]
+    assert got[0].json()["detail"]["code"] == "key_expired"
+    names = [e["event"] for e in events(log)]
+    assert names.count("auth_key_expired") == 1 and names.count("auth_throttled") == 1
+
+
+def test_a_role_refusal_before_the_body_is_limited_and_recorded_once_a_minute(roles, monkeypatch):
+    client, log = roles
+    monkeypatch.setenv("RATE_LIMIT_PER_MIN", "3")
+    got = [client.post("/v1/documents/extract", content=b"x", headers={**MULTIPART, **h("reviewer")}).status_code for _ in range(5)]
+    assert got == [403, 403, 403, 429, 429]
+    assert [e["event"] for e in events(log)].count("forbidden") == 1
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes (0600); on Windows the folder's ACL decides")
 def test_security_log_records_actions_without_document_values(roles, tmp_path):
     """ECC 2-12-3: who did what and when, ready for a SIEM; never a name, a number or a line of the document."""
@@ -189,6 +262,49 @@ def test_uploads_are_scanned_when_a_scanner_is_configured(tmp_path, monkeypatch)
     assert not list(Path(__import__("tempfile").gettempdir()).glob("visa-ocr-scan-*"))    # no upload left behind
     monkeypatch.delenv("UPLOAD_SCAN_COMMAND")
     assert send().status_code == 200
+
+
+def _every_upload_route(png):
+    """(path, files) for each route that takes an upload, one image per file field."""
+    one = lambda: ("p.png", png, "image/png")  # noqa: E731
+    return [("/v1/documents/extract", {"files": one()}), ("/v1/documents/check", {"file": one()}),
+            ("/v1/photos/check", {"file": one()}), ("/v1/faces/compare", {"document": one(), "photo": one()})]
+
+
+def test_every_image_upload_is_scanned_before_it_is_opened(monkeypatch):
+    """ECC 2-3-3-1: an image on the check and compare routes goes to the scanner like on extract (not only a PDF), and one
+    the scanner refuses is never opened."""
+    monkeypatch.setattr(main, "get_engine", lambda: _Fixed())
+    opened = []
+    monkeypatch.setattr(main, "validate_image", lambda *a: opened.append(a) or (400, 120))
+    scanned = []
+
+    def infected(data):
+        scanned.append(data)
+        raise main.UploadError(422, "malware_detected", "The file was rejected by the malware scanner")
+    monkeypatch.setattr(main, "scan_for_malware", infected)
+    client = TestClient(main.app)
+    png = png_bytes()
+    for path, files in _every_upload_route(png):
+        scanned.clear()
+        r = client.post(path, files=files)
+        assert r.status_code == 422 and r.json()["detail"]["code"] == "malware_detected", path
+        assert scanned == [png], path                      # refused at the first file, which was the scanner's to see
+    assert opened == []                                    # nothing was opened by Pillow
+
+
+def test_each_image_is_scanned_once(monkeypatch):
+    """Moving the scan into the common intake must not scan an image a second time on extract."""
+    monkeypatch.setattr(main, "get_engine", lambda: _Fixed())
+    scanned = []
+    monkeypatch.setattr(main, "scan_for_malware", scanned.append)
+    client = TestClient(main.app)
+    png = png_bytes()
+    r = client.post("/v1/documents/extract", files=[("files", ("p.png", png, "image/png"))] * 2)
+    assert r.status_code == 200 and scanned == [png, png]
+    scanned.clear()
+    r = client.post("/v1/documents/check", files={"file": ("p.png", png, "image/png")})
+    assert r.status_code == 200 and scanned == [png]
 
 
 def test_aes_256_gcm_option_for_stored_data(tmp_path, monkeypatch):

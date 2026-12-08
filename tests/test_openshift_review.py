@@ -671,6 +671,31 @@ def test_run3_34_tools_never_take_a_key_on_the_command_line(tmp_path):
     assert keyarg.read_file(str(f)) == "s" * 40
 
 
+def test_run3_34_key_from_the_environment_is_taken_as_the_key_and_never_echoed(monkeypatch, capsys, tmp_path):
+    """The environment value is the key, not a path: it must come out of parse_args unread and unprinted."""
+    import argparse
+    import sys
+    sys.path.insert(0, str(ROOT / "tools"))
+    import keyarg
+    fake, fake2 = "k1-" + "a" * 37, "k2-" + "b" * 37
+    monkeypatch.setenv("VISA_OCR_API_KEY", fake)
+    monkeypatch.setenv("VISA_OCR_API_KEY2", fake2)
+    ap = argparse.ArgumentParser()
+    keyarg.add(ap, dest="key")
+    keyarg.add(ap, "--key2-file", dest="key2", env="VISA_OCR_API_KEY2")
+    a = ap.parse_args([])
+    assert (a.key, a.key2) == (fake, fake2) and type(a.key) is str and type(a.key2) is str
+    with pytest.raises(SystemExit):                      # a bad --key-file reports the file, with no trace of the environment key
+        ap.parse_args(["--key-file", str(tmp_path / "missing")])
+    err = capsys.readouterr().err
+    assert "cannot read" in err and fake not in err and fake2 not in err
+    monkeypatch.delenv("VISA_OCR_API_KEY")
+    monkeypatch.delenv("VISA_OCR_API_KEY2")
+    ap = argparse.ArgumentParser()
+    keyarg.add(ap, dest="key")
+    assert ap.parse_args([]).key is None
+
+
 def test_run3_32_review_page_keeps_values_for_the_tab_only():
     src = (ROOT / "tools" / "read_folder.py").read_text(encoding="utf-8")
     assert "sessionStorage.setItem" in src and "localStorage.setItem" not in src and "localStorage.removeItem(KEY)" in src
