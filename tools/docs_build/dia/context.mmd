@@ -1,0 +1,11 @@
+flowchart LR
+  A[Applicant browser] -->|uploads passport, visa, card, photo| P[Visa portal backend]
+  P -->|HTTPS + API key or mTLS<br/>one call, answer with the result| G[API gateway / OpenShift Route]
+  G --> API[visa-ocr API pods<br/>no readers, no state]
+  API -->|job + sealed images| DB[(PostgreSQL<br/>job queue)]
+  W[visa-ocr worker pods<br/>OCR readers, face and photo checks] -->|claim job, write sealed result| DB
+  M[Monitoring] -->|/metrics with token| API
+  M --> W
+  T[Training server<br/>offline] -.->|signed models in a new image| REG[Internal registry]
+  REG -.-> API
+  REG -.-> W

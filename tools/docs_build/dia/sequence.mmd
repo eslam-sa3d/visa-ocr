@@ -1,0 +1,25 @@
+sequenceDiagram
+  participant P as Portal backend
+  participant A as TrueZone API
+  participant Q as PostgreSQL queue
+  participant W as Worker
+  P->>A: POST /v1/documents/extract (files, Idempotency-Key, X-Correlation-ID)
+  A->>A: key, role, size, type, malware scan, image quality
+  alt photo unusable
+    A-->>P: 422 image_unclear + retake (en, ar)
+  else accepted
+    A->>Q: queue the reading (sealed)
+    W->>Q: claim next reading
+    W->>W: find MRZ, read (two readers), check digits, ICAO 9303, acceptance rules
+    W->>Q: sealed result, status done or failed
+    A->>Q: wait for the result (up to 20 s)
+    A-->>P: 200 {correlationId, status, result, error}
+  end
+  opt reading longer than 20 s (rare)
+    A-->>P: 504 {detail: {code: timed_out}}
+    P->>A: same upload again, same Idempotency-Key
+    A-->>P: 200 with the result
+  end
+  opt needsReview or retake
+    P->>P: show retake message or route to a reviewer
+  end

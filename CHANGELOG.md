@@ -87,6 +87,9 @@ Arabic name found on 78 Tunisian passports (58 before), place of birth in Arabic
   like a date that has at least five real digits. Go-live check: Bahrain card dates empty on 10 of 10.
 - `tools/doc_shapes.py`: for documents not read, slow, or with an empty key field, the steps, why the MRZ strip missed,
   and the shapes of every text line the readers saw (labels and MRZ fillers kept, no values).
+- Handover documents updated for 2.1.0: answers within 20 s of arrival (queue wait included; most passports in about
+  3 s), `expected_sex` and `expected_name_arabic`, WebP uploads and `bad_type`, `document.issueDate`, 503 `busy` when the
+  queue wait leaves no time, client time-out 25 s (was 100 s). Their generator scripts are now in `tools/docs_build/`.
 - The enlarged Arabic re-reading starts a spot only when the time one spot takes (timed on the first) is still left
   before the answer is due; it checked for 0.6 s, and one re-read of a large photo takes over a second. Run 12
   (MacBook, 30 real passports, daae71d): median 2.9 s, max 5.3 s, 29 of 30 within 5 s; the one over was an Arab

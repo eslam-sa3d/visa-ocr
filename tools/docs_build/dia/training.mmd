@@ -1,0 +1,10 @@
+flowchart TB
+  A[Official specimens labelled<br/>on the training machine] --> B[Second person approves]
+  G[Generated documents<br/>made-up holders] --> D
+  B --> D[prepare_dataset.py]
+  D --> E[Fine-tune on the training server<br/>no internet]
+  E --> F[Score on the golden set<br/>never trained on]
+  F -->|better on every script and type| H[register_model.py: candidate]
+  F -->|not better| X[Rejected, model in use kept]
+  H --> S[Sign manifest Ed25519<br/>build a new image]
+  S --> I[Roll out; rollback available]

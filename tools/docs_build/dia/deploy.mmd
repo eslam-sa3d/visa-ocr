@@ -1,0 +1,16 @@
+flowchart TB
+  CLIENT[Portal backend / gateway] -->|HTTPS| RT
+  subgraph NS[OpenShift namespace visa-ocr]
+    RT[Route: reencrypt, /v1 only, HSTS] --> SVC[Service visa-ocr-api :8443]
+    SVC --> D1[Deployment visa-ocr-api<br/>2+ pods, no readers]
+    D2[Deployment visa-ocr-worker<br/>scaled by KEDA on queue depth<br/>health and metrics on :8081]
+    SEC[Secrets: API keys file, data key, DB URL file,<br/>metrics token, manifest public key]
+    PM[PodMonitor: /metrics]
+  end
+  D1 --> PG[(PostgreSQL primary + standby<br/>sslmode=verify-full)]
+  D2 --> PG
+  D1 -->|INSTREAM| CL[clamd malware scanner]
+  SEC -.-> D1
+  SEC -.-> D2
+  PM -.-> D1
+  PM -.-> D2

@@ -1,0 +1,15 @@
+flowchart TB
+  U[Upload: JPEG, PNG or PDF] --> V[Checks: size, type, pixels, malware scan]
+  V --> Q[Image quality: blur, light, glare, cut-off]
+  Q --> F[Find the MRZ band, straighten the page]
+  F --> R1[Reader 1: Tesseract<br/>project OCR-B model]
+  F --> R2[Reader 2: RapidOCR ONNX]
+  R1 --> C[Parse ICAO 9303 formats<br/>TD1 TD2 TD3 MRV-A MRV-B]
+  R2 --> C
+  C --> D[Check digits, look-alike repair,<br/>ICAO 9303 conformance]
+  D --> AC[Acceptance rule table:<br/>agreement, check digits, confidence]
+  AC --> PF[Printed fields by label:<br/>issue date, place, Arabic name]
+  F -->|no MRZ| CARD[Card front reader: Gulf IDs, permits]
+  CARD --> AC
+  PF --> OUT[Result: fields, fieldStatus, flags, needsReview]
+  Q -->|unusable| X[422 image_unclear + retake message]
