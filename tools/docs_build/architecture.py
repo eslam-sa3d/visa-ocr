@@ -16,7 +16,7 @@ def fill(b):
     b.cover("Architecture Document",
             "Components, data flow, security, deployment, models and training, ICAO 9303 conformance and readiness of the "
             "offline travel-document reader",
-            [["Document", "TrueZone Architecture Document"], ["Version", "2.1"], ["Product version", "TrueZone 2.1.2"],
+            [["Document", "TrueZone Architecture Document"], ["Version", "2.1"], ["Product version", "TrueZone 2.1.3"],
              ["Owner", "TrueZone"],
              ["Audience", "Solution and security architects, platform team, operations, auditors"],
              ["Companion documents", "TrueZone Integration Guide 1.0; docs/ in the repository (each section names its source)"]])

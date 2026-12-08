@@ -4,7 +4,7 @@ TrueZone (technical name visa-ocr). Versions follow docs/VERSIONING.md: MAJOR.MI
 tag `v<version>` on the commit it was built from, and an image `visa-ocr:<version>-<commit>`. The API path version (`/v1`)
 changes only with a breaking API change.
 
-## 2.1.3 (unreleased)
+## 2.1.3 (8 December 2026)
 
 The personal-photo check holds photos to the passport standard by default (PHOTO_STANDARD=passport).
 
