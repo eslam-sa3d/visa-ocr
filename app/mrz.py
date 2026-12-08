@@ -209,6 +209,41 @@ def _repair_field(data: str, chk: str, name: str, st: _State) -> str:
     return fixed
 
 
+def _repair_unprotected(lines: list[str], spans: list[tuple[int, int, int]], compose, chk: str, st: _State) -> list[str]:
+    """Optional data that no check digit of its own covers (TD2, and both TD1 fields) is covered only by the composite. When
+    every field check digit passed as read, nothing was repaired, and the composite fails, the misread is in that optional
+    data: one look-alike change there (0 for O, 1 for I ...) that makes the composite pass, and only one, is taken. Like
+    every repair it is a suggestion: the composite stays marked as failed and a person confirms the field.
+    spans: (line index, start, end) of the optional data; compose(lines) gives the composite's data."""
+    if not chk.isdigit() or st.failed_before_repair:
+        return lines
+    if not all(st.checks.get(k, True) for k in ("document_number", "birth_date", "expiry_date")):
+        return lines
+    want = int(chk)
+    try:
+        if check_digit(compose(lines)) == want:
+            return lines
+    except MrzError:
+        return lines
+    found = []
+    for n, a, b in spans:
+        for i in range(a, min(b, len(lines[n]))):
+            for alt in _CONFUSE.get(lines[n][i], ""):
+                cand = list(lines)
+                cand[n] = lines[n][:i] + alt + lines[n][i + 1:]
+                try:
+                    if check_digit(compose(cand)) == want:
+                        found.append((n, a, b, cand))
+                except MrzError:
+                    pass
+    if len(found) != 1:
+        return lines
+    n, a, b, cand = found[0]
+    st.failed_before_repair.add("composite")
+    st.repaired.append(f"optionalData:{lines[n][a:b].rstrip(FILLER)}->{cand[n][a:b].rstrip(FILLER)}")
+    return cand
+
+
 def _finish(st: _State) -> dict:
     """A repaired field did not pass its check digit as read, so it stays marked as failed. The repair is only a suggestion."""
     for key in st.failed_before_repair:
@@ -435,6 +470,9 @@ def _parse_td2(lines: list[str], today: date) -> MrzResult:
             doc_no = fixed
     f = _two_line_common(l2, st, today, doc=(doc_no, chk))
     f["document_number"] = doc_no.rstrip(FILLER)
+    if not overflowed:
+        l2 = _repair_unprotected([l2], [(0, 28, 35)], lambda ls: ls[0][0:10] + ls[0][13:20] + ls[0][21:35], l2[35], st)[0]
+        opt = l2[28:35]
     _verify(l2[0:10] + l2[13:20] + l2[21:35], l2[35], "composite", st)
     surname, given = _split_names(l1[5:36])
     return MrzResult("TD2", _kind(l1[0:2]), _code(l1[0:2]), _code(l1[2:5]), surname, given,
@@ -477,6 +515,11 @@ def _parse_td1(lines: list[str], today: date) -> MrzResult:
     dob, exp = l2[0:6], l2[8:14]
     _verify(dob, l2[6], "birth_date", st)
     _verify(exp, l2[14], "expiry_date", st)
+    spans = [(1, 18, 29)] + ([(0, 15, 30)] if l1[14] != FILLER else [])     # an overflowing number fills the first field
+    l1, l2 = _repair_unprotected([l1, l2], spans, lambda ls: ls[0][5:30] + ls[1][0:7] + ls[1][8:15] + ls[1][18:29],
+                                 l2[29], st)
+    if l1[14] != FILLER:
+        opt1 = l1[15:30]
     _verify(l1[5:30] + l2[0:7] + l2[8:15] + l2[18:29], l2[29], "composite", st)
 
     surname, given = _split_names(l3)

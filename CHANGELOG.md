@@ -17,6 +17,12 @@ The service uses every core of the specified servers (2-4 CPU, 4-8 GB) and sets 
   answer every later upload busy at once and never recover, because refused uploads added no new readings. An upload
   that has not waited in the queue is now always read; the time a reading needs is capped at three quarters of the
   reading budget; readings older than 10 minutes are forgotten.
+- ID cards with an MRZ answer in half the time: a look-alike misread in optional data that only the composite check
+  digit covers (TD2, and both TD1 fields), such as 0 for O, is set right when every field check digit passes and exactly
+  one change makes the composite pass. The upload is then answered from that reading instead of searching the whole page
+  again; the repair is flagged (mrz_field_repaired) for a person to confirm. Generated Egyptian TD2 cards on one core:
+  13 to 19 s before, 6 to 10 s now. Accuracy gate on generated documents: 91.7% fully correct (was 90.0%), 0 silent
+  wrong.
 
 ## 2.1.0 (8 December 2026, build a4e167b, tagged v2.1.0)
 

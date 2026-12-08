@@ -95,6 +95,25 @@ def _boxes_back(output, scales) -> None:
         output.upright_images = None              # the smaller copies are not the upload: later steps use the upload
 
 
+def _passes_once_repaired(lines) -> bool:
+    """True when the check digits fail only because of one look-alike misread that the MRZ's own check digits single out and
+    set right (a number's O for 0, the optional data's 0 for O): the repaired zone passes every check digit. Reading the
+    whole page again seldom reads that character differently, so the upload is answered from this reading; the repair is
+    flagged and a person confirms the field."""
+    from ..mrz import MrzError, check_score, parse_mrz
+    try:
+        parsed = parse_mrz(lines)
+    except MrzError:
+        return False
+    if not parsed.repaired_fields:
+        return False
+    if not check_score(parsed.lines)[1]:
+        return False
+    with timing.step("strip.repairedByCheckDigit"):
+        pass
+    return True
+
+
 def _strip_answer(images, doc_type_hint):
     """STRIP_FIRST: PaddleOCR reads the MRZ strip alone (about 0.1 s). When every check digit passes and the zone conforms
     to ICAO 9303, that is the MRZ: a document of a state that is not an Arab one is answered from it alone, and an Arab
@@ -160,7 +179,7 @@ def _strip_answer(images, doc_type_hint):
         return out
     if not lines:
         return answer_now("noLines", None)
-    if not check_score(lines)[1]:
+    if not check_score(lines)[1] and not _passes_once_repaired(lines):
         return answer_now("checkDigit", lines)
     try:
         parsed = parse_mrz(lines)
