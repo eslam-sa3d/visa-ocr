@@ -130,6 +130,11 @@ def second_card_reader_min_seconds() -> float:
     return max(0.0, _float("SECOND_CARD_READER_MIN_SECONDS", 3.0))
 
 
+def warm_up_max_seconds() -> float:
+    """WARM_UP_MAX_SECONDS (default 180): the longest the service reports "not ready" while its readers load their models."""
+    return max(0.0, _float("WARM_UP_MAX_SECONDS", 180.0))
+
+
 def reading_budget_seconds() -> float:
     """The reading's own share of the deadline: what is left after taking in the upload and answering (0.6 s)."""
     return max(1.0, response_deadline_seconds() - 0.6)

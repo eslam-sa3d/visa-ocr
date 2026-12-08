@@ -16,6 +16,7 @@ import os
 import threading
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
+from . import config
 
 log = logging.getLogger("visa-ocr")
 _NO_LIMIT = 1 << 60            # cgroup v1 reports "no limit" as a number near the top of the range
@@ -150,11 +151,24 @@ def _child_warm() -> int:
 
 
 _warming: list = []                         # what start() set loading: the readers are ready when it has all finished
+_warming_since: list = []                   # monotonic time the warm-up started
+_warm_warned: list = []
 
 
 def warmed() -> bool:
-    """True when every reader has loaded its models (or no warm-up was started)."""
-    return all(w.done() if hasattr(w, "done") else not w.is_alive() for w in list(_warming))
+    """True when every reader has loaded its models (or no warm-up was started). A warm-up that takes longer than
+    WARM_UP_MAX_SECONDS (default 180) never keeps the service out of work: it then counts as done, with a warning, and the
+    first uploads load what is missing."""
+    import time
+    if all(w.done() if hasattr(w, "done") else not w.is_alive() for w in list(_warming)):
+        return True
+    if _warming_since and time.monotonic() - _warming_since[0] > config.warm_up_max_seconds():
+        if not _warm_warned:
+            _warm_warned.append(1)
+            log.warning("the readers' warm-up took longer than %.0f s: reporting ready; the first uploads may be slower",
+                        config.warm_up_max_seconds())
+        return True
+    return False
 
 
 def _child_read(job_id: str, images: list[bytes], hint: str | None, applicant: dict,
@@ -262,9 +276,11 @@ def start() -> None:
             pools = list(_pools)
         # each reader process starts now and reads a blank page, so its models are loaded before the first upload
         _warming[:] = [pool.submit(_child_warm) for pool in pools]
+        _warming_since[:] = [__import__("time").monotonic()]
     else:
         t = threading.Thread(target=warm_here, name="warm-up", daemon=True)
         _warming[:] = [t]
+        _warming_since[:] = [__import__("time").monotonic()]
         t.start()
 
 

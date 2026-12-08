@@ -94,6 +94,10 @@ Arabic name found on 78 Tunisian passports (58 before), place of birth in Arabic
   civil, هوية, إقامة, بطاقة ...); otherwise the whole-page MRZ searches run while there is time. The release proof for
   2.1.0 (image under emulation on the build Mac) read a clean generated passport as "not found": the MRZ rows came back
   with nothing MRZ-like and the shortcut gave up on the page. The per-upload flag is reset at each upload.
+- Readiness waits for the readers' warm-up at most `WARM_UP_MAX_SECONDS` (default 180), then reports ready with a
+  warning: a stalled warm-up never keeps a pod out of work. The production proof checks readiness once a second for up
+  to 240 s (its loop never slept on a 503, so it gave up within seconds once readiness waited for the readers) and
+  prints the last /readyz answer when it fails; the offline proof waits up to 240 s.
 - The enlarged Arabic re-reading starts a spot only when the time one spot takes (timed on the first) is still left
   before the answer is due; it checked for 0.6 s, and one re-read of a large photo takes over a second. Run 12
   (MacBook, 30 real passports, daae71d): median 2.9 s, max 5.3 s, 29 of 30 within 5 s; the one over was an Arab

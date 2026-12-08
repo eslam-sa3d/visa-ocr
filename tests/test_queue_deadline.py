@@ -97,3 +97,18 @@ def test_the_second_card_reader_is_skipped_when_the_answer_is_due_soon(monkeypat
     with config.answer_by(30):
         pipeline._fill_from_second_reader(result, [b""], "paddle-ocr")
     assert called
+
+
+def test_a_stalled_warm_up_never_keeps_the_service_out_of_work(monkeypatch):
+    import threading
+    from app import readers
+    gate = threading.Event()
+    t = threading.Thread(target=gate.wait, daemon=True)
+    t.start()
+    monkeypatch.setattr(readers, "_warming", [t])
+    monkeypatch.setattr(readers, "_warming_since", [time.monotonic() - 10])
+    monkeypatch.setenv("WARM_UP_MAX_SECONDS", "60")
+    assert not readers.warmed()
+    monkeypatch.setenv("WARM_UP_MAX_SECONDS", "5")
+    assert readers.warmed()
+    gate.set()

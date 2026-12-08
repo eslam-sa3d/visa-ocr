@@ -42,13 +42,16 @@ def call(path, data=None, headers=None):
             return e.code, json.loads(e.read() or b"{}")
         except ValueError:
             return e.code, {}
-for _ in range(120):
+last = None
+for _ in range(240):                       # one check a second: a 503 while the readers load is an answer, not an error
     try:
-        if call("/readyz")[0] == 200: break
-    except Exception:
-        time.sleep(1)
+        last = call("/readyz")
+        if last[0] == 200: break
+    except Exception as exc:
+        last = (type(exc).__name__, {})
+    time.sleep(1)
 else:
-    raise SystemExit("FAIL: the service did not become ready in the production set-up")
+    raise SystemExit("FAIL: the service did not become ready in the production set-up; last /readyz: " + json.dumps(last)[:600])
 def upload(image, name="s.png", ctype="image/png"):
     b = uuid.uuid4().hex
     body = (f"--{b}\r\nContent-Disposition: form-data; name=\"files\"; filename=\"{name}\"\r\nContent-Type: {ctype}\r\n\r\n").encode() + image + f"\r\n--{b}--\r\n".encode()
