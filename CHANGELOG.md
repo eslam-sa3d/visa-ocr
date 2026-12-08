@@ -13,6 +13,10 @@ The service uses every core of the specified servers (2-4 CPU, 4-8 GB) and sets 
   starts 4 (was 3). `READER_MEMORY_GB` still overrides.
 - Busy answer: an upload is refused as busy only when the time left is below the 90th-percentile recent read, not the
   median, so slow documents queued behind others are not started when they cannot finish within the 20 s deadline.
+- Fixed: after a spell of slow readings (for example under a test load beyond the server's cores) the service could
+  answer every later upload busy at once and never recover, because refused uploads added no new readings. An upload
+  that has not waited in the queue is now always read; the time a reading needs is capped at three quarters of the
+  reading budget; readings older than 10 minutes are forgotten.
 
 ## 2.1.0 (8 December 2026, build a4e167b, tagged v2.1.0)
 

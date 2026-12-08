@@ -23,7 +23,8 @@ def _run(job_id: str, images: list[bytes], hint: str | None, applicant: Applican
         waited = max(0.0, time.time() - queued_at)
         metrics.observe("visa_ocr_queue_wait_seconds", waited)
         due_at = queued_at + config.reading_budget_seconds()
-        if config.response_deadline_seconds() <= 30 and due_at - time.time() < read_seconds_needed():
+        if (config.response_deadline_seconds() <= 30 and waited >= config.min_read_seconds()
+                and due_at - time.time() < read_seconds_needed()):
             # it waited so long that its answer is due before a reading could end: the caller is told the service is busy
             # (or has had its 504 already), and the reader goes to an upload that can still be answered in time
             metrics.inc("visa_ocr_jobs_total", outcome="failed", kind="none", needs_review="no", code="busy")
@@ -41,23 +42,28 @@ def _run(job_id: str, images: list[bytes], hint: str | None, applicant: Applican
     return status, payload
 
 
-_recent_reads: "collections.deque[float]" = collections.deque(maxlen=20)
+_recent_reads: "collections.deque[tuple[float, float]]" = collections.deque(maxlen=20)   # (when, seconds)
 _recent_lock = threading.Lock()
+RECENT_READS_SECONDS = 600       # readings older than this are forgotten: a busy spell does not set the rule for long
 
 
 def _note_read_seconds(seconds: float) -> None:
     with _recent_lock:
-        _recent_reads.append(seconds)
+        _recent_reads.append((time.monotonic(), seconds))
 
 
 def read_seconds_needed() -> float:
-    """How long a reading may take on this server: the 90th percentile of its last 20 readings (a slow reading of a hard
-    photo takes two to three times the median), at least MIN_READ_SECONDS. An upload left with less time than this before
-    its answer is due is answered busy rather than read late."""
+    """How long a reading may take on this server: the 90th percentile of its last 20 readings of the past 10 minutes (a
+    slow reading of a hard photo takes two to three times the median), at least MIN_READ_SECONDS and at most three quarters
+    of the reading budget. An upload that waited in the queue and is left with less time than this before its answer is
+    due is answered busy rather than read late. The cap, the 10-minute window and reading every upload that has not
+    waited (_run) keep a spell of slow readings from turning every later upload away: refused uploads add no readings, so
+    without them the rule could never ease."""
+    now = time.monotonic()
     with _recent_lock:
-        recent = sorted(_recent_reads)
+        recent = sorted(s for when, s in _recent_reads if now - when <= RECENT_READS_SECONDS)
     typical = recent[min(len(recent) - 1, int(len(recent) * 0.9))] if len(recent) >= 3 else 0.0
-    return max(config.min_read_seconds(), typical)
+    return max(config.min_read_seconds(), min(typical, 0.75 * config.reading_budget_seconds()))
 
 
 def _queued_at(job) -> float | None:

@@ -1,6 +1,7 @@
 """The 5-second answer counts from the upload's arrival: time waiting in the queue is part of it. An upload that waited until
 no reading could end in time is not read (answered busy), so a reader is never spent on an answer that is already late."""
 import time
+import pytest
 
 from app import config, pipeline, worker
 from app.review import Applicant
@@ -77,12 +78,32 @@ def test_the_time_needed_follows_the_readings_on_this_server(monkeypatch):
     assert worker.read_seconds_needed() == config.min_read_seconds()
     for s in (3.8, 4.0, 4.2):
         worker._note_read_seconds(s)
+    assert worker.read_seconds_needed() == pytest.approx(min(4.2, 0.75 * config.reading_budget_seconds()))
+    monkeypatch.setenv("RESPONSE_DEADLINE_SECONDS", "20")
     assert worker.read_seconds_needed() == 4.2                          # the slow end of recent readings
+    monkeypatch.delenv("RESPONSE_DEADLINE_SECONDS")
     called = []
     monkeypatch.setattr(pipeline, "run", lambda *a, **k: called.append(1) or ("done", {}))
     monkeypatch.setenv("RESPONSE_DEADLINE_SECONDS", "5")
-    status, payload = worker._run("j4", [b""], None, Applicant(), lambda: None, queued_at=time.time() - 1.0)
-    assert status == "failed" and payload["code"] == "busy" and not called     # 3.4 s left, readings take 4 s here
+    status, payload = worker._run("j4", [b""], None, Applicant(), lambda: None, queued_at=time.time() - 1.6)
+    assert status == "failed" and payload["code"] == "busy" and not called     # waited, 2.8 s left, readings take 3.3 s here
+
+
+def test_slow_readings_never_turn_every_later_upload_away(monkeypatch):
+    # 8 Dec 2026, build Mac: after a spell of 20 s readings under load, the 90th percentile passed the 19.4 s budget and
+    # every new upload, queued or not, was answered busy at once, with no reading left to bring the figure down.
+    monkeypatch.setattr(worker, "_recent_reads", __import__("collections").deque(maxlen=20))
+    monkeypatch.setenv("RESPONSE_DEADLINE_SECONDS", "20")
+    for _ in range(20):
+        worker._note_read_seconds(21.0)
+    assert worker.read_seconds_needed() <= 0.75 * config.reading_budget_seconds()
+    called = []
+    monkeypatch.setattr(pipeline, "run", lambda *a, **k: called.append(1) or ("done", {}))
+    status, _ = worker._run("j5", [b""], None, Applicant(), lambda: None, queued_at=time.time() - 0.2)
+    assert status == "done" and called                                  # an upload that has not waited is always read
+    worker._recent_reads.clear()
+    worker._recent_reads.extend((time.monotonic() - worker.RECENT_READS_SECONDS - 1, 21.0) for _ in range(20))
+    assert worker.read_seconds_needed() == config.min_read_seconds()    # an old busy spell is forgotten
 
 
 def test_the_second_card_reader_is_skipped_when_the_answer_is_due_soon(monkeypatch):
