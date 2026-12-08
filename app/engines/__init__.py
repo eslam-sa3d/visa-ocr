@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Callable
 import logging
+import re
 import threading
 
 from .. import timing
@@ -43,6 +44,16 @@ def _strip_first(paddle, images):
     if not lines or not check_score(lines)[1] or _arab_mrz(lines):
         return None
     return EngineOutput(engine=PaddleOcrEngine.name, mrz_lines=lines, mrz_confidence=conf, fields={"mrzOnly": True})
+
+
+_CARD_WORDS = re.compile(r"identity|resident|residence|card|permit|civil|cpr|\bid\b|aufenthalt|titre de s[eé]jour|"
+                         r"permesso|tarjeta|هويه|هوية|اقامه|إقامة|اقامة|بطاقه|بطاقة|مقيم|المدني|الشخصيه|الشخصية", re.I)
+
+
+def _looks_like_a_card(output) -> bool:
+    """A page read with no MRZ whose own text names a card (identity card, residence permit, هوية, إقامة, ...)."""
+    lines = (output.fields or {}).get("textLines") or []
+    return any(_CARD_WORDS.search(str(line.get("text", ""))) for line in lines)
 
 
 def _at_most(images, side: int):
@@ -100,6 +111,8 @@ def _strip_answer(images, doc_type_hint):
         return None
     if not hasattr(paddle, "mrz_strip"):
         return None
+    from . import paddle_ocr as _po
+    _po._ROWS_SAW_MRZ.set(False)                      # per upload: never what an earlier upload's rows saw
     try:
         with timing.step("paddle.mrzStrip"):
             lines, conf = paddle.mrz_strip(images)
@@ -130,6 +143,12 @@ def _strip_answer(images, doc_type_hint):
                 return None
             _boxes_back(page, scales)
             page.mrz_searched = True
+            if not page.mrz_lines and config.time_left() >= config.page_read_seconds() and not _looks_like_a_card(page):
+                # no MRZ in the quick reading, and nothing on the page says card: it may be a passport or visa whose MRZ the
+                # quick readings missed, so the whole-page MRZ searches run while there is time
+                with timing.step("stripMiss.notACardFullSearch"):
+                    pass
+                return None
             with timing.step("stripMiss.pageReadInTime"):
                 pass
             return page

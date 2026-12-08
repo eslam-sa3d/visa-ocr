@@ -366,3 +366,33 @@ def test_a_broken_image_does_not_switch_off_the_shared_reader():
     with pytest.raises(Exception):
         eng._extract([b"\xff\xd8\xff\xe0 broken"], np, Image, ImageOps)
     assert eng._shared_off is False
+
+
+class _PagePaddle(Paddle):
+    """mrz_strip finds nothing; the quick page reading returns the given lines and no MRZ."""
+
+    def __init__(self, page_texts):
+        super().__init__(None)
+        self.page_texts = page_texts
+
+    def extract(self, images, hint, deep=True):
+        self.pages += 1
+        return EngineOutput(engine="paddle-ocr", mrz_lines=None,
+                            fields={"textLines": [{"text": t, "box": [[0, 0], [9, 0], [9, 9], [0, 9]], "image": 0}
+                                                  for t in self.page_texts]})
+
+
+def test_a_card_front_keeps_its_quick_reading_even_with_time_left(monkeypatch):
+    paddle, pair = _PagePaddle(["RESIDENT IDENTITY CARD", "بطاقة هوية مقيم"]), Pair()
+    _setup(monkeypatch, paddle, pair)
+    with config.answer_by(19.4):
+        out = AutoEngine().extract([b""], None)
+    assert paddle.pages == 1 and pair.calls == 0 and out.mrz_searched
+
+
+def test_a_page_with_no_mrz_and_no_card_words_gets_the_full_search_when_there_is_time(monkeypatch):
+    paddle, pair = _PagePaddle(["SURNAME", "GIVEN NAMES", "DATE OF BIRTH"]), Pair()
+    _setup(monkeypatch, paddle, pair)
+    with config.answer_by(19.4):
+        AutoEngine().extract([b""], None)
+    assert pair.calls >= 1 or paddle.pages >= 2            # the whole-page MRZ searches ran after the quick reading

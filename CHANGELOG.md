@@ -90,6 +90,10 @@ Arabic name found on 78 Tunisian passports (58 before), place of birth in Arabic
 - Handover documents updated for 2.1.0: answers within 20 s of arrival (queue wait included; most passports in about
   3 s), `expected_sex` and `expected_name_arabic`, WebP uploads and `bad_type`, `document.issueDate`, 503 `busy` when the
   queue wait leaves no time, client time-out 25 s (was 100 s). Their generator scripts are now in `tools/docs_build/`.
+- The quick page reading of a page with no MRZ is kept only when its text names a card (identity, resident, permit,
+  civil, هوية, إقامة, بطاقة ...); otherwise the whole-page MRZ searches run while there is time. The release proof for
+  2.1.0 (image under emulation on the build Mac) read a clean generated passport as "not found": the MRZ rows came back
+  with nothing MRZ-like and the shortcut gave up on the page. The per-upload flag is reset at each upload.
 - The enlarged Arabic re-reading starts a spot only when the time one spot takes (timed on the first) is still left
   before the answer is due; it checked for 0.6 s, and one re-read of a large photo takes over a second. Run 12
   (MacBook, 30 real passports, daae71d): median 2.9 s, max 5.3 s, 29 of 30 within 5 s; the one over was an Arab
