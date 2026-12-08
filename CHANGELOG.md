@@ -4,7 +4,7 @@ TrueZone (technical name visa-ocr). Versions follow docs/VERSIONING.md: MAJOR.MI
 tag `v<version>` on the commit it was built from, and an image `visa-ocr:<version>-<commit>`. The API path version (`/v1`)
 changes only with a breaking API change.
 
-## 2.1.0 (unreleased until its release build passes; built from the commit tagged v2.1.0)
+## 2.1.0 (8 December 2026, build a4e167b, tagged v2.1.0)
 
 Arabic details read far better, and faster answers. No change to the API's shape: fields are only added.
 
