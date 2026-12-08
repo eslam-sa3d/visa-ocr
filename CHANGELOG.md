@@ -22,6 +22,8 @@ The personal-photo check holds photos to the passport standard by default (PHOTO
   each for its real faults. A drawn frontal face on white is still accepted.
 - PHOTO_STANDARD=lenient restores the earlier behaviour; PHOTO_REFUSE still sets the refusing codes exactly ("none" for
   none). tools/calibrate_photos.py measures the new limits too (head_covered, blurred, background_not_light).
+- tools/check_photos.py: each photo's verdict and measures in a folder, by number. tools/calibrate_photos.py stops when
+  photos in good/ fail the current standard (they would loosen the limits), and says which faults they have.
 
 ## 2.1.2 (8 December 2026)
 

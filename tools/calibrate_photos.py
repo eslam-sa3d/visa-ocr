@@ -111,7 +111,7 @@ def measure_folder(folder: Path) -> dict[str, list[dict]]:
         for f in sorted(sub.rglob("*")):
             if f.suffix.lower() in IMAGE_TYPES:
                 v = photo.check(f.read_bytes())
-                rows.append(v.get("measures", {}))
+                rows.append({**v.get("measures", {}), "_refusedFor": v.get("issues", [])})
         measured[sub.name] = rows
     return measured
 
@@ -124,8 +124,23 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--min-good", type=int, default=30)
     ap.add_argument("--min-bad", type=int, default=10)
     ap.add_argument("--json", help="also write the result to this file")
+    ap.add_argument("--accept-refused-good", action="store_true",
+                    help="calibrate even when photos in good/ fail the current standard (they would loosen it)")
     a = ap.parse_args(argv)
-    result = calibrate(measure_folder(a.folder), a.margin, a.min_catch, a.min_good, a.min_bad)
+    measured = measure_folder(a.folder)
+    refused = [m["_refusedFor"] for m in measured.get("good", []) if m.get("_refusedFor")]
+    if refused and not a.accept_refused_good:
+        counts: dict[str, int] = {}
+        for codes in refused:
+            for c in codes:
+                counts[c] = counts.get(c, 0) + 1
+        print(f"{len(refused)} of {len(measured['good'])} photos in good/ fail the current passport standard: "
+              + ", ".join(f"{c} {n}" for c, n in sorted(counts.items(), key=lambda kv: -kv[1])))
+        print("Limits set from them would let those faults through, so nothing was calibrated. Check each photo with "
+              "tools/check_photos.py; move a faulty one to the folder named by its fault (for example head_covered/), or "
+              "run again with --accept-refused-good if the programme accepts it as good.")
+        return 2
+    result = calibrate(measured, a.margin, a.min_catch, a.min_good, a.min_bad)
     print("photos per folder: " + ", ".join(f"{k} {v}" for k, v in result["photos"].items()))
     if not result["photos"].get("good"):
         print(f"\nNo photos in {a.folder}/good. Put consented photos that meet the rules there (200 or more) and photos with "
