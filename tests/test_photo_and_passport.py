@@ -81,7 +81,8 @@ def test_each_fault_is_named_with_what_to_do(detector, kwargs, faces, expect):
     assert v["retake"]["recommended"] and v["retake"]["message"] == photo.MESSAGES[v["issues"][0]] and len(v["messages"]) >= 1
 
 
-def test_doubts_are_reported_but_do_not_refuse(detector):
+def test_doubts_are_reported_but_do_not_refuse(detector, monkeypatch):
+    monkeypatch.setenv("PHOTO_STANDARD", "lenient")           # the passport standard refuses eyes it cannot see
     detector["eyes"] = [(40, 50, 40, 30)]                                     # one eye found: glasses, hair, a closed eye
     v = photo.check(_photo(colour=False))
     assert v["acceptable"] and v["doubts"] == ["eyes_not_clear", "not_colour"] and v["retake"]["recommended"] is False

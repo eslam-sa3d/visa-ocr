@@ -4,6 +4,25 @@ TrueZone (technical name visa-ocr). Versions follow docs/VERSIONING.md: MAJOR.MI
 tag `v<version>` on the commit it was built from, and an image `visa-ocr:<version>-<commit>`. The API path version (`/v1`)
 changes only with a breaking API change.
 
+## 2.1.3 (unreleased)
+
+The personal-photo check holds photos to the passport standard by default (PHOTO_STANDARD=passport).
+
+- Refused now, each with its retake message in Arabic and English: a square or landscape photo (portrait only, width over
+  height at most 0.85); a background that is not plain white (read along the top of the photo and beside the head above
+  the eyes, so it is measured even when the face fills the frame); a blurred face, measured between the eyes and the
+  mouth so that sharp hair, ears or clothes cannot hide it; a head turned (nose off the middle of the eyes by more than
+  0.10 of their distance, or off the middle of the face box by more than 0.12); head raised, lowered or tilted; eyes
+  closed or not visible; a smile (now also teeth showing); dark glasses; a covered face; and a cap, hat or hair over the
+  forehead (new code head_covered: under 60% of the forehead is skin). A religious head covering is allowed when the whole
+  face shows. Glasses, uneven light and glare stay advice.
+- A face the frontal finder misses (turned, or under a cap) is found by the landmark model, so the photo gets the real
+  reason instead of "too bright".
+- Measured on six photos supplied on 8 Dec 2026 (none passport-standard): before, 4 were accepted; now all 6 are refused,
+  each for its real faults. A drawn frontal face on white is still accepted.
+- PHOTO_STANDARD=lenient restores the earlier behaviour; PHOTO_REFUSE still sets the refusing codes exactly ("none" for
+  none). tools/calibrate_photos.py measures the new limits too (head_covered, blurred, background_not_light).
+
 ## 2.1.2 (8 December 2026)
 
 Runs on Windows and Linux, from source and as the image, proven on every change by CI.

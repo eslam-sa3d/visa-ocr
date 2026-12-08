@@ -431,7 +431,7 @@ python tools/accuracy_real.py ~/Development/visa-ocr-testdata \\
     # 13 -----------------------------------------------------------------------------------------------------------
     b.h1("Level 10: photo checks and face comparison")
     b.h2("Photo checks")
-    b.code("""mkdir -p ~/Development/visa-ocr-photos/{good,eyes_closed,glasses,dark_glasses,head_turned,head_up_down,head_tilted,not_neutral,face_covered,uneven_light,glare}
+    b.code("""mkdir -p ~/Development/visa-ocr-photos/{good,eyes_closed,glasses,dark_glasses,head_turned,head_up_down,head_tilted,not_neutral,face_covered,head_covered,uneven_light,glare}
 # 200+ consented photos that meet the rules in good/, 30+ per fault folder
 python tools/calibrate_photos.py ~/Development/visa-ocr-photos --json ~/Development/visa-ocr-photos/calibration.json""")
     b.p("Passes when no good photo is flagged at the printed limits. Checks that catch at least 80% of their fault photos "

@@ -1,13 +1,16 @@
 """Is this a usable personal photo for a visa application? Checked from the picture alone, in a fraction of a second.
 
 What is checked: the size and shape of the picture, that there is one face, that the face is large enough, centred and
-whole, that the face is sharp, neither dark nor washed out, evenly lit and free of glare, and that the background is light
-and plain. With the face-landmark model (app/face_models.py, YuNet: five points per face) the head's turn, tilt and nod,
-open eyes, a neutral mouth, glasses and a covered lower face are measured too.
+whole, that the face is sharp, neither dark nor washed out, evenly lit and free of glare, and that the background is plain
+white. With the face-landmark model (app/face_models.py, YuNet: five points per face) the head's turn, tilt and nod, open
+eyes, a neutral mouth, glasses, a covered lower face, a cap or hat over the forehead, and the sharpness of the face itself
+(eyes to mouth, so a sharp background or hair cannot hide a blurred face) are measured too.
 
-Checks that are not yet calibrated on real applicant photos are reported as doubts (a retake is suggested, the photo is not
-refused). PHOTO_REFUSE lists the codes that refuse a photo once the programme has measured them (for example
-PHOTO_REFUSE=head_turned,eyes_closed,dark_glasses). Every limit is a PHOTO_<NAME> setting (config.photo_thresholds).
+The default is the passport standard (PHOTO_STANDARD=passport): a portrait photo on a plain white background, the face sharp,
+straight and facing the camera, neutral, eyes open, no cap or hat; each of these refuses the photo. A religious head covering
+is allowed when the whole face shows. PHOTO_STANDARD=lenient keeps pose, expression and covering as doubts (a retake is
+suggested, the photo is not refused). PHOTO_REFUSE lists the codes that refuse a photo when set. Every limit is a
+PHOTO_<NAME> setting (config.photo_thresholds).
 
 Nothing is stored, nothing is compared: this says whether the photo meets the rules, not whose face it shows.
 The faces are found with OpenCV (no model fetched at run time, nothing leaves the machine).
@@ -40,13 +43,15 @@ MESSAGES = {
                     "photo again.",
     "glare": "Light is shining or reflecting on your face. Move away from direct light or turn off the flash, and take the "
              "photo again.",
-    "background_not_light": "The background is too dark. Stand in front of a plain white or light wall and take the photo again.",
-    "background_not_plain": "The background is not plain. Stand in front of a plain white or light wall, with nothing "
-                            "behind you, and take the photo again.",
+    "background_not_light": "The background is not white. Stand in front of a plain white wall and take the photo again.",
+    "background_not_plain": "The background is not plain. Stand in front of a plain white wall, with nothing behind you, "
+                            "and take the photo again.",
     "head_turned": "Your head is turned to one side. Look straight at the camera with your face to the front.",
     "head_up_down": "Your head is raised or lowered. Hold your head level and look straight at the camera.",
     "eyes_closed": "Your eyes look closed. Open your eyes, look straight at the camera, and take the photo again.",
     "not_neutral": "Keep a neutral expression: mouth closed and no smile. Take the photo again.",
+    "head_covered": "A cap, hat or hair covers your forehead. Take off the cap or hat and keep your forehead uncovered; a "
+                    "religious head covering is allowed when your whole face shows.",
     "dark_glasses": "Dark glasses hide your eyes. Take off your glasses and take the photo again.",
     "glasses": "You seem to be wearing glasses. Take off your glasses and take the photo again.",
     "face_covered": "Part of your face is covered. Your whole face must show, from the top of the forehead to the chin; a "
@@ -126,6 +131,8 @@ def check(raw: bytes, lang: str = "en") -> dict:
         doubts.append("not_colour")
 
     faces = find_faces(grey)
+    if not faces:
+        faces = _landmark_faces(rgb)        # a face turned a little, or under a cap, that the frontal finder misses
     measures["faces"] = len(faces)
     if not faces:
         overall = float(grey.mean())
@@ -159,29 +166,11 @@ def check(raw: bytes, lang: str = "en") -> dict:
         issues.append("too_bright")
     _light_checks(face, t, measures, doubts)
 
-    # The background: beside the head and above it, away from hair and shoulders.
-    parts = []
-    upper = max(1, int(y + fh * 0.55))
-    left, right = int(x - fw * 0.45), int(x + fw * 1.45)
-    if left > 4:
-        parts.append(rgb[:upper, :left])
-    if right < w - 4:
-        parts.append(rgb[:upper, right:])
-    above = int(y - fh * 0.45)
-    if above > 4:
-        parts.append(rgb[:above, max(0, left):min(w, right)])
-    if parts:
-        pixels = np.concatenate([p.reshape(-1, 3) for p in parts]).astype(np.float32)
-        tone = pixels.mean(axis=1)
-        measures.update(backgroundBrightness=round(float(tone.mean()), 1), backgroundSpread=round(float(tone.std()), 1))
-        if tone.mean() < t["background_light"]:
-            issues.append("background_not_light")
-        if tone.std() > t["background_spread"]:
-            issues.append("background_not_plain")
-
     marks = _landmarks(rgb, faces[0], measures)
+    _background(rgb, faces[0], marks, t, measures, issues)
     if marks is not None:
         _landmark_checks(rgb, grey, marks, t, measures, doubts)
+        _passport_checks(rgb, grey, marks, t, measures, issues, doubts)
         return _verdict(issues, doubts, measures, lang)
     eyes = [e for e in find_eyes(grey[y:y + int(fh * 0.62), x:x + fw])]
     measures["eyes"] = len(eyes)
@@ -194,6 +183,86 @@ def check(raw: bytes, lang: str = "en") -> dict:
         if abs(angle) > t["tilt"]:
             doubts.append("head_tilted")
     return _verdict(issues, doubts, measures, lang)
+
+
+def _landmark_faces(rgb) -> list[tuple[int, int, int, int]]:
+    """Faces found by the landmark model, as (x, y, width, height), largest first; [] when it is not installed."""
+    from . import face_models
+    try:
+        found = face_models.detect(rgb[..., ::-1].copy(), min_score=0.6, max_side=640)
+    except face_models.Unavailable:
+        return []
+    boxes = sorted((tuple(int(round(v)) for v in f.box) for f in found), key=lambda b: b[2] * b[3], reverse=True)
+    return [b for b in boxes if b[2] * b[3] >= 0.35 * boxes[0][2] * boxes[0][3]] if boxes else []
+
+
+def _background(rgb, face: tuple, marks, t: dict, measures: dict, issues: list[str]) -> None:
+    """The background must be plain white. It is read along the top of the photo and beside the head above the eyes, away
+    from the hair and shoulders, so it is measured even when the face fills most of the frame (a close selfie)."""
+    import numpy as np
+    h, w = rgb.shape[:2]
+    x, y, fw, fh = face
+    if marks is not None:
+        (rx, ry), (lx, ly) = marks.points["right_eye"], marks.points["left_eye"]
+        d = max(1.0, math.hypot(lx - rx, ly - ry))
+        cx, eye_line, half_head = (rx + lx) / 2, (ry + ly) / 2, 1.6 * d
+    else:
+        cx, eye_line, half_head = x + fw / 2, y + fh * 0.45, fw * 0.95
+    left, right, upper = int(cx - half_head), int(cx + half_head), max(1, int(eye_line))
+    parts = []
+    top = int(min(h * 0.06, max(0.0, y - fh * 0.45)))
+    if top >= 2:
+        parts.append(rgb[:top, :])
+    if left > 4:
+        parts.append(rgb[:upper, :left])
+    if right < w - 4:
+        parts.append(rgb[:upper, right:])
+    if not parts:
+        return
+    pixels = np.concatenate([p.reshape(-1, 3) for p in parts]).astype(np.float32)
+    tone = pixels.mean(axis=1)
+    measures.update(backgroundBrightness=round(float(tone.mean()), 1), backgroundSpread=round(float(tone.std()), 1))
+    if tone.mean() < t["background_light"]:
+        issues.append("background_not_light")
+    if tone.std() > t["background_spread"]:
+        issues.append("background_not_plain")
+
+
+def _passport_checks(rgb, grey, f, t: dict, measures: dict, issues: list[str], doubts: list[str]) -> None:
+    """Sharpness of the face itself, a cap or hat over the forehead, and a head turned within the face box."""
+    import cv2
+    import numpy as np
+    p = f.points
+    (rx, ry), (lx, ly), (nx, _) = p["right_eye"], p["left_eye"], p["nose"]
+    my = (p["mouth_right"][1] + p["mouth_left"][1]) / 2
+    d = max(1.0, math.hypot(lx - rx, ly - ry))
+    ex, ey = (rx + lx) / 2, (ry + ly) / 2
+    inner = _patch(grey, ex, (ey - 0.25 * d + my + 0.2 * d) / 2, 0.75 * d, (my + 0.2 * d - (ey - 0.25 * d)) / 2)
+    if inner is not None:
+        scale = 100.0 / d                                      # the same fine detail whatever the photo's size
+        inner = cv2.resize(inner, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        detail = float(cv2.Laplacian(inner, cv2.CV_64F).var())
+        measures["faceDetail"] = round(detail, 1)
+        if detail < t["detail_sharpness"]:
+            issues.append("blurred")
+    ycc = cv2.cvtColor(rgb, cv2.COLOR_RGB2YCrCb)
+    cheeks = [c for c in (_patch(ycc, rx, ry + 0.5 * d, 0.15 * d, 0.1 * d), _patch(ycc, lx, ly + 0.5 * d, 0.15 * d, 0.1 * d))
+              if c is not None]
+    forehead = _patch(ycc, ex, ey - 0.65 * d, 0.35 * d, 0.12 * d)
+    if cheeks and forehead is not None and ey - 0.77 * d >= 0:
+        skin = np.concatenate([c.reshape(-1, 3) for c in cheeks]).astype(np.float32).mean(axis=0)
+        fpx = forehead.reshape(-1, 3).astype(np.float32)
+        share = float((np.hypot(fpx[:, 1] - skin[1], fpx[:, 2] - skin[2]) < 12).mean())
+        measures["foreheadSkin"] = round(share, 2)
+        if share < t["forehead_skin"]:
+            doubts.append("head_covered")
+            if "dark_glasses" in doubts:           # the brim's shadow darkens the eyes: the cap is the reason to give
+                doubts.remove("dark_glasses")
+    bx, _, bw, _ = f.box
+    offset = (nx - (bx + bw / 2)) / max(1.0, bw)
+    measures["headOffset"] = round(offset, 2)
+    if abs(offset) > t["head_offset"]:
+        doubts.append("head_turned")
 
 
 def _light_checks(face, t: dict, measures: dict, doubts: list[str]) -> None:
@@ -305,11 +374,16 @@ def _landmark_checks(rgb, grey, f, t: dict, measures: dict, doubts: list[str]) -
 
     width = math.hypot(mlx - mrx, mly - mry) / d
     lips = _patch(grey, mx, my, 0.3 * d, 0.1 * d)
-    dark_share = 0.0
+    lips_rgb = _patch(rgb, mx, my, 0.3 * d, 0.1 * d)
+    dark_share = teeth = 0.0
     if lips is not None and cheeks:
-        dark_share = float((lips < 0.45 * float(np.mean([c.mean() for c in cheeks]))).mean())
-    measures.update(mouthWidth=round(width, 2), mouthDark=round(dark_share, 2))
-    if width > t["smile"] or dark_share > t["mouth_open"]:
+        cheek_light = float(np.mean([c.mean() for c in cheeks]))
+        dark_share = float((lips < 0.45 * cheek_light).mean())
+        if lips_rgb is not None:                   # teeth: brighter than the cheeks and nearly colourless (lips are pink)
+            px = lips_rgb.reshape(-1, 3).astype(np.float32)
+            teeth = float(((px.mean(axis=1) > 1.1 * cheek_light) & (px.max(axis=1) - px.min(axis=1) < 45)).mean())
+    measures.update(mouthWidth=round(width, 2), mouthDark=round(dark_share, 2), teethShowing=round(teeth, 2))
+    if width > t["smile"] or dark_share > t["mouth_open"] or teeth > t["teeth"]:
         doubts.append("not_neutral")
 
     ycc = cv2.cvtColor(rgb, cv2.COLOR_RGB2YCrCb)

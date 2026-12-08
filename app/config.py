@@ -256,6 +256,23 @@ def paddle_one_language_score() -> float: return min(1.0, max(0.0, _float("PADDL
 # A passport photo with less page above the MRZ than this many times the height of the MRZ itself is taken as cut off
 # (a whole page has about six times). 0 = no check.
 def page_cut_off_ratio() -> float: return max(0.0, _float("PAGE_CUT_OFF_RATIO", 3.0))
+def photo_standard() -> str:
+    """How strict the personal-photo check is (PHOTO_STANDARD). "passport" (the default since 8 Dec 2026): a passport photo:
+    portrait shape, plain white background, sharp face, head straight and facing the camera, neutral expression, eyes open
+    and visible, no cap or hat (a religious head covering is allowed when the whole face shows); each of these refuses the
+    photo. "lenient": the earlier check, where pose, expression and covering only suggest a retake."""
+    v = os.environ.get("PHOTO_STANDARD", "passport").strip().lower()
+    return v if v in ("passport", "lenient") else "passport"
+
+
+# The passport standard: what each limit is when PHOTO_STANDARD=passport (a PHOTO_<NAME> setting still overrides it).
+_PASSPORT_LIMITS = {"shape_max": 0.85,       # portrait only (passport photos are 35 x 45 mm, 0.78; 4 x 6 cm, 0.67)
+                    "background_light": 200.0,   # white: mean brightness beside and above the head
+                    "turn": 0.10}            # head facing the camera
+PASSPORT_REFUSE = {"head_turned", "head_up_down", "head_tilted", "eyes_closed", "not_neutral", "dark_glasses",
+                   "face_covered", "head_covered", "eyes_not_clear"}
+
+
 def photo_thresholds() -> dict:
     """Limits of the personal-photo check; each can be set as PHOTO_<NAME> (for example PHOTO_MIN_SIDE=600)."""
     d = {"min_side": 300,            # pixels on the shorter side
@@ -277,7 +294,16 @@ def photo_thresholds() -> dict:
          "frame_edges": 2.6,         # edges across the bridge of the nose over the forehead's; higher: a glasses frame
          "smile": 1.02,              # mouth width over the eye distance; higher: a smile
          "mouth_open": 0.3,          # share of dark pixels between the lips; higher: an open mouth
-         "cover_colour": 22.0}       # colour difference between the cheeks and around the mouth; higher: covered
+         "teeth": 0.1,               # share of the mouth showing teeth (31% on a smile, 0% closed); higher: a smile
+         "cover_colour": 22.0,       # colour difference between the cheeks and around the mouth; higher: covered
+         # Measured on the landmarks (8 Dec 2026): a blurred face read 1, sharp faces 100 to 170; a cap left 39% of the
+         # forehead as skin, bare heads and religious coverings 98 to 100%; the background beside and above the head read
+         # 234 to 248 on white, 178 on grey, 85 to 90 on beige or dark walls.
+         "detail_sharpness": 30.0,   # fine detail between the eyes and the mouth, at a fixed scale; lower is blurred
+         "forehead_skin": 0.6,       # share of the forehead (above the eyebrows) that is skin; lower: a cap, hat or hair
+         "head_offset": 0.12}        # nose off the middle of the face box, as a share of its width; higher: head turned
+    if photo_standard() == "passport":
+        d.update(_PASSPORT_LIMITS)
     return {k: _float("PHOTO_" + k.upper(), v) for k, v in d.items()}
 
 
@@ -325,8 +351,12 @@ def face_document_side() -> int: return max(640, _int("FACE_DOCUMENT_SIDE", 1600
 
 def photo_refuse() -> set[str]:
     """Codes of the personal-photo check that refuse a photo instead of only suggesting a retake (PHOTO_REFUSE, comma
-    separated). Add a code only after it has been measured on real photos: no good photo may be refused by it."""
-    return {c.strip() for c in os.environ.get("PHOTO_REFUSE", "").split(",") if c.strip()}
+    separated). Unset: the passport standard's codes (PASSPORT_REFUSE), or none with PHOTO_STANDARD=lenient. Set it to
+    "none" to refuse on none of them."""
+    raw = os.environ.get("PHOTO_REFUSE")
+    if raw is None:
+        return set(PASSPORT_REFUSE) if photo_standard() == "passport" else set()
+    return {c.strip() for c in raw.split(",") if c.strip() and c.strip() != "none"}
 
 
 def paddle_shared_detection() -> bool: return _flag("PADDLE_SHARED_DETECTION", True)   # find text once, read it per language; 0 = one pipeline per language

@@ -97,10 +97,14 @@ def test_frontal_open_eyed_neutral_face_has_no_doubt(faces):
     ({"left_eye": (340.0, 250.0)}, "head_tilted"),
     ({"mouth_right": (252.0, 290.0), "mouth_left": (348.0, 290.0)}, "not_neutral"),
 ])
-def test_head_pose_and_smile_from_the_points(faces, change, code):
+def test_head_pose_and_smile_from_the_points(faces, change, code, monkeypatch):
     faces["points"].update(change)
+    monkeypatch.setenv("PHOTO_STANDARD", "lenient")
     v = photo.check(_portrait(points=faces["points"]))
-    assert code in v["doubts"] and v["acceptable"]          # a doubt until the programme puts it in PHOTO_REFUSE
+    assert code in v["doubts"] and v["acceptable"]          # lenient: a doubt until it is in PHOTO_REFUSE
+    monkeypatch.delenv("PHOTO_STANDARD")
+    v = photo.check(_portrait(points=faces["points"]))
+    assert code in v["issues"] and not v["acceptable"]      # the passport standard (default) refuses it
 
 
 @pytest.mark.parametrize("kwargs,code", [
@@ -111,9 +115,16 @@ def test_head_pose_and_smile_from_the_points(faces, change, code):
     ({"shade_right": True}, "uneven_light"),
     ({"glare": True}, "glare"),
 ])
-def test_eyes_glasses_cover_and_light(faces, kwargs, code):
+def test_eyes_glasses_cover_and_light(faces, kwargs, code, monkeypatch):
+    monkeypatch.setenv("PHOTO_STANDARD", "lenient")
     v = photo.check(_portrait(**kwargs))
     assert code in v["doubts"], v["measures"]
+    monkeypatch.delenv("PHOTO_STANDARD")
+    v = photo.check(_portrait(**kwargs))
+    if code in config.PASSPORT_REFUSE:                       # the passport standard refuses it
+        assert code in v["issues"] and not v["acceptable"], v
+    else:                                                    # glasses, light: still only a retake suggestion
+        assert code in v["doubts"], v
 
 
 def test_refuse_list_turns_a_doubt_into_a_refusal(faces, monkeypatch):
@@ -462,3 +473,68 @@ def test_production_holds_face_decisions_until_the_thresholds_are_measured(match
     monkeypatch.setenv("FACE_MATCH_REJECT", "0.3")
     body = TestClient(main.app).post("/v1/faces/compare", files=files).json()
     assert body["decision"] == "match" and "decisionHeld" not in body
+
+
+
+# ----------------------------------------------------------------------------- the passport standard (8 Dec 2026)
+def _with(png: bytes, draw) -> bytes:
+    img = Image.open(io.BytesIO(png)).convert("RGB")
+    draw(ImageDraw.Draw(img), img)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def test_a_frontal_sharp_face_on_white_is_accepted_as_a_passport_photo(faces):
+    v = photo.check(_portrait())
+    assert v["acceptable"] and v["issues"] == [], v
+    m = v["measures"]
+    assert m["backgroundBrightness"] > 200 and m["faceDetail"] > 30 and m["foreheadSkin"] > 0.9 and m["teethShowing"] == 0
+
+
+def test_a_blurred_face_is_refused_even_when_the_rest_of_the_photo_is_sharp(faces):
+    from PIL import ImageFilter
+    def blur_face(d, img):
+        box = (FACE[0], FACE[1], FACE[0] + FACE[2], FACE[1] + FACE[3])
+        img.paste(img.crop(box).filter(ImageFilter.GaussianBlur(9)), box[:2])
+        d.rectangle((0, 0, 599, 3), fill=(0, 0, 0))          # a sharp edge elsewhere does not hide the blurred face
+    v = photo.check(_with(_portrait(), blur_face))
+    assert "blurred" in v["issues"] and v["measures"]["faceDetail"] < 30, v["measures"]
+
+
+def test_a_cap_over_the_forehead_is_refused_and_named(faces):
+    v = photo.check(_with(_portrait(), lambda d, img: d.rectangle((195, 145, 405, 205), fill=(70, 72, 78))))
+    assert "head_covered" in v["issues"] and v["retake"]["reasons"][0] == "head_covered", v
+    assert v["retake"]["messages"]["ar"] == messages_ar.PHOTO["head_covered"]
+
+
+def test_a_grey_or_dark_background_is_refused_even_when_the_face_fills_the_frame(faces):
+    def grey_wall(d, img):
+        d.rectangle((0, 0, 599, 140), fill=(175, 175, 178))
+        d.rectangle((0, 0, 190, 749), fill=(175, 175, 178))
+        d.rectangle((410, 0, 599, 749), fill=(175, 175, 178))
+    v = photo.check(_with(_portrait(), grey_wall))
+    assert "background_not_light" in v["issues"], v["measures"]
+
+
+def test_a_square_photo_is_refused_as_the_wrong_shape(faces):
+    img = Image.open(io.BytesIO(_portrait())).convert("RGB").crop((0, 75, 600, 675))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    assert "wrong_shape" in photo.check(buf.getvalue())["issues"]
+
+
+def test_a_smile_showing_teeth_is_refused(faces):
+    v = photo.check(_with(_portrait(), lambda d, img: d.rectangle((272, 284, 328, 296), fill=(246, 244, 238))))
+    assert "not_neutral" in v["issues"] and v["measures"]["teethShowing"] > 0.1, v["measures"]
+
+
+def test_lenient_standard_keeps_pose_and_covering_as_suggestions(faces, monkeypatch):
+    monkeypatch.setenv("PHOTO_STANDARD", "lenient")
+    faces["points"].update({"nose": (330.0, 260.0)})
+    v = photo.check(_portrait(points=faces["points"]))
+    assert v["acceptable"] and "head_turned" in v["doubts"]
+    assert config.photo_thresholds()["shape_max"] == 1.05 and config.photo_refuse() == set()
+    monkeypatch.setenv("PHOTO_REFUSE", "none")
+    monkeypatch.delenv("PHOTO_STANDARD")
+    assert config.photo_refuse() == set()                    # the passport standard with nothing refused

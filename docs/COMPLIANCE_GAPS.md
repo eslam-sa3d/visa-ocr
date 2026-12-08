@@ -14,7 +14,7 @@ each still needs from outside the code is in the last column; nothing here is cl
 | 3.4 | Face towards the camera | Turn and nod from the five face points (`head_turned`, `head_up_down`), tilt from the eye line | as 1.1 | Calibration on real photos, then `PHOTO_REFUSE` |
 | 3.5 | Eyes open, neutral expression | Contrast inside each eye (`eyes_closed`), mouth width and open mouth (`not_neutral`) | as 1.1 | as 3.4 |
 | 3.6 | No glasses | Dark lenses (`dark_glasses`), a frame across the bridge of the nose (`glasses`) | as 1.1 | as 3.4 |
-| 3.7 | Face not covered | Colour of the lower face against the cheeks (`face_covered`); a head covering that leaves the face visible passes | as 1.1 | as 3.4 |
+| 3.7 | Face not covered | Colour of the lower face against the cheeks (`face_covered`); a cap, hat or hair over the forehead (`head_covered`, the share of the forehead that is skin); a religious head covering that leaves the face visible passes | as 1.1 | as 3.4 |
 | 3.9 | Shadows and glare | Left-right light balance (`uneven_light`), burnt-out spots (`glare`) | as 1.1 | as 3.4 |
 | 3.10 | Specific, friendly reasons | Every reason has an Arabic text (`app/messages_ar.py`); `lang=ar` or `Accept-Language: ar` answers in Arabic; every retake block carries both | as 1.1 | Done: all 43 Arabic texts approved by a native speaker on 2 Dec 2026, no corrections |
 | 4.1 to 4.3 | Face comparison, score, thresholds | `POST /v1/faces/compare` with YuNet and SFace (`docs/FACE_MATCH.md`) | as 1.1 | PDPL decision, licence review, thresholds from `tools/face_benchmark.py` (on; decisions held for a person until then) |

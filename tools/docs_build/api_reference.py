@@ -329,8 +329,8 @@ def fill(b):
     b.h2("Photo check reasons")
     b.p("unreadable, too_small, wrong_shape, no_face, several_faces, face_cut_off, face_too_small, face_too_close, "
         "not_centred, blurred, too_dark, too_bright, uneven_light, glare, background_not_light, background_not_plain, "
-        "head_turned, head_up_down, head_tilted, eyes_closed, eyes_not_clear, not_neutral, dark_glasses, glasses, "
-        "face_covered, not_colour, check_unavailable.")
+        "head_turned, head_up_down, head_tilted, eyes_closed, eyes_not_clear, not_neutral, head_covered (a cap, hat or "
+        "hair over the forehead), dark_glasses, glasses, face_covered, not_colour, check_unavailable.")
     b.h2("Result flags")
     b.table([["Flag", "Severity", "Meaning"],
              ["mrz_checksum_failed", "error", "A check digit failed"],

@@ -191,10 +191,14 @@ POST /v1/mrz/parse
 """)
     b.h2("POST /v1/photos/check")
     b.p("Form fields <font face='Courier'>file</font> and optional <font face='Courier'>lang</font> (en or ar). Returns "
-        "whether the photo is usable and, if not, the reasons with a message in the applicant's language: size and shape, "
-        "one face, face towards the camera, eyes open, neutral expression, no dark glasses or frames, face not covered, "
-        "even light and no glare. Until the checks are calibrated on the programme's own photos, most reasons are advice "
-        "(<font face='Courier'>doubts</font>), not refusals; the refusing set is the <font face='Courier'>PHOTO_REFUSE</font> setting.")
+        "whether the photo is usable and, if not, the reasons with a message in the applicant's language. The default is "
+        "the passport standard: a portrait photo (not square), one face, a plain white background, the face sharp, "
+        "straight and facing the camera, eyes open, a neutral expression with the mouth closed, no dark glasses, no cap "
+        "or hat over the forehead, and the face not covered; a religious head covering is allowed when the whole face "
+        "shows. Each of these refuses the photo (<font face='Courier'>issues</font>, with a retake message). Glasses, "
+        "uneven light and glare are advice (<font face='Courier'>doubts</font>). <font face='Courier'>PHOTO_STANDARD=lenient</font> "
+        "turns pose, expression and covering back into advice; <font face='Courier'>PHOTO_REFUSE</font> sets the refusing "
+        "codes exactly.")
     b.h2("POST /v1/faces/compare")
     b.p("Form fields <font face='Courier'>document</font> (the data page) and <font face='Courier'>photo</font>. Returns a "
         "similarity score and a decision of match, no match, or review, from thresholds set on the programme's own "

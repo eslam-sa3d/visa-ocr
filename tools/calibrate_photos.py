@@ -7,7 +7,8 @@ The folder holds one sub-folder of good photos and one sub-folder per fault, nam
     photos/good/            photos that meet the rules (as many as possible: 200 or more)
     photos/eyes_closed/     photos with that fault (30 or more each)
     photos/glasses/  photos/dark_glasses/  photos/head_turned/  photos/head_up_down/  photos/head_tilted/
-    photos/not_neutral/  photos/face_covered/  photos/uneven_light/  photos/glare/
+    photos/not_neutral/  photos/face_covered/  photos/head_covered/  photos/uneven_light/  photos/glare/
+    photos/blurred/  photos/background_not_light/
 
     python tools/calibrate_photos.py photos [--margin 0.05] [--min-catch 0.8] [--json calibration.json]
 
@@ -34,14 +35,18 @@ IMAGE_TYPES = (".jpg", ".jpeg", ".png", ".webp", ".heic", ".bmp")
 CHECKS = {
     "uneven_light": [("lightBalance", "PHOTO_LIGHT_BALANCE", "low")],
     "glare": [("glareShare", "PHOTO_GLARE", "high")],
-    "head_turned": [("turnRatio", "PHOTO_TURN", "abs")],
+    "head_turned": [("turnRatio", "PHOTO_TURN", "abs"), ("headOffset", "PHOTO_HEAD_OFFSET", "abs")],
     "head_up_down": [("noseRatio", "PHOTO_NOSE_LOW", "low"), ("noseRatio", "PHOTO_NOSE_HIGH", "high")],
     "head_tilted": [("tiltDegrees", "PHOTO_TILT", "abs")],
     "eyes_closed": [("eyeOpenness", "PHOTO_EYE_OPEN", "low")],
     "dark_glasses": [("lensDarkness", "PHOTO_DARK_LENS", "low")],
     "glasses": [("bridgeEdges", "PHOTO_FRAME_EDGES", "high")],
-    "not_neutral": [("mouthWidth", "PHOTO_SMILE", "high"), ("mouthDark", "PHOTO_MOUTH_OPEN", "high")],
+    "not_neutral": [("mouthWidth", "PHOTO_SMILE", "high"), ("mouthDark", "PHOTO_MOUTH_OPEN", "high"),
+                    ("teethShowing", "PHOTO_TEETH", "high")],
     "face_covered": [("coverColour", "PHOTO_COVER_COLOUR", "high")],
+    "head_covered": [("foreheadSkin", "PHOTO_FOREHEAD_SKIN", "low")],
+    "blurred": [("faceDetail", "PHOTO_DETAIL_SHARPNESS", "low")],
+    "background_not_light": [("backgroundBrightness", "PHOTO_BACKGROUND_LIGHT", "low")],
 }
 
 
