@@ -77,7 +77,7 @@ def test_the_time_needed_follows_the_readings_on_this_server(monkeypatch):
     assert worker.read_seconds_needed() == config.min_read_seconds()
     for s in (3.8, 4.0, 4.2):
         worker._note_read_seconds(s)
-    assert worker.read_seconds_needed() == 4.0
+    assert worker.read_seconds_needed() == 4.2                          # the slow end of recent readings
     called = []
     monkeypatch.setattr(pipeline, "run", lambda *a, **k: called.append(1) or ("done", {}))
     monkeypatch.setenv("RESPONSE_DEADLINE_SECONDS", "5")

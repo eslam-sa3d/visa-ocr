@@ -51,11 +51,12 @@ def _note_read_seconds(seconds: float) -> None:
 
 
 def read_seconds_needed() -> float:
-    """How long a reading takes on this server: the median of its last 20 readings, at least MIN_READ_SECONDS. An upload
-    left with less time than this before its answer is due cannot be read in time."""
+    """How long a reading may take on this server: the 90th percentile of its last 20 readings (a slow reading of a hard
+    photo takes two to three times the median), at least MIN_READ_SECONDS. An upload left with less time than this before
+    its answer is due is answered busy rather than read late."""
     with _recent_lock:
         recent = sorted(_recent_reads)
-    typical = recent[len(recent) // 2] if len(recent) >= 3 else 0.0
+    typical = recent[min(len(recent) - 1, int(len(recent) * 0.9))] if len(recent) >= 3 else 0.0
     return max(config.min_read_seconds(), typical)
 
 

@@ -15,8 +15,10 @@ def _container(monkeypatch, files: dict, seen: int = 64, meminfo_gb: float = 256
 @pytest.mark.parametrize("files,expect", [
     ({"/sys/fs/cgroup/cpu.max": "600000 100000", "/sys/fs/cgroup/memory.max": str(18 << 30)}, 6),      # 6 cores, 18 GB
     ({"/sys/fs/cgroup/cpu.max": "100000 100000", "/sys/fs/cgroup/memory.max": str(2 << 30)}, 1),       # 1 core, 2 GB
-    ({"/sys/fs/cgroup/cpu.max": "800000 100000", "/sys/fs/cgroup/memory.max": str(4 << 30)}, 1),       # memory decides
-    ({"/sys/fs/cgroup/cpu.max": "800000 100000", "/sys/fs/cgroup/memory.max": str(9 << 30)}, 4),
+    ({"/sys/fs/cgroup/cpu.max": "800000 100000", "/sys/fs/cgroup/memory.max": str(4 << 30)}, 2),       # memory decides
+    ({"/sys/fs/cgroup/cpu.max": "800000 100000", "/sys/fs/cgroup/memory.max": str(9 << 30)}, 5),
+    ({"/sys/fs/cgroup/cpu.max": "200000 100000", "/sys/fs/cgroup/memory.max": str(4 << 30)}, 2),       # 2 CPUs, 4 GB: test spec
+    ({"/sys/fs/cgroup/cpu.max": "400000 100000", "/sys/fs/cgroup/memory.max": str(8 << 30)}, 4),       # 4 CPUs, 8 GB: production
     ({"/sys/fs/cgroup/cpu/cpu.cfs_quota_us": "400000", "/sys/fs/cgroup/cpu/cpu.cfs_period_us": "100000",
       "/sys/fs/cgroup/memory/memory.limit_in_bytes": str(16 << 30)}, 4),                                # cgroup v1
     ({"/sys/fs/cgroup/cpu.max": "50000 100000", "/sys/fs/cgroup/memory.max": str(8 << 30)}, 1),        # half a core

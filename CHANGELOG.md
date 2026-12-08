@@ -4,6 +4,16 @@ TrueZone (technical name visa-ocr). Versions follow docs/VERSIONING.md: MAJOR.MI
 tag `v<version>` on the commit it was built from, and an image `visa-ocr:<version>-<commit>`. The API path version (`/v1`)
 changes only with a breaking API change.
 
+## 2.1.1 (unreleased)
+
+The service uses every core of the specified servers (2-4 CPU, 4-8 GB) and sets no lower limit of its own.
+
+- Reader count: each reader is now counted at 1.6 GB (its measured peak, 1.58 GB over 16 documents including 12 MP
+  photos) plus 0.6 GB for the service, instead of 2 GB each. 2 CPU / 4 GB now starts 2 readers (was 1); 4 CPU / 8 GB
+  starts 4 (was 3). `READER_MEMORY_GB` still overrides.
+- Busy answer: an upload is refused as busy only when the time left is below the 90th-percentile recent read, not the
+  median, so slow documents queued behind others are not started when they cannot finish within the 20 s deadline.
+
 ## 2.1.0 (8 December 2026, build a4e167b, tagged v2.1.0)
 
 Arabic details read far better, and faster answers. No change to the API's shape: fields are only added.

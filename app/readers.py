@@ -1,7 +1,7 @@
 """How many documents this service reads at the same time, worked out from what the container was given.
 
 A reader holds its own copy of the reading models and reads one document at a time. One reader per processor core, as long
-as each has about 2 GB of memory, uses the whole container whatever its size: the same image runs on 1 core and 2 GB, or on
+as each has about 1.6 GB of memory, uses the whole container whatever its size: the same image runs on 1 core and 2 GB, or on
 6 cores and 18 GB, without a setting. READER_PROCESSES forces a number.
 
 With one reader the documents are read in the service's own process, as before. With more, each reader is a separate
@@ -74,18 +74,19 @@ def container_memory_bytes() -> int:
 
 
 def count() -> int:
-    """Readers to run: READER_PROCESSES when set to a number, else one per core, each with READER_MEMORY_GB (2) of memory
-    after half a gigabyte is left for the service itself."""
+    """Readers to run: READER_PROCESSES when set to a number, else one per core, each with READER_MEMORY_GB (1.6) of memory
+    after 0.6 GB is left for the service itself. 1.6 GB is a reader's measured peak with every model loaded, reading Arab
+    passports, 12-megapixel phone photos, cards and visas (8 Dec 2026): 2 cores and 4 GB run 2 readers, 4 cores and 8 GB 4."""
     forced = os.environ.get("READER_PROCESSES", "").strip().lower()
     if forced.isdigit() and int(forced) > 0:
         return int(forced)
     try:
-        each = max(0.5, float(os.environ.get("READER_MEMORY_GB", "2")))
+        each = max(0.5, float(os.environ.get("READER_MEMORY_GB", "1.6")))
     except ValueError:
-        each = 2.0
+        each = 1.6
     by_cores = max(1, math.floor(container_cores() + 0.01))
     memory = container_memory_bytes()
-    by_memory = max(1, math.floor((memory / (1 << 30) - 0.5) / each)) if memory else by_cores
+    by_memory = max(1, math.floor((memory / (1 << 30) - 0.6) / each)) if memory else by_cores
     return max(1, min(by_cores, by_memory))
 
 

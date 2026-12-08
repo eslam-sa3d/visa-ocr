@@ -181,8 +181,8 @@ Examples of each are in `docs/API_EXAMPLES.md`.
 | `PDF_RENDER_SECONDS` | 15 | CPU seconds one PDF may take to draw, in its own process |
 | `PDF_RENDER_MEMORY_MB` | 768 | Memory the PDF drawing process may use |
 | `JOB_TTL_MINUTES` | 60 | How long results are kept |
-| `READER_PROCESSES` | one per core, 2 GB each | Documents read at the same time. Unset: the service reads the container's own core and memory limits at start-up and starts that many readers (each a separate process with its own copy of the models). `/readyz` shows the number. Set a number to force it |
-| `READER_MEMORY_GB` | 2 | Memory counted for each reader when the number is worked out |
+| `READER_PROCESSES` | one per core, 1.6 GB each (0.6 GB kept for the service) | Documents read at the same time. Unset: the service reads the container's own core and memory limits at start-up and starts that many readers (each a separate process with its own copy of the models). `/readyz` shows the number. Set a number to force it |
+| `READER_MEMORY_GB` | 1.6 | Memory counted for each reader when the number is worked out (measured peak 1.58 GB). 2 CPU / 4 GB gives 2 readers, 4 CPU / 8 GB gives 4 |
 | `JOB_THREADS` | the number of readers | Jobs handled at the same time in one container (no PostgreSQL queue) |
 | `WARM_UP` | 1 | Load the readers at start-up, so the first upload does not wait for them. 0 = load on the first upload |
 | `PADDLE_ONE_LANGUAGE` | 1 | Read each text box in English first and in the other languages only where English scored under `PADDLE_ONE_LANGUAGE_SCORE` (0.95). 0 = every box in every language |
