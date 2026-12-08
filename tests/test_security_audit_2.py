@@ -401,6 +401,7 @@ def test_purge_tool_cleans_a_hand_built_dataset(tmp_path):
     assert (ds / "train.txt").read_text(encoding="utf-8") == "images/real_other_0.png\tKEEP\n"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes (0700); on Windows the folder's ACL decides")
 def test_prepare_dataset_output_is_owner_only(tmp_path):
     store = TrainingStore(tmp_path / "store")
     store.save_images("job1", [png((400, 200))])

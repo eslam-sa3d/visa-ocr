@@ -14,7 +14,9 @@ is emulated, so it runs at full speed. The build Mac (Apple processor) emulates 
 Every change is proven on all three systems by CI (`.github/workflows/ci.yml`): job `portable` installs the service from
 source on Windows, Linux and macOS, runs the whole test suite and has the running service answer uploads of generated
 passports, visas and ID cards, every one within 20 s. Job `image-timing` builds the release image on an x86-64 Linux
-machine and holds it to 2 CPU / 4 GB and to 4 CPU / 8 GB; every upload must be answered within 20 s.
+machine and holds it to 2 CPU / 4 GB and to 4 CPU / 8 GB; every upload must be answered within 20 s. Its first run
+(8 Dec 2026): at 2 CPU / 4 GB, 2 readers, 2 clients, 12 of 12 within 20 s, median 5.2 s, slowest 6.3 s; at 4 CPU / 8 GB,
+4 readers, 4 clients, 24 of 24 within 20 s, median 8.2 s, slowest 16.0 s (generated documents; `docs/SERVER_SIZING.md`).
 
 ## 1. The release image
 

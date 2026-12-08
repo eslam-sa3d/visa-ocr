@@ -91,6 +91,12 @@ jobs:
           choco install tesseract -y --no-progress
           curl -sSL -o "/c/Program Files/Tesseract-OCR/tessdata/ara.traineddata" https://github.com/tesseract-ocr/tessdata_fast/raw/main/ara.traineddata
           echo "C:\\Program Files\\Tesseract-OCR" >> "$GITHUB_PATH"
+      - name: DejaVu fonts (Windows; the generated test documents are drawn with them, as on Linux)
+        if: runner.os == 'Windows'
+        run: |
+          curl -sSL -o dejavu.zip https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.zip
+          unzip -q dejavu.zip
+          cp dejavu-fonts-ttf-2.37/ttf/*.ttf "/c/Windows/Fonts/"
       - run: python -m pip install -r requirements-dev.txt
       - run: tesseract --version
       - run: python tools/fetch_models.py

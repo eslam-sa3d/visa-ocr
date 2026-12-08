@@ -14,7 +14,7 @@ import stat
 def read_file(path: str) -> str:
     try:
         st = os.stat(path)
-        if st.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+        if os.name != "nt" and st.st_mode & (stat.S_IRWXG | stat.S_IRWXO):     # Windows: no mode bits; access is the ACL's
             raise argparse.ArgumentTypeError(f"{path} can be read by other accounts: chmod 600 it first")
         with open(path, encoding="utf-8") as fh:
             key = fh.read().strip()

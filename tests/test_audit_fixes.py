@@ -99,6 +99,7 @@ def test_entrypoint_refuses_without_keys():
 
 
 # ---- housekeeping and permissions
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes (0600); on Windows the folder's ACL decides")
 def test_sqlite_store_is_owner_only_and_sweeps(tmp_path):
     import os, stat, time
     from app.jobs import SqliteJobStore
@@ -122,6 +123,7 @@ def test_memory_store_sweep_drops_expired(monkeypatch):
     assert not s._jobs
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes (0700); on Windows the folder's ACL decides")
 def test_training_store_dirs_are_private_and_purge_works(tmp_path):
     import os, stat
     from app.training_store import TrainingStore

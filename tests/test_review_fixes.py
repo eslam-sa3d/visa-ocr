@@ -549,6 +549,7 @@ def test_run_report_is_kept_and_old_candidates_and_checkpoints_are_pruned(tmp_pa
     assert not list(work.rglob("out/train"))
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="finetune.sh is a bash script for the Linux training host")
 def test_finetune_refuses_to_train_from_scratch_or_from_unverified_weights(tmp_path):
     env = {"PATH": __import__("os").environ["PATH"], "PADDLEOCR_DIR": str(tmp_path), "BASE_CONFIG": "c.yml",
            "DATA_DIR": str(tmp_path), "OUT_DIR": str(tmp_path / "out")}
@@ -968,6 +969,7 @@ def test_paddlex_cache_goes_to_a_temporary_folder_when_there_is_no_home(monkeypa
     blocked = tmp_path / "file-not-folder"
     blocked.write_text("x", encoding="utf-8")
     monkeypatch.setenv("HOME", str(blocked / "home"))             # cannot be created
+    monkeypatch.setenv("USERPROFILE", str(blocked / "home"))      # the home folder on Windows
     paddle_ocr._writable_cache_home()
     import os
     assert os.path.isdir(os.environ["PADDLE_PDX_CACHE_HOME"]) and os.access(os.environ["PADDLE_PDX_CACHE_HOME"], os.W_OK)

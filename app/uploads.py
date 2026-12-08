@@ -96,6 +96,8 @@ def _clamd_instream(address: str, data: bytes) -> str:
     import struct
     try:
         if address.startswith("/"):
+            if not hasattr(socket, "AF_UNIX"):     # Windows: give clamd as host:port; the upload is refused, never let by
+                return "socket:no_unix_sockets"
             conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             target: "str | tuple[str, int]" = address
         else:

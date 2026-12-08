@@ -48,7 +48,23 @@ about one core, plan on about the same per passport (the Intel processors' faste
 up for the single core): **about 7 documents a minute for each core**, close to the planning figure of 8 below. Time them
 on the target servers with `tools/speed_check.py` and `tools/load_test.py` before the final order.
 
-### The release image at 2 and 4 CPUs (8 Dec 2026, version 2.1.1)
+### The release image on a real x86-64 Linux machine (8 Dec 2026, version 2.1.1)
+
+The full release image on a GitHub-hosted Linux machine (4 x86-64 vCPUs, 16 GB, no emulation; CI job `image-timing`),
+held to each server size, 111 generated documents, 20 s answer limit. The test client runs on the same machine, so the
+4-client level shares the 4 CPUs with it.
+
+| Container | Readers | Clients | Read within 20 s | Median | 95% within | Slowest | Documents a minute | Memory used |
+|---|---|---|---|---|---|---|---|---|
+| 2 CPU / 4 GB | 2 | 1 | 6 of 6 | 4.3 s | 5.1 s | 5.5 s | 13.7 | 1.1 GB |
+| 2 CPU / 4 GB | 2 | 2 | 12 of 12 | 5.2 s | 6.1 s | 6.3 s | 23.3 | |
+| 4 CPU / 8 GB | 4 | 1 | 6 of 6 | 4.2 s | 5.1 s | 5.6 s | 13.7 | 1.9 GB |
+| 4 CPU / 8 GB | 4 | 2 | 12 of 12 | 5.1 s | 6.0 s | 6.2 s | 23.8 | |
+| 4 CPU / 8 GB | 4 | 4 | 24 of 24 | 8.2 s | 13.2 s | 16.0 s | 25.7 | |
+
+No upload was busy or late. Real photos take longer than generated documents; time them on the target servers.
+
+### The release image at 2 and 4 CPUs on the build Mac (8 Dec 2026, version 2.1.1)
 
 The image in a container limited to 2 CPUs / 4 GB and to 4 CPUs / 8 GB, on the build Mac under emulation (slower than a
 real server), 111 generated documents, 20 s answer limit (`tools/capacity_test.py --levels 1,2,4 --deadline 20`):

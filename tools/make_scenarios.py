@@ -11,6 +11,7 @@ tools/run_scenarios.py --real-dir.
 from __future__ import annotations
 
 import json
+import os
 import random
 import sys
 from pathlib import Path
@@ -24,10 +25,13 @@ from app.mrz import check_digit, parse_mrz  # noqa: E402
 from app.visual_zone import saudi_id_check  # noqa: E402
 
 OUT = ROOT / "scenarios"
-FONT_DIRS = ["/usr/share/fonts/truetype/dejavu", "/opt/homebrew/share/fonts", str(Path.home() / "Library/Fonts"),
-             "/Library/Fonts", "/System/Library/Fonts/Supplemental", "/System/Library/Fonts"]
-# when DejaVu is not installed (a Mac out of the box), the nearest fonts every Mac has
-FALLBACK = {"DejaVuSans.ttf": ["Arial.ttf", "Helvetica.ttc"], "DejaVuSansMono.ttf": ["Courier New.ttf", "Menlo.ttc"]}
+FONT_DIRS = ["/usr/share/fonts/truetype/dejavu", "/usr/share/fonts/dejavu", "/usr/share/fonts/dejavu-sans-fonts",
+             "/usr/share/fonts/dejavu-sans-mono-fonts", "/opt/homebrew/share/fonts", str(Path.home() / "Library/Fonts"),
+             "/Library/Fonts", "/System/Library/Fonts/Supplemental", "/System/Library/Fonts",
+             str(Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts")]
+# when DejaVu is not installed (a Mac or Windows out of the box), the nearest fonts every Mac and every Windows PC has
+FALLBACK = {"DejaVuSans.ttf": ["Arial.ttf", "Helvetica.ttc"],
+            "DejaVuSansMono.ttf": ["Courier New.ttf", "cour.ttf", "Menlo.ttc", "consola.ttf"]}
 rng = random.Random(7)
 
 

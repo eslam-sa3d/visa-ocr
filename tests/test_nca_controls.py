@@ -74,6 +74,7 @@ def test_expired_and_unknown_keys_are_refused_and_recorded(roles):
     assert "auth_throttled" in [e["event"] for e in events(log)]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes (0600); on Windows the folder's ACL decides")
 def test_security_log_records_actions_without_document_values(roles, tmp_path):
     """ECC 2-12-3: who did what and when, ready for a SIEM; never a name, a number or a line of the document."""
     client, log = roles
@@ -165,6 +166,7 @@ def _scanner(tmp_path, body):
     return str(script)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in scanner is a shell script")
 def test_uploads_are_scanned_when_a_scanner_is_configured(tmp_path, monkeypatch):
     """ECC 2-3-3-1: clean passes, infected is refused, and a scanner that cannot answer refuses too (never lets a file by)."""
     monkeypatch.setattr(main, "get_engine", lambda: _Fixed())

@@ -16,6 +16,8 @@ from app.model_registry import ManifestError, ModelInfo, Registry, signed_file_o
 from app.training_store import TrainingStore
 from tests.prod_env import safe_production
 from tests.test_model_and_training import FixedEngine, png_bytes
+import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 KEYS = {"portal-a": "a" * 40, "portal-b": "b" * 40, "review-a": "r" * 40, "review-all": "w" * 40, "ops": "o" * 40}
@@ -459,6 +461,7 @@ def test_cpu_onednn_is_a_switch_off_by_default(monkeypatch):
 # ---------------------------------------------------------------------------------------------------------- S10
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="the stand-in scanner is a shell script and reads modes with GNU stat")
 def test_s10_scan_command_file_is_private_to_the_group(tmp_path, monkeypatch):
     from app import uploads
     seen = tmp_path / "seen"
@@ -476,9 +479,10 @@ def test_s10_scan_command_file_is_private_to_the_group(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("reply,outcome", [(b"stream: OK\0", None), (b"stream: Eicar FOUND\0", "malware_detected"),
                                            (b"INSTREAM size limit exceeded. ERROR\0", "scan_unavailable")])
+@pytest.mark.skipif(sys.platform == "win32", reason="a clamd Unix socket; on Windows clamd is given as host:port")
 def test_s10_clamd_stream_needs_no_file(tmp_path, monkeypatch, reply, outcome):
     from app import uploads
-    path = str(tmp_path / "clamd.sock")
+    path = os.path.join(tempfile.mkdtemp(dir="/tmp"), "c.sock")   # macOS caps a socket path at 104 characters
     srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     srv.bind(path)
     srv.listen(1)
@@ -617,6 +621,7 @@ def test_run3_26_a_body_that_arrives_too_slowly_is_answered_408(monkeypatch):
     assert sent[0]["status"] == 408
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the container start script runs on Linux only")
 def test_run3_26_s1_connection_limit_and_mtls_options_in_the_start_script(tmp_path):
     import subprocess
     script = (ROOT / "docker-entrypoint.sh").read_text(encoding="utf-8")
@@ -631,6 +636,7 @@ def test_run3_26_s1_connection_limit_and_mtls_options_in_the_start_script(tmp_pa
     assert r.returncode == 1 and "LIMIT_CONCURRENCY" in r.stderr
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX owner and mode bits; on Windows the folder's ACL decides")
 def test_run3_28_retraining_refuses_a_models_folder_others_can_write(tmp_path):
     import sys
     sys.path.insert(0, str(ROOT))
@@ -647,6 +653,7 @@ def test_run3_28_retraining_refuses_a_models_folder_others_can_write(tmp_path):
     assert unsafe_paths([models])
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes on the key file; on Windows the file's ACL decides")
 def test_run3_34_tools_never_take_a_key_on_the_command_line(tmp_path):
     import argparse
     import sys

@@ -38,15 +38,51 @@ def is_pdf(data: bytes) -> bool:
 # set before the PDF is opened. Protocol: the PDF on stdin; on stdout, for each page, a 4-byte big-endian length and the
 # JPEG bytes; on failure, exit code 3 and one line "<code>|<message>" on stderr.
 _CHILD = r'''
-import io, resource, struct, sys
+import io, struct, sys
 mem, cpu, pages_max, dpi, max_side, max_pixels, first_only, max_bytes = (int(x) for x in sys.argv[1:9])
-resource.setrlimit(resource.RLIMIT_AS, (mem, mem))
-resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu))
-resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
-try:
-    resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
-except (ValueError, OSError):
-    pass
+if sys.platform == "win32":
+    # Windows has no setrlimit: the process puts itself in a job object that caps its memory and CPU time. If that cannot
+    # be set up, it stops: a PDF is never opened without limits.
+    import ctypes
+    from ctypes import wintypes
+    class _Basic(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                    ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD), ("SchedulingClass", wintypes.DWORD)]
+    class _Io(ctypes.Structure):
+        _fields_ = [(n, ctypes.c_uint64) for n in ("r", "w", "o", "rb", "wb", "ob")]
+    class _Extended(ctypes.Structure):
+        _fields_ = [("Basic", _Basic), ("Io", _Io), ("ProcessMemoryLimit", ctypes.c_size_t),
+                    ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                    ("PeakJobMemoryUsed", ctypes.c_size_t)]
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateJobObjectW.restype = wintypes.HANDLE
+    k32.GetCurrentProcess.restype = wintypes.HANDLE
+    info = _Extended()
+    info.Basic.LimitFlags = 0x100 | 0x2 | 0x2000          # process memory, process CPU time, kill when the job closes
+    info.Basic.PerProcessUserTimeLimit = cpu * 10_000_000  # 100-nanosecond units
+    info.ProcessMemoryLimit = mem
+    job = k32.CreateJobObjectW(None, None)
+    if not job or not k32.SetInformationJobObject(wintypes.HANDLE(job), 9, ctypes.byref(info), ctypes.sizeof(info)) \
+            or not k32.AssignProcessToJobObject(wintypes.HANDLE(job), wintypes.HANDLE(k32.GetCurrentProcess())):
+        sys.stderr.write("pdf_too_complex|the limits could not be set\n"); sys.exit(3)
+else:
+    import resource
+    # Memory: the address space where the system allows it (Linux). macOS refuses RLIMIT_AS, so there the data segment is
+    # capped instead; the CPU limit, the parent's timeout and the pixel caps below hold everywhere.
+    for limit in (resource.RLIMIT_AS, resource.RLIMIT_DATA):
+        try:
+            resource.setrlimit(limit, (mem, mem))
+            break
+        except (ValueError, OSError):
+            continue
+    resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
+    try:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
+    except (ValueError, OSError):
+        pass
 def fail(code, msg):
     sys.stderr.write(code + "|" + msg + "\n"); sys.stderr.flush(); sys.exit(3)
 data = sys.stdin.buffer.read()
@@ -111,6 +147,8 @@ def render(data: bytes, first_page_only: bool = False) -> list[bytes]:
             str(config.pdf_dpi()), str(config.pdf_max_side()), str(config.max_pixels()), "1" if first_page_only else "0",
             str(config.max_bytes())]
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "OMP_NUM_THREADS": "1", "LANG": "C.UTF-8"}
+    if os.name == "nt":                            # Python does not start on Windows without these
+        env.update({k: os.environ[k] for k in ("SYSTEMROOT", "SYSTEMDRIVE", "TEMP", "TMP") if k in os.environ})
     try:
         proc = subprocess.run([sys.executable, "-I", "-c", _CHILD, *args], input=data, capture_output=True,
                               timeout=config.pdf_render_seconds() + 5, env=env, cwd="/", check=False)

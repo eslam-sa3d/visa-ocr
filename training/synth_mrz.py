@@ -14,6 +14,7 @@ it the model learns the shapes of a different font. Synthetic lines do not repla
 from __future__ import annotations
 
 import argparse
+import os
 import random
 import sys
 from pathlib import Path
@@ -25,7 +26,10 @@ sys.path.insert(0, str(ROOT / "tools"))
 import accuracy_matrix as A  # noqa: E402
 
 DEFAULT_FONTS = ["/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", "/usr/share/fonts/truetype/freefont/FreeMono.ttf",
-                 "/usr/share/texmf/fonts/opentype/public/lm/lmmono10-regular.otf"]
+                 "/usr/share/texmf/fonts/opentype/public/lm/lmmono10-regular.otf",
+                 "/System/Library/Fonts/Menlo.ttc", "/System/Library/Fonts/Supplemental/Courier New.ttf",
+                 os.path.join(os.environ.get("WINDIR", "C:/Windows"), "Fonts", "cour.ttf"),
+                 os.path.join(os.environ.get("WINDIR", "C:/Windows"), "Fonts", "consola.ttf")]
 
 
 def render(text: str, fonts: list[str], rng: random.Random) -> Image.Image:

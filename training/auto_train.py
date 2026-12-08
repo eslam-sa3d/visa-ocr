@@ -368,6 +368,17 @@ MAX_ATTEMPTS_PER_DATASET = 2
 
 
 def _pid_alive(pid: int) -> bool:
+    if sys.platform == "win32":                    # os.kill(pid, 0) is not a probe on Windows: ask for the process instead
+        import ctypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = k32.OpenProcess(0x1000, False, pid)            # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ctypes.get_last_error() == 5                 # access denied: it exists, under another account
+        try:
+            code = ctypes.c_ulong()
+            return bool(k32.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == 259   # STILL_ACTIVE
+        finally:
+            k32.CloseHandle(handle)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -403,7 +414,10 @@ def unsafe_paths(paths: list[Path]) -> list[str]:
     """Run-3 lead 28: the retraining job trusts the models folder and its manifest (model ids become folder names, the
     checkpoint it continues from is checked against the manifest). Anyone else who could write them could steer it. Each path
     and every folder above it must be owned by this account or root and not writable by group or others (a folder with the
-    sticky bit, such as /tmp, only above the path)."""
+    sticky bit, such as /tmp, only above the path). On Windows there are no owner and mode bits to read (every file shows
+    mode 666 or 777); access is set by the folder's ACL, so nothing is reported there."""
+    if sys.platform == "win32":
+        return []
     me = os.getuid() if hasattr(os, "getuid") else 0
     out = []
     for path in paths:
