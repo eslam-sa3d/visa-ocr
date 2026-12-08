@@ -18,6 +18,16 @@ machine and holds it to 2 CPU / 4 GB and to 4 CPU / 8 GB; every upload must be a
 (8 Dec 2026): at 2 CPU / 4 GB, 2 readers, 2 clients, 12 of 12 within 20 s, median 5.2 s, slowest 6.3 s; at 4 CPU / 8 GB,
 4 readers, 4 clients, 24 of 24 within 20 s, median 8.2 s, slowest 16.0 s (generated documents; `docs/SERVER_SIZING.md`).
 
+From source, 8 Dec 2026 (commit 6b0998d, GitHub-hosted machines with 4 cores and 16 GB, generated documents, 20 s limit):
+
+| System | Tests | Readers | 1 client: median, slowest | 2 clients: within 20 s, median, slowest |
+|---|---|---|---|---|
+| Windows Server 2022 | 714 passed, 36 skipped (Linux-only behaviour) | 4 | 4.6 s, 5.6 s | 12 of 12, 5.8 s, 7.9 s |
+| Ubuntu 24.04 | 728 passed, 22 skipped | 4 | 3.3 s, 4.2 s | 12 of 12, 3.8 s, 5.0 s |
+
+The tests skipped on Windows check Linux-only behaviour: POSIX file modes, a clamd Unix socket, the container start
+script and the bash training script.
+
 ## 1. The release image
 
 ### Linux (bash)

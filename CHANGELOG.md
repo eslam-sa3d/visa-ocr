@@ -4,6 +4,23 @@ TrueZone (technical name visa-ocr). Versions follow docs/VERSIONING.md: MAJOR.MI
 tag `v<version>` on the commit it was built from, and an image `visa-ocr:<version>-<commit>`. The API path version (`/v1`)
 changes only with a breaking API change.
 
+## 2.1.2 (unreleased)
+
+Runs on Windows and Linux, from source and as the image, proven on every change by CI.
+
+- CI: new jobs run the service from source on Windows, Linux and macOS (whole test suite, then the running service
+  answering uploads within 20 s), and time the release image on a real x86-64 Linux machine at 2 CPU / 4 GB and
+  4 CPU / 8 GB. The test job, red since 7 Dec on four lint and type findings, passes again.
+- Windows: the reader count uses the machine's memory (read through Windows); PDF pages are drawn in a process held to
+  its memory and CPU limits by a Windows job object (PDFs were refused before); the model manifest takes a Windows file
+  lock; the Tesseract model folder reaches Tesseract (its quotes did not), so the OCR-B model reads MRZs; key files,
+  model folders and the training lock are checked in a way that works there; a clamd socket path is refused cleanly
+  (use host:port).
+- macOS: PDF pages are drawn there too (macOS refuses the address-space limit; the data limit is used).
+- Every text file is read and written as UTF-8, and every script writes UTF-8, so Arabic does not stop anything on
+  Windows' code page; two tests keep it so.
+- docs/WINDOWS_AND_LINUX.md: running the image and the source on both systems, with the measured results.
+
 ## 2.1.1 (8 December 2026)
 
 The service uses every core of the specified servers (2-4 CPU, 4-8 GB) and sets no lower limit of its own.
