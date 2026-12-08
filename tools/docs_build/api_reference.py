@@ -271,7 +271,7 @@ def fill(b):
              ["document.checks", "object of booleans", "Each check digit of the format: document_number, birth_date, "
               "expiry_date, optional_data (TD3), composite (TD1, TD2, TD3)"],
              ["fieldStatus", "object", "For names, nationality, sex, issuingState, documentType: confirmed by form, both "
-              "readers agree, confirmed by printed page, fixed by the document format, ocr confident, or unverified"],
+              "readers agree, confirmed by printed page, fixed by the document format, ocr confident, matches the nationality the form confirms, or unverified"],
              ["mrz", "object", "format, lines (as read), icao9303 {edition, conforms, issues[rule, part, severity, message]}"],
              ["flags", "array", "code, severity (error, warning, info), message"],
              ["printed", "object", "Fields read from the printed page outside the MRZ: fields, confidence, status, "

@@ -62,7 +62,31 @@ _MONTHS = {m: i for i, m in enumerate("jan feb mar apr may jun jul aug sep oct n
 _MONTHS.update({"mai": 5, "okt": 10, "dez": 12, "fev": 2, "avr": 4, "juin": 6, "juil": 7, "aou": 8, "ene": 1, "abr": 4,
                 "ago": 8, "dic": 12, "gen": 1, "mag": 5, "giu": 6, "lug": 7, "set": 9, "ott": 10})
 _DATE = re.compile(r"(?<!\d)(\d{1,2})\s*[ ./\-]\s*(\d{1,2}|[A-Za-z]{3,4})\s*[ ./\-]\s*(\d{4}|\d{2})(?!\d)")
-_DATE_PACKED = re.compile(r"(?<!\d)(\d{2})(\d{2})\s+(\d{4})(?!\d)")          # "1412 2024": the first space was not read
+_DATE_PACKED = re.compile(r"(?<!\d)(\d{2})(\d{2})\s*((?:19|20)\d{2})(?!\d)")   # "1412 2024" or "14122024": separators not read
+
+
+def _squashed(pattern: str) -> str:
+    """The same pattern for text read with its spaces lost ("PERMISODERESIDENCIA", "SURNAMESFORENAMES"), as a small
+    recognition model often returns it: literal spaces and optional-space runs dropped. Word boundaries are kept, so a
+    short word such as "uk" still has to stand on its own."""
+    return re.sub(r"\\s[*+]| ", "", pattern).replace(r"\W+", r"\W*")
+
+
+def _found(pattern: str, plain: str) -> bool:
+    """A label or title in printed text, with or without the spaces between its words."""
+    return bool(re.search(pattern, plain) or (" " in pattern or r"\s" in pattern or r"\W+" in pattern) and re.search(_squashed(pattern), plain.replace(" ", "")))
+
+
+_ANY_LABEL_SQUASHED = None
+
+
+def _any_label(plain: str) -> bool:
+    global _ANY_LABEL_SQUASHED
+    if _ANY_LABEL.search(plain):
+        return True
+    if _ANY_LABEL_SQUASHED is None:
+        _ANY_LABEL_SQUASHED = re.compile(_squashed(_ANY_LABEL.pattern))
+    return bool(_ANY_LABEL_SQUASHED.search(plain.replace(" ", "")))
 
 
 def _plain(text: str) -> str:
@@ -102,7 +126,7 @@ def kind_of(lines: list[dict]) -> str | None:
         if len(raw) >= 20 and raw.count("<") >= 3:
             return None
     for kind, (title, second) in _TITLES.items():
-        if re.search(title, text) and (second is None or re.search(second, text)):
+        if _found(title, text) and (second is None or _found(second, text)):
             return kind
     return None
 
@@ -135,12 +159,12 @@ def parse_date(text: str, month_first: bool = False, born: bool = False, today: 
 class _Page:
     def __init__(self, lines: list[dict]) -> None:
         self.lines = [{**l, "_p": _plain(l.get("text", "")), "_b": _box(l)} for l in lines if str(l.get("text", "")).strip()]
-        self.labels = [l for l in self.lines if _ANY_LABEL.search(l["_p"])]
+        self.labels = [l for l in self.lines if _any_label(l["_p"])]
         heights = sorted(l["_b"][3] - l["_b"][1] for l in self.lines if l["_b"][3] > l["_b"][1])
         self.h = heights[len(heights) // 2] if heights else 20.0
 
     def label(self, field: str) -> list[dict]:
-        return [l for l in self.lines if re.search(_LABELS[field], l["_p"])]
+        return [l for l in self.lines if _found(_LABELS[field], l["_p"])]
 
     def near(self, label: dict) -> list[tuple[str, dict]]:
         """Text that can be the value of a label, nearest first: the rest of the label's own line, then rows below it that
@@ -251,7 +275,7 @@ def parse_permit(raw_lines: list[dict], today: date | None = None) -> dict | Non
             put("surname", _uk_name(page, 0))
             put("givenNames", _uk_name(page, 1))
         put("permitType", page.value("permitType", lambda t: re.sub(r"\s+", " ", t).strip().upper()
-                                     if len(t.strip()) >= 2 and not _ANY_LABEL.search(_plain(t)) else None))
+                                     if len(t.strip()) >= 2 and not _any_label(_plain(t)) else None))
         put("personalNumber", page.value("number", lambda t: (re.fullmatch(r"\D*(\d{8,12})\D*", t) or [None, None])[1]))
     put("sex", page.value("sex", _sex))
     put("nationality", page.value("nationality", lambda t: (re.fullmatch(r"\s*([A-Z]{3})\s*", t.upper()) or [None, None])[1]))

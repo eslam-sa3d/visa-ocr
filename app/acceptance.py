@@ -17,7 +17,7 @@ from . import config
 MRZ_FORMATS = {"TD1", "TD2", "TD3", "MRVA", "MRVB"}
 # Every field that no check digit protects must have one of these, never "unverified"
 CONFIRMED = {"confirmed by form", "both readers agree", "confirmed by printed page", "fixed by the document format",
-             "ocr confident"}
+             "ocr confident", "matches the nationality the form confirms"}
 UNPROTECTED = ("names", "nationality", "sex", "issuingState", "documentType")
 
 

@@ -246,7 +246,7 @@ POST /v1/mrz/parse
              ["correctedFields / repairedFields", "Fields where a look-alike character (O and 0, I and 1) was repaired, only "
               "where a check digit confirms the repair"],
              ["fieldStatus", "For each field without a check digit, what confirmed it: <i>confirmed by form</i>, <i>both readers "
-              "agree</i>, <i>confirmed by printed page</i>, <i>fixed by the document format</i>, <i>ocr confident</i>, or "
+              "agree</i>, <i>confirmed by printed page</i>, <i>fixed by the document format</i>, <i>ocr confident</i>, <i>matches the nationality the form confirms</i>, or "
               "<i>unverified</i>. An unverified field always sends the result to review"],
              ["mrz.icao9303", "Whether the zone as read conforms to ICAO Doc 9303, and each issue with its rule and Part. A "
               "non-conforming zone goes to review with the flag icao9303_nonconformant"],

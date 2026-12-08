@@ -403,10 +403,19 @@ def _no_mrz(job: _Job) -> Outcome:
 
 
 def _read_card_front(job: _Job) -> Outcome | None:
-    """A page with printed text and no MRZ: a European, UK, US or Omani residence card, or a Gulf ID card."""
-    if job.output is None or job.output.mrz_lines or not job.text_lines:
+    """A page with printed text and no MRZ: a European, UK, US or Omani residence card, or a Gulf ID card. Lines that only
+    look like an MRZ (not one check digit passes: printed text, a hologram or a barcode read as one) do not stop the card
+    front from being read; when no card is found there, the page goes on to the MRZ steps as before."""
+    if job.output is None or not job.text_lines:
         return None
-    return _read_permit(job) or _read_gulf_card(job)
+    if job.output.mrz_lines and check_score(job.output.mrz_lines)[0] > 0:
+        return None
+    junk = job.output.mrz_lines
+    job.output.mrz_lines = None
+    answer = _read_permit(job) or _read_gulf_card(job)
+    if answer is None:
+        job.output.mrz_lines = junk
+    return answer
 
 
 def _read_permit(job: _Job) -> Outcome | None:
@@ -424,6 +433,10 @@ def _read_permit(job: _Job) -> Outcome | None:
     a_flags, _ = compare_applicant(permit["document"], job.applicant)
     permit["flags"] += [f.to_dict() for f in a_flags]
     permit["engine"], permit["fields"] = output.engine, _fields_out(output)
+    # These cards carry an MRZ on the back, which check digits protect: the applicant is asked for it as well.
+    back = quality.retake(["card_back"])
+    permit["flags"].append({"code": "card_back_has_mrz", "severity": "warning", "message": back["message"],
+                            "messages": back["messages"]})
     return "done", _with_retake(permit, job.clarity)
 
 
