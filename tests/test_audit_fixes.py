@@ -75,12 +75,38 @@ def test_wrong_keys_are_rate_limited(monkeypatch):
     assert codes[:3] == [401] * 3 and 429 in codes
 
 
+def _request(forwarded: list[str], peer: str | None = "10.0.0.1"):
+    from starlette.requests import Request
+    headers = [(b"x-forwarded-for", v.encode()) for v in forwarded]
+    return Request({"type": "http", "headers": headers, "client": (peer, 1234) if peer else None})
+
+
 def test_forwarded_for_uses_last_hop(monkeypatch):
     monkeypatch.setenv("TRUST_PROXY", "true")
-    class R:  # minimal request stand-in
-        headers = {"X-Forwarded-For": "6.6.6.6, 10.0.0.9"}
-        client = None
-    assert security.client_id(R(), "anonymous") == "10.0.0.9"
+    assert security.client_id(_request(["6.6.6.6, 10.0.0.9"], None), "anonymous") == "10.0.0.9"
+
+
+def test_forwarded_for_uses_the_last_header_line_the_router_appended(monkeypatch):
+    """CWE-348: the caller's own line comes first; the router appends its line after it."""
+    monkeypatch.setenv("TRUST_PROXY", "1")
+    assert security.client_id(_request(["6.6.6.6", "10.0.0.9"]), "anonymous") == "10.0.0.9"
+    monkeypatch.delenv("TRUST_PROXY")
+    assert security.client_id(_request(["6.6.6.6", "10.0.0.9"]), "anonymous") == "10.0.0.1"
+
+
+def test_trusted_proxies_limit_whose_forwarded_for_is_believed(monkeypatch):
+    monkeypatch.setenv("TRUST_PROXY", "1")
+    monkeypatch.setenv("TRUSTED_PROXIES", "10.128.0.0/24, fd00::1")
+    assert security.client_id(_request(["7.7.7.7"], "10.128.0.5"), "anonymous") == "7.7.7.7"
+    assert security.client_id(_request(["7.7.7.7"], "::ffff:10.128.0.5"), "anonymous") == "7.7.7.7"
+    assert security.client_id(_request(["7.7.7.7"], "fd00::1"), "anonymous") == "7.7.7.7"
+    assert security.client_id(_request(["7.7.7.7"], "10.200.0.5"), "anonymous") == "10.200.0.5"   # a pod, not the router
+    assert security.client_id(_request(["7.7.7.7"], "testclient"), "anonymous") == "testclient"
+    monkeypatch.setenv("TRUSTED_PROXIES", "not-an-address")
+    assert security.client_id(_request(["7.7.7.7"], "10.128.0.5"), "anonymous") == "10.128.0.5"  # unusable list: nobody
+    from app import config
+    with pytest.raises(ValueError, match="TRUSTED_PROXIES"):
+        config.validate()
 
 
 # 6. name comparison

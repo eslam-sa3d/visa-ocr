@@ -119,6 +119,8 @@ training = TrainingStore()  # disabled unless TRAINING_STORE_DIR is set
 # take the threads that answer /healthz and job lookups.
 _ocr_pool = ThreadPoolExecutor(max_workers=config.job_threads(), thread_name_prefix="ocr")
 _shrink_slots: asyncio.Semaphore | None = None      # created on first use, inside the running event loop
+_pdf_slots: asyncio.Semaphore | None = None
+_pdf_by_caller: dict[str, int] = {}                  # PDFs each caller has drawing now
 _inflight: set[str] = set()                         # in-process jobs accepted and not yet finished
 _inflight_lock = threading.Lock()
 
@@ -357,7 +359,62 @@ def _decode_slots() -> asyncio.Semaphore:
     return _shrink_slots
 
 
-async def _upload_images(data: bytes, claimed_type: str | None, first_page_only: bool = False) -> list[bytes]:
+def _busy() -> HTTPException:
+    metrics.inc("visa_ocr_uploads_refused_total", code="busy")
+    return HTTPException(503, {"code": "busy", "message": "The service is busy; try again shortly"}, headers={"Retry-After": "10"})
+
+
+@contextlib.asynccontextmanager
+async def _decode_slot():
+    """One of the decode slots, waited for at most DECODE_WAIT_SECONDS: a request never queues without end behind others."""
+    slots = _decode_slots()
+    try:
+        await asyncio.wait_for(slots.acquire(), config.decode_wait_seconds())
+    except asyncio.TimeoutError:
+        raise _busy() from None
+    try:
+        yield
+    finally:
+        slots.release()
+
+
+@contextlib.asynccontextmanager
+async def _pdf_slot(caller: str):
+    """A place to draw one PDF: a pool of its own (PDF_RENDER_SLOTS), separate from the image-decode slots, at most
+    PDF_RENDER_PER_CALLER at once for one caller, waited for at most DECODE_WAIT_SECONDS."""
+    global _pdf_slots
+    if _pdf_slots is None:
+        _pdf_slots = asyncio.Semaphore(config.pdf_render_slots())
+    if _pdf_by_caller.get(caller, 0) >= config.pdf_render_per_caller():
+        metrics.inc("visa_ocr_uploads_refused_total", code="pdf_busy")
+        raise HTTPException(429, {"code": "pdf_busy", "message": "A PDF from you is still being opened; try again shortly"},
+                            headers={"Retry-After": "5"})
+    _pdf_by_caller[caller] = _pdf_by_caller.get(caller, 0) + 1
+    try:
+        slots = _pdf_slots
+        try:
+            await asyncio.wait_for(slots.acquire(), config.decode_wait_seconds())
+        except asyncio.TimeoutError:
+            raise _busy() from None
+        try:
+            yield
+        finally:
+            slots.release()
+    finally:
+        left = _pdf_by_caller.get(caller, 1) - 1
+        if left > 0:
+            _pdf_by_caller[caller] = left
+        else:
+            _pdf_by_caller.pop(caller, None)
+
+
+def _caller(request: Request, owner: str) -> str:
+    """Who is asking, for the per-caller PDF limit: the key, and the client address behind it (one portal key serves many)."""
+    return f"{owner}|{security.client_id(request, 'anonymous')}"
+
+
+async def _upload_images(data: bytes, claimed_type: str | None, first_page_only: bool = False,
+                         caller: str = "") -> list[bytes]:
     """The image(s) in one uploaded file. Every upload, image or PDF, is checked by the malware scanner as it came, before
     anything opens it (only when a scanner is configured). A JPEG, PNG or WebP is itself. A PDF is drawn page by page in a
     separate, limited process (app/pdf.py); the PDF itself goes no further. Every page image then passes validate_image like
@@ -370,7 +427,7 @@ async def _upload_images(data: bytes, claimed_type: str | None, first_page_only:
         raise UploadError(413, "too_large", f"File exceeds {config.max_bytes() // (1024 * 1024)} MB")
     await run_in_threadpool(scan_for_malware, data)             # the PDF as uploaded, before anything opens it
     try:
-        async with _decode_slots():
+        async with _pdf_slot(caller):
             pages = await run_in_threadpool(pdf.render, data, first_page_only)
     except pdf.PdfError as exc:
         raise UploadError(422 if exc.code in ("pdf_too_many_pages", "pdf_empty") else 415, exc.code, exc.message) from None
@@ -407,8 +464,9 @@ async def check_image(request: Request, file: UploadFile = File(...), owner: str
     security.limiter.check(security.client_id(request, owner))
     security.allow(request, "upload", owner)
     data = await file.read(config.max_bytes() + 1)
-    data = (await _upload_images(data, file.content_type, first_page_only=True))[0]
-    async with _decode_slots():
+    data = (await _upload_images(data, file.content_type, first_page_only=True,
+                                  caller=_caller(request, owner)))[0]
+    async with _decode_slot():
         q = await run_in_threadpool(quality.measure, data)
     reasons = q.issues or q.doubts
     body = {"clear": q.clear, "acceptable": not q.issues, "quality": q.to_dict()}
@@ -467,12 +525,12 @@ async def extract(
         images: list[bytes] = []
         for f in files:
             data = await f.read(config.max_bytes() + 1)
-            pages = await _upload_images(data, f.content_type)    # scanned there; a PDF becomes one image per page
+            pages = await _upload_images(data, f.content_type, caller=_caller(request, owner))    # scanned there; a PDF becomes one image per page
             if len(images) + len(pages) > config.max_files():
                 raise HTTPException(422, {"code": "bad_file_count",
                                           "message": f"Send at most {config.max_files()} images in total (each PDF page counts as one)"})
             for page in pages:
-                async with _decode_slots():        # decode and resize off the event loop
+                async with _decode_slot():        # decode and resize off the event loop
                     images.append(await run_in_threadpool(shrink_for_ocr, page))   # queue, readers and training store get this image
         if config.refuse_unclear_at_upload():
             # Measured from the pixels in a fraction of a second: an unusable photo is answered now, not when its turn comes.
@@ -607,9 +665,10 @@ async def check_photo(request: Request, file: UploadFile = File(...),
     security.limiter.check(security.client_id(request, owner))
     security.allow(request, "upload", owner)
     data = await file.read(config.max_bytes() + 1)
-    data = (await _upload_images(data, file.content_type, first_page_only=True))[0]
+    data = (await _upload_images(data, file.content_type, first_page_only=True,
+                                  caller=_caller(request, owner)))[0]
     try:
-        async with _decode_slots():
+        async with _decode_slot():
             verdict = await run_in_threadpool(photo.check, data, _language(request, lang))
     except photo.Unavailable as exc:
         raise HTTPException(503, {"code": "photo_check_unavailable", "message": str(exc)}) from None
@@ -632,10 +691,12 @@ async def compare_faces(request: Request, document: UploadFile = File(..., descr
     if not config.face_compare_enabled():
         raise HTTPException(404, {"code": "face_compare_disabled",
                                   "message": "Face comparison is not switched on for this service (FACE_COMPARE)"})
-    page = (await _upload_images(await document.read(config.max_bytes() + 1), document.content_type, first_page_only=True))[0]
-    face = (await _upload_images(await selfie.read(config.max_bytes() + 1), selfie.content_type, first_page_only=True))[0]
+    page = (await _upload_images(await document.read(config.max_bytes() + 1), document.content_type, first_page_only=True,
+                                 caller=_caller(request, owner)))[0]
+    face = (await _upload_images(await selfie.read(config.max_bytes() + 1), selfie.content_type, first_page_only=True,
+                                 caller=_caller(request, owner)))[0]
     try:
-        async with _decode_slots():
+        async with _decode_slot():
             answer = await run_in_threadpool(face_match.compare, page, face)
     except face_models.Unavailable as exc:
         raise HTTPException(503, {"code": "face_compare_unavailable", "message": str(exc)}) from None

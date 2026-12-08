@@ -6,15 +6,16 @@ approves it here; the dataset builder ignores everything else. This is the contr
 
     python tools/approve_corrections.py --store-dir "$TRAINING_STORE_DIR" --list
     python tools/approve_corrections.py --store-dir "$TRAINING_STORE_DIR" --show JOB_ID [--crops-dir DIR]
-    python tools/approve_corrections.py --store-dir "$TRAINING_STORE_DIR" --approve JOB_ID --correction DIGEST --approver "Your Name"
+    python tools/approve_corrections.py --store-dir "$TRAINING_STORE_DIR" --approve JOB_ID --correction DIGEST --crops CROPS --approver "Your Name"
     python tools/approve_corrections.py --store-dir "$TRAINING_STORE_DIR" --reject  JOB_ID --correction DIGEST --approver "Your Name" --note "why"
 
 --list shows the least confident readings first: those are the ones worth labelling first. --show prints each correction with
 its digest, the document fields, then each line with the image crop its box covers, written as a PNG to a private folder
 (--crops-dir, or a new temporary folder): look at the crop, not only at the numbers. A warning is printed for any MRZ that
-fails its own check digits (such a correction is never used for training, approved or not). --approve and --reject decide
-only the correction whose digest (or file name) you give, and only if it has not changed since --show. The crop digests are
-recorded with the approval, and a line whose crop differs from what you saw is never used. Stored text is shown with every
+fails its own check digits (such a correction is never used for training, approved or not). --show also prints the reading
+statistics (ocr) that the calibration report uses: check them too. --approve and --reject decide only the correction whose
+full digest you give, and only if nothing in it has changed since --show; --approve also needs the crops fingerprint
+--show printed, so images swapped after you looked are refused. The crop digests are recorded with the approval, and a line whose crop differs from what you saw is never used. Stored text is shown with every
 control or formatting character as a visible escape. The output and the crops contain personal data: do not paste them into
 tickets or chats, and delete the crops folder when you are done.
 """
@@ -63,6 +64,13 @@ def crops_for(job_dir: Path, rec: dict, folder: Path | None, stem: str) -> list[
     return out
 
 
+def crops_digest(crops: list) -> str:
+    """One short fingerprint of a correction's line crops, printed by --show and required by --approve, so the pixels
+    approved are the pixels the approver looked at."""
+    import hashlib  # noqa: WPS433
+    return hashlib.sha256("\n".join(d or "-" for d in crops).encode("ascii")).hexdigest()[:16]
+
+
 def mrz_problem(rec: dict) -> str | None:
     lines = [ln.get("text", "") for ln in rec.get("lines") or [] if isinstance(ln, dict)]
     mrz = [t for t in lines if re.fullmatch(r"[A-Z0-9<]{28,44}", t or "")]
@@ -79,8 +87,9 @@ def main() -> None:
     ap.add_argument("--approve", metavar="JOB_ID")
     ap.add_argument("--reject", metavar="JOB_ID")
     ap.add_argument("--approver", default="")
-    ap.add_argument("--correction", default="", help="digest or file name of the correction, as --show prints it")
+    ap.add_argument("--correction", default="", help="the full digest of the correction, as --show prints it")
     ap.add_argument("--crops-dir", type=Path, default=None, help="where --show writes the line crops (default: a new private temp folder)")
+    ap.add_argument("--crops", default="", help="the crops fingerprint --show printed for that correction (needed to approve)")
     ap.add_argument("--note", default="")
     ap.add_argument("--sign-key", type=Path, default=None,
                     help="your Ed25519 private key (tools/make_signing_key.py); needed when APPROVER_KEYS_FILE is set")
@@ -113,12 +122,15 @@ def main() -> None:
                   f"(reviewer {safe(rec.get('reviewer', '-'))}, approved by {safe(rec.get('approvedBy') or '-')})")
             for k, v in (rec.get("document") or {}).items():
                 print(f"  {safe(k)}: {safe(v)}")
+            for k, v in (rec.get("ocr") or {}).items():
+                print(f"  ocr {safe(k)}: {safe(v)}")
             crops = crops_for(job_dir, rec, folder, path.stem)
             for ln, (digest, crop) in zip(rec.get("lines") or [], crops):
                 ln = ln if isinstance(ln, dict) else {}
-                where = f"crop {crop} sha256 {digest[:16]}" if crop else "NO CROP (box outside the image): never used"
+                where = f"crop {crop} sha256 {digest}" if crop else "NO CROP (box outside the image): never used"
                 print(f"  image {safe(ln.get('image'))} box {safe(ln.get('box'))} [{safe(ln.get('lang'))}] "
                       f"{safe(ln.get('text'))}  -> {where}")
+            print(f"  crops {crops_digest([d for d, _ in crops])} (give it to --approve as --crops)")
             warn = mrz_problem(rec)
             if warn:
                 print(f"  WARNING: {warn}")
@@ -137,14 +149,17 @@ def main() -> None:
     crops = []
     if a.approve:
         for p, rec in load_corrections(job_dir):
-            if a.correction.strip() in (p.name, record_digest(rec)):
+            if a.correction.strip() == record_digest(rec):
                 crops = [d for d, _ in crops_for(job_dir, rec, None, "")]
+        if a.crops.strip() != crops_digest(crops):
+            raise SystemExit("Nothing done: --crops must be the crops fingerprint --show printed for this correction; "
+                             "the job's images may have changed since you looked")
     signature = ""
     if a.approve and a.sign_key:
         from app import signing  # noqa: WPS433
         from app.training_store import approval_message  # noqa: WPS433
         digest = next((record_digest(rec) for p, rec in load_corrections(job_dir)
-                       if a.correction.strip() in (p.name, record_digest(rec))), "")
+                       if a.correction.strip() == record_digest(rec)), "")
         signature = signing.sign(signing.load_private_file(a.sign_key),
                                  approval_message(job, digest, "approved", a.approver.strip(), crops))
     try:

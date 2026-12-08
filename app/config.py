@@ -27,6 +27,8 @@ def _flag(name: str, default: bool = False) -> bool:
 def max_files() -> int: return _int("MAX_FILES", 4)
 def max_bytes() -> int: return _int("MAX_UPLOAD_BYTES", 10 * 1024 * 1024)
 def max_pixels() -> int: return _int("MAX_IMAGE_PIXELS", 40_000_000)      # decoded size cap per image
+def max_lossless_pixels() -> int:                              # PNG and WebP: no reduced-scale decode, so held full size
+    return min(max_pixels(), _int("MAX_LOSSLESS_PIXELS", 16_000_000))
 def min_side() -> int: return _int("MIN_IMAGE_SIDE", 64)
 def max_aspect() -> int: return max(1, _int("MAX_IMAGE_ASPECT", 20))        # longest side / shortest side
 def bad_key_limit_per_minute() -> int: return _int("BAD_KEY_LIMIT_PER_MIN", 10)     # wrong-key attempts per client address
@@ -34,6 +36,7 @@ def housekeeping_seconds() -> int: return max(30, _int("HOUSEKEEPING_SECONDS", 3
 def training_retention_days() -> int: return _int("TRAINING_RETENTION_DAYS", 30)       # 0 keeps training data until you purge it
 def ocr_timeout() -> int: return max(1, _int("OCR_TIMEOUT_SECONDS", 60))     # per Tesseract call
 def max_body_bytes() -> int: return max_files() * max_bytes() + 1024 * 1024 # whole multipart request
+def max_json_body_bytes() -> int: return max(1024, _int("MAX_JSON_BODY_BYTES", 16 * 1024))  # every /v1 route but the uploads
 def body_read_seconds() -> float: return max(1.0, _float("BODY_READ_SECONDS", 60.0))   # the whole body must arrive within this
 def job_ttl_seconds() -> int: return _int("JOB_TTL_MINUTES", 60) * 60       # personal data is deleted after this
 def job_db_path() -> str: return os.environ.get("JOB_DB_PATH", "")          # empty: keep jobs in memory
@@ -51,6 +54,28 @@ def max_pending_per_key() -> int:
     from . import security
     return max(1, max_pending_jobs() // 2) if security.uploading_keys() > 1 else 0
 def trust_proxy() -> bool: return _flag("TRUST_PROXY")
+
+
+def _proxy_networks(raw: str) -> tuple[list, list[str]]:
+    import ipaddress  # noqa: WPS433
+    nets, bad = [], []
+    for item in (s.strip() for s in raw.split(",")):
+        if not item:
+            continue
+        try:
+            nets.append(ipaddress.ip_network(item, strict=True))
+        except ValueError:
+            bad.append(item)
+    return nets, bad
+
+
+def trusted_proxies() -> tuple | None:
+    """TRUSTED_PROXIES: the addresses (IPs or CIDRs, comma-separated) of the proxies whose X-Forwarded-For is believed when
+    TRUST_PROXY=1. None when unset (every peer is believed, as before); () when set but holding no usable entry (no peer is)."""
+    raw = os.environ.get("TRUSTED_PROXIES", "")
+    if not raw.strip():
+        return None
+    return tuple(_proxy_networks(raw)[0])
 def ocr_concurrency() -> int: return 1    # kept for callers; PaddleOCR reads one document at a time (predictors are not thread-safe)
 def include_text_lines() -> bool: return _flag("INCLUDE_TEXT_LINES")        # raw OCR text is personal data: off by default
 
@@ -498,6 +523,21 @@ def pdf_render_seconds() -> int:
     return min(120, max(2, _int("PDF_RENDER_SECONDS", 15)))
 
 
+def pdf_render_slots() -> int:
+    """PDFs drawn at once in this process: their own pool, so slow PDFs never hold the image-decode slots."""
+    return max(1, _int("PDF_RENDER_SLOTS", 2))
+
+
+def pdf_render_per_caller() -> int:
+    """PDFs one caller (API key and client address) may have drawing at once."""
+    return max(1, _int("PDF_RENDER_PER_CALLER", 1))
+
+
+def decode_wait_seconds() -> float:
+    """How long an upload waits for a decode or PDF slot before it is answered 503 busy."""
+    return max(1.0, _float("DECODE_WAIT_SECONDS", 30.0))
+
+
 def pdf_render_memory_mb() -> int:
     """Memory the PDF drawing process may use."""
     return min(4096, max(256, _int("PDF_RENDER_MEMORY_MB", 768)))
@@ -538,5 +578,7 @@ def validate() -> None:
                 raise ValueError
         except ValueError:
             bad.append(f"{name}={raw[:20]!r} is not {'a whole number' if kind == 'int' else 'a number' if kind == 'float' else '1 or 0'}")
+    for item in _proxy_networks(os.environ.get("TRUSTED_PROXIES", ""))[1]:
+        bad.append(f"TRUSTED_PROXIES entry {item[:40]!r} is not an IP address or network")
     if bad:
         raise ValueError("settings that cannot be read: " + "; ".join(bad) + " (put comments on their own line in the env file)")
