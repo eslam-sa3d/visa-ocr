@@ -5,7 +5,7 @@ import sys
 
 from common import build
 
-EX = json.load(open(sys.argv[2]))
+EX = json.load(open(sys.argv[2], encoding="utf-8"))
 PACK = sys.argv[3]
 C = "<font face='Courier'>%s</font>"
 AR = "(Arabic text)"
@@ -26,7 +26,7 @@ def js(obj) -> str:
                   lambda m: "[" + ", ".join(x.strip() for x in m.group(1).split(",")) + "]", text)
 
 
-EXPECTED = json.load(open(f"{PACK}/expected_passport_td3.json"))
+EXPECTED = json.load(open(f"{PACK}/expected_passport_td3.json", encoding="utf-8"))
 CURL_UP = """curl -sS https://<host>/v1/passports/extract \\
   -H "X-API-Key: $KEY" -H "X-Correlation-ID: APP-2026-000123" \\
   -H "Idempotency-Key: APP-2026-000123-passport-1" \\

@@ -39,7 +39,7 @@ def svc(tmp_path, monkeypatch):
         {"name": "ops", "sha256": hashlib.sha256(KEYS["ops"].encode()).hexdigest(), "role": "admin"},
     ]
     f = tmp_path / "keys.json"
-    f.write_text(json.dumps(entries))
+    f.write_text(json.dumps(entries), encoding="utf-8")
     monkeypatch.setenv("API_KEYS_FILE", str(f))
     monkeypatch.delenv("API_KEYS", raising=False)
     monkeypatch.delenv("API_KEY_SHA256", raising=False)
@@ -62,7 +62,7 @@ def upload(client, name="portal-a", headers=None):
 
 
 def events(path: Path) -> list[dict]:
-    return [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
+    return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
 
 
 # ---------------------------------------------------------------------------------------------------------- S8, S9
@@ -117,9 +117,9 @@ def test_s2_per_key_limit_from_the_key_file_and_setting(svc, monkeypatch, tmp_pa
     assert [upload(client).status_code for _ in range(2)] == [504, 429]
     monkeypatch.setenv("MAX_PENDING_PER_KEY", "0")                 # 0: no limit of its own
     assert upload(client).status_code == 504
-    entries = json.loads(Path(os.environ["API_KEYS_FILE"]).read_text())
+    entries = json.loads(Path(os.environ["API_KEYS_FILE"]).read_text(encoding="utf-8"))
     entries[1]["max_pending"] = 1
-    Path(os.environ["API_KEYS_FILE"]).write_text(json.dumps(entries))
+    Path(os.environ["API_KEYS_FILE"]).write_text(json.dumps(entries), encoding="utf-8")
     os.utime(os.environ["API_KEYS_FILE"], (1, 2))
     assert [upload(client, "portal-b").status_code for _ in range(2)] == [504, 429]
 
@@ -169,7 +169,7 @@ def test_a3_the_store_keeps_a_digest_not_the_callers_value(tmp_path):
 
 def test_s4_tenant_names_in_the_key_file_are_checked(tmp_path, monkeypatch):
     f = tmp_path / "k.json"
-    f.write_text(json.dumps([{"sha256": "0" * 64, "role": "reviewer", "tenants": ["../x"]}]))
+    f.write_text(json.dumps([{"sha256": "0" * 64, "role": "reviewer", "tenants": ["../x"]}]), encoding="utf-8")
     monkeypatch.setenv("API_KEYS_FILE", str(f))
     with pytest.raises(RuntimeError, match="tenants"):
         security._keys()
@@ -187,7 +187,7 @@ def _signed_registry(tmp_path, monkeypatch):
     (tmp_path / "manifest.pub").write_bytes(pub)
     reg = Registry(tmp_path / "models")
     (reg.base / "m1").mkdir(parents=True)
-    (reg.base / "m1" / "w").write_text("weights")
+    (reg.base / "m1" / "w").write_text("weights", encoding="utf-8")
     from app.model_registry import dir_sha256
     model = ModelInfo(id="m1", task="text_recognition", lang="en", version="v1", path="m1", active=True,
                       sha256=dir_sha256(reg.base / "m1"))
@@ -202,13 +202,13 @@ def test_s6_ed25519_signed_manifest_is_required_and_checked(tmp_path, monkeypatc
     monkeypatch.setenv("MANIFEST_STATE_FILE", str(tmp_path / "state.json"))
     reg = _signed_registry(tmp_path, monkeypatch)
     assert [m.id for m in reg.models()] == ["m1"]
-    data = json.loads(reg.manifest_path.read_text())
+    data = json.loads(reg.manifest_path.read_text(encoding="utf-8"))
     data["models"][0]["sha256"] = "0" * 64                           # swap a checksum without the private key
-    reg.manifest_path.write_text(json.dumps(data))
+    reg.manifest_path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ManifestError, match="Ed25519"):
         reg.models()
     data.pop("ed25519")
-    reg.manifest_path.write_text(json.dumps(data))
+    reg.manifest_path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ManifestError):
         reg.models()
 
@@ -218,13 +218,13 @@ def test_s6_checksum_file_needs_its_ed25519_signature(tmp_path, monkeypatch):
     (tmp_path / "k").write_bytes(priv)
     (tmp_path / "p").write_bytes(pub)
     sums = tmp_path / "SHA256SUMS"
-    sums.write_text("abc  mrz.traineddata\n")
+    sums.write_text("abc  mrz.traineddata\n", encoding="utf-8")
     monkeypatch.setenv("MANIFEST_PUBLIC_KEY_FILE", str(tmp_path / "p"))
     assert not signed_file_ok(sums)
     monkeypatch.setenv("MANIFEST_SIGNING_KEY_FILE", str(tmp_path / "k"))
     from app.model_registry import sign_file_ed25519
     assert sign_file_ed25519(sums) and signed_file_ok(sums)
-    sums.write_text("def  mrz.traineddata\n")
+    sums.write_text("def  mrz.traineddata\n", encoding="utf-8")
     assert not signed_file_ok(sums)
 
 
@@ -234,7 +234,7 @@ def test_s6_release_signing_step(tmp_path, monkeypatch):
     (tmp_path / "k").write_bytes(priv)
     reg = Registry(tmp_path / "models")
     (reg.base / "m1").mkdir(parents=True)
-    (reg.base / "m1" / "w").write_text("x")
+    (reg.base / "m1" / "w").write_text("x", encoding="utf-8")
     from app.model_registry import dir_sha256
     reg.save([ModelInfo(id="m1", task="text_detection", lang="any", version="p", path="m1", active=True,
                         sha256=dir_sha256(reg.base / "m1"))])
@@ -243,7 +243,7 @@ def test_s6_release_signing_step(tmp_path, monkeypatch):
     monkeypatch.delenv("MANIFEST_SIGNING_KEY_FILE")
     monkeypatch.setenv("MANIFEST_PUBLIC_KEY_FILE", str(tmp_path / "out.pub"))
     assert reg.models()[0].id == "m1"
-    (reg.base / "m1" / "w").write_text("changed")                    # a model that no longer matches is not signed
+    (reg.base / "m1" / "w").write_text("changed", encoding="utf-8")                    # a model that no longer matches is not signed
     monkeypatch.setenv("MANIFEST_SIGNING_KEY_FILE", str(tmp_path / "k"))
     monkeypatch.delenv("MANIFEST_PUBLIC_KEY_FILE")
     assert sign_models.main([str(reg.base), str(tmp_path / "out2.pub")]) == 1
@@ -255,7 +255,7 @@ def test_s7_running_readers_do_not_swap_models_in_production(monkeypatch):
     assert config.model_hot_swap() is False
     monkeypatch.setenv("PRODUCTION", "0")
     assert config.model_hot_swap() is True
-    src = (ROOT / "app" / "engines" / "paddle_ocr.py").read_text()
+    src = (ROOT / "app" / "engines" / "paddle_ocr.py").read_text(encoding="utf-8")
     assert src.count("config.model_hot_swap()") >= 3
 
 
@@ -267,14 +267,14 @@ def test_production_refuses_the_settings_the_report_named(tmp_path, monkeypatch)
                  "MANIFEST_HMAC_KEY_FILE", "DATA_CIPHER", "METRICS_ENABLED"):
         monkeypatch.delenv(name, raising=False)
     from cryptography.fernet import Fernet
-    (tmp_path / "k").write_text(Fernet.generate_key().decode())
+    (tmp_path / "k").write_text(Fernet.generate_key().decode(), encoding="utf-8")
     monkeypatch.setenv("DATA_KEY_FILE", str(tmp_path / "k"))
     text = " | ".join(startup.common_problems())
     for words in ("SINGLE_HOST=1", "not signed", "DATA_CIPHER=aes256gcm"):
         assert words in text, words
     monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@db/visa?sslmode=require")
     assert "verify-full" in " | ".join(startup.common_problems())
-    (tmp_path / "url").write_text("postgresql://u:p@db/visa?sslmode=verify-full&sslrootcert=/ca.crt\n")
+    (tmp_path / "url").write_text("postgresql://u:p@db/visa?sslmode=verify-full&sslrootcert=/ca.crt\n", encoding="utf-8")
     monkeypatch.delenv("DATABASE_URL")
     monkeypatch.setenv("DATABASE_URL_FILE", str(tmp_path / "url"))
     assert config.database_url().endswith("/ca.crt")
@@ -305,18 +305,18 @@ def test_a5_every_setting_must_be_readable():
 
 
 def test_o1_o2_image_runs_as_any_user_in_group_0_on_8443():
-    text = (ROOT / "Dockerfile").read_text()
+    text = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     code = "\n".join(ln for ln in text.splitlines() if not ln.lstrip().startswith("#"))
     assert "USER 1001" in code and "VOLUME" not in code and "EXPOSE 8443" in code and "EXPOSE 443\n" not in code
     assert "chgrp -R 0 /data" in code and "chmod -R g=u /data" in code
     assert "*@sha256:*" in code                                      # an unpinned base image stops the build
     assert "NOT yet built" not in text
-    assert 'PORT="${PORT:-8443}"' in (ROOT / "docker-entrypoint.sh").read_text()
+    assert 'PORT="${PORT:-8443}"' in (ROOT / "docker-entrypoint.sh").read_text(encoding="utf-8")
 
 
 def test_o_openshift_manifests_are_restricted_v2_ready():
     yaml = pytest.importorskip("yaml")
-    docs = [d for d in yaml.safe_load_all((ROOT / "deploy" / "openshift" / "visa-ocr.yaml").read_text()) if d]
+    docs = [d for d in yaml.safe_load_all((ROOT / "deploy" / "openshift" / "visa-ocr.yaml").read_text(encoding="utf-8")) if d]
     kinds = {d["kind"] for d in docs}
     assert {"Deployment", "Service", "Route", "HorizontalPodAutoscaler", "ScaledObject", "PodDisruptionBudget",
             "NetworkPolicy", "ConfigMap"} <= kinds
@@ -332,7 +332,7 @@ def test_o_openshift_manifests_are_restricted_v2_ready():
     cms = {d["metadata"]["name"]: d["data"] for d in docs if d["kind"] == "ConfigMap"}
     assert worker["spec"]["template"]["spec"]["terminationGracePeriodSeconds"] > int(cms["visa-ocr-worker"]["JOB_MAX_SECONDS"])
     assert cms["visa-ocr-api"]["WORKER_THREADS"] == "0" and cms["visa-ocr-api"]["WARM_UP"] == "0"
-    assert cms["visa-ocr-common"]["AUDIT_LOG_FILE"] == "-" and "verify-full" in (ROOT / "deploy/openshift/visa-ocr.yaml").read_text()
+    assert cms["visa-ocr-common"]["AUDIT_LOG_FILE"] == "-" and "verify-full" in (ROOT / "deploy/openshift/visa-ocr.yaml").read_text(encoding="utf-8")
     route = next(d for d in docs if d["kind"] == "Route")
     assert route["spec"]["path"] == "/v1" and route["spec"]["tls"]["termination"] == "reencrypt"
 
@@ -452,7 +452,7 @@ def test_cpu_rapidocr_threads_are_capped_to_the_readers_share(monkeypatch):
 def test_cpu_onednn_is_a_switch_off_by_default(monkeypatch):
     monkeypatch.delenv("PADDLE_MKLDNN", raising=False)
     assert config.paddle_mkldnn() is False
-    src = (ROOT / "app" / "engines" / "paddle_ocr.py").read_text()
+    src = (ROOT / "app" / "engines" / "paddle_ocr.py").read_text(encoding="utf-8")
     assert "enable_mkldnn=False" not in src and src.count("enable_mkldnn=config.paddle_mkldnn()") == 2   # the pipeline, and the shared detector and recognisers
 
 
@@ -463,14 +463,14 @@ def test_s10_scan_command_file_is_private_to_the_group(tmp_path, monkeypatch):
     from app import uploads
     seen = tmp_path / "seen"
     script = tmp_path / "scan.sh"
-    script.write_text(f"#!/bin/sh\nstat -c %a \"$1\" > {seen}\ndirname \"$1\" >> {seen}\nexit 0\n")
+    script.write_text(f"#!/bin/sh\nstat -c %a \"$1\" > {seen}\ndirname \"$1\" >> {seen}\nexit 0\n", encoding="utf-8")
     script.chmod(0o755)
     (tmp_path / "scan").mkdir(mode=0o750)
     monkeypatch.setenv("UPLOAD_SCAN_COMMAND", str(script))
     monkeypatch.setenv("UPLOAD_SCAN_DIR", str(tmp_path / "scan"))
     monkeypatch.delenv("UPLOAD_SCAN_SOCKET", raising=False)
     uploads.scan_for_malware(b"data")
-    mode, folder = seen.read_text().split()
+    mode, folder = seen.read_text(encoding="utf-8").split()
     assert mode == "640" and folder == str(tmp_path / "scan") and not list((tmp_path / "scan").iterdir())
 
 
@@ -527,7 +527,7 @@ def test_s11_gcm_key_is_derived_not_shared_with_fernet(tmp_path, monkeypatch):
     from cryptography.fernet import Fernet
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     import base64
-    (tmp_path / "k").write_text(Fernet.generate_key().decode())
+    (tmp_path / "k").write_text(Fernet.generate_key().decode(), encoding="utf-8")
     monkeypatch.setenv("DATA_KEY_FILE", str(tmp_path / "k"))
     monkeypatch.setenv("DATA_CIPHER", "aes256gcm")
     sealed = crypto.seal(b"secret", b"ctx")
@@ -540,7 +540,7 @@ def test_s11_gcm_key_is_derived_not_shared_with_fernet(tmp_path, monkeypatch):
 
 def _keyed(tmp_path, monkeypatch):
     from cryptography.fernet import Fernet
-    (tmp_path / "k").write_text(Fernet.generate_key().decode())
+    (tmp_path / "k").write_text(Fernet.generate_key().decode(), encoding="utf-8")
     monkeypatch.setenv("DATA_KEY_FILE", str(tmp_path / "k"))
     monkeypatch.setenv("DATA_CIPHER", "aes256gcm")
 
@@ -619,15 +619,15 @@ def test_run3_26_a_body_that_arrives_too_slowly_is_answered_408(monkeypatch):
 
 def test_run3_26_s1_connection_limit_and_mtls_options_in_the_start_script(tmp_path):
     import subprocess
-    script = (ROOT / "docker-entrypoint.sh").read_text()
+    script = (ROOT / "docker-entrypoint.sh").read_text(encoding="utf-8")
     assert "--limit-concurrency" in script and "--ssl-cert-reqs 2" in script and "--timeout-keep-alive 5" in script
     env = {"PATH": os.environ["PATH"], "API_KEYS": "k" * 40, "PRODUCTION": "0", "HOME": str(tmp_path),
            "TLS_CERT": str(tmp_path / "c.crt"), "TLS_KEY": str(tmp_path / "c.key"), "TLS_CLIENT_CA": str(tmp_path / "none.pem")}
-    r = subprocess.run(["sh", str(ROOT / "docker-entrypoint.sh")], env=env, capture_output=True, text=True, timeout=60)
+    r = subprocess.run(["sh", str(ROOT / "docker-entrypoint.sh")], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
     assert r.returncode == 1 and "TLS_CLIENT_CA" in r.stderr
     env.pop("TLS_CLIENT_CA")
     env["LIMIT_CONCURRENCY"] = "lots"
-    r = subprocess.run(["sh", str(ROOT / "docker-entrypoint.sh")], env=env, capture_output=True, text=True, timeout=60)
+    r = subprocess.run(["sh", str(ROOT / "docker-entrypoint.sh")], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
     assert r.returncode == 1 and "LIMIT_CONCURRENCY" in r.stderr
 
 
@@ -637,7 +637,7 @@ def test_run3_28_retraining_refuses_a_models_folder_others_can_write(tmp_path):
     from training.auto_train import unsafe_paths
     models = tmp_path / "models"
     models.mkdir(mode=0o755)
-    (models / "manifest.json").write_text("{}")
+    (models / "manifest.json").write_text("{}", encoding="utf-8")
     os.chmod(tmp_path, 0o700)
     assert unsafe_paths([models, models / "manifest.json"]) == []
     os.chmod(models / "manifest.json", 0o666)
@@ -653,10 +653,10 @@ def test_run3_34_tools_never_take_a_key_on_the_command_line(tmp_path):
     sys.path.insert(0, str(ROOT / "tools"))
     import keyarg
     for name in ("system_test.py", "perf_test.py", "capacity_test.py", "load_test.py"):
-        src = (ROOT / "tools" / name).read_text()
+        src = (ROOT / "tools" / name).read_text(encoding="utf-8")
         assert 'add_argument("--key"' not in src and 'add_argument("--api-key"' not in src and "keyarg.add(" in src
     f = tmp_path / "key"
-    f.write_text("s" * 40 + "\n")
+    f.write_text("s" * 40 + "\n", encoding="utf-8")
     os.chmod(f, 0o644)
     with pytest.raises(argparse.ArgumentTypeError, match="other accounts"):
         keyarg.read_file(str(f))
@@ -665,7 +665,7 @@ def test_run3_34_tools_never_take_a_key_on_the_command_line(tmp_path):
 
 
 def test_run3_32_review_page_keeps_values_for_the_tab_only():
-    src = (ROOT / "tools" / "read_folder.py").read_text()
+    src = (ROOT / "tools" / "read_folder.py").read_text(encoding="utf-8")
     assert "sessionStorage.setItem" in src and "localStorage.setItem" not in src and "localStorage.removeItem(KEY)" in src
 
 
@@ -759,7 +759,7 @@ def test_run3_34_short_forms_of_the_key_option_are_refused():
     import subprocess
     import sys as _sys
     r = subprocess.run([_sys.executable, str(ROOT / "tools" / "capacity_test.py"), "--images", "x", "--key", "abc"],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
     assert r.returncode == 2 and "unrecognized arguments: --key abc" in r.stderr
 
 
@@ -769,8 +769,8 @@ def test_cpu_tesseract_uses_one_thread_per_call():
     import subprocess
     import sys as _sys
     out = subprocess.run([_sys.executable, "-c", "import app, os; print(os.environ['OMP_THREAD_LIMIT'])"], cwd=ROOT,
-                         capture_output=True, text=True, env={k: v for k, v in os.environ.items() if k != "OMP_THREAD_LIMIT"})
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", env={k: v for k, v in os.environ.items() if k != "OMP_THREAD_LIMIT"})
     assert out.stdout.strip() == "1"
     out = subprocess.run([_sys.executable, "-c", "import app, os; print(os.environ['OMP_THREAD_LIMIT'])"], cwd=ROOT,
-                         capture_output=True, text=True, env={**os.environ, "OMP_THREAD_LIMIT": "4"})
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", env={**os.environ, "OMP_THREAD_LIMIT": "4"})
     assert out.stdout.strip() == "4"

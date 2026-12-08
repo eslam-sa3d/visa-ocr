@@ -7,7 +7,7 @@ from common import build
 
 DIA = sys.argv[2] if len(sys.argv) > 2 else "dia"
 BUILD = sys.argv[3] if len(sys.argv) > 3 else "dev"
-OFF = json.load(open(sys.argv[4])) if len(sys.argv) > 4 and os.path.exists(sys.argv[4]) else {}
+OFF = json.load(open(sys.argv[4], encoding="utf-8")) if len(sys.argv) > 4 and os.path.exists(sys.argv[4]) else {}
 DATE = "8 December 2026"
 C = "<font face='Courier'>%s</font>"
 

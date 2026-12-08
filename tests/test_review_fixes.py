@@ -123,7 +123,7 @@ def test_local_tesseract_model_needs_a_listed_checksum(tmp_path, monkeypatch):
     monkeypatch.setenv("MODELS_DIR", str(tmp_path))
     monkeypatch.delenv("TESSERACT_LANG", raising=False)
     assert TesseractMrzEngine().lang == "eng"                             # not listed: ignored
-    (data / "SHA256SUMS").write_text(hashlib.sha256(b"model").hexdigest() + "  ocrb.traineddata\n")
+    (data / "SHA256SUMS").write_text(hashlib.sha256(b"model").hexdigest() + "  ocrb.traineddata\n", encoding="utf-8")
     assert TesseractMrzEngine().lang == "ocrb"
     (data / "ocrb.traineddata").write_bytes(b"tampered")
     assert TesseractMrzEngine().lang == "eng"
@@ -283,7 +283,7 @@ def test_a_second_correction_does_not_erase_the_first(tmp_path):
     ts.save_correction("job1", {"reviewer": "a", "lines": [_line("FIRST")]})
     ts.save_correction("job1", {"reviewer": "b", "lines": [_line("SECOND")]})
     files = sorted((tmp_path / "store" / "jobs" / "job1" / "corrections").glob("*.json"))
-    assert [json.loads(f.read_text())["lines"][0]["text"] for f in files] == ["FIRST", "SECOND"]
+    assert [json.loads(f.read_text(encoding="utf-8"))["lines"][0]["text"] for f in files] == ["FIRST", "SECOND"]
 
 
 def test_mrz_label_that_fails_its_check_digits_is_never_used(tmp_path):
@@ -326,7 +326,7 @@ def test_language_filter_duplicates_and_golden_crops(tmp_path):
 def test_pending_corrections_do_not_trigger_training(tmp_path):
     d = tmp_path / "store" / "jobs" / "job1"
     d.mkdir(parents=True)
-    (d / "correction.json").write_text(json.dumps({"lines": [{"text": "x"}] * 50}))       # written before approvals existed
+    (d / "correction.json").write_text(json.dumps({"lines": [{"text": "x"}] * 50}), encoding="utf-8")       # written before approvals existed
     out = auto_train.cycle(_args(tmp_path, tmp_path / "store"), runner=_runner(0.01, 0.05))
     assert out["outcome"] == "skipped_not_enough_new_lines" and out["correctedLines"] == 0
 
@@ -377,8 +377,8 @@ def test_half_written_or_broken_manifest_keeps_the_models_in_use(tmp_path, monke
     reg = registry_with_models(tmp_path)
     engine = PaddleOcrEngine(registry=reg, langs=["en", "ar"])
     assert engine.extract([png_bytes()], "passport").fields["models"]["ar"]["id"] == "rec_ar"
-    whole = reg.manifest_path.read_text()
-    reg.manifest_path.write_text(whole[:len(whole) // 2])
+    whole = reg.manifest_path.read_text(encoding="utf-8")
+    reg.manifest_path.write_text(whole[:len(whole) // 2], encoding="utf-8")
     with pytest.raises(ManifestError):
         reg.models()
     out = engine.extract([png_bytes()], "passport")
@@ -452,7 +452,7 @@ def test_two_writers_do_not_lose_an_entry(tmp_path):
     base = tmp_path / "models"
     for i in range(6):
         (base / f"m{i}").mkdir(parents=True)
-        (base / f"m{i}" / "w").write_text(str(i))
+        (base / f"m{i}" / "w").write_text(str(i), encoding="utf-8")
     procs = [subprocess.Popen([sys.executable, str(ROOT / "training" / "register_model.py"), "--id", f"m{i}", "--task",
                                "text_recognition", "--lang", "ar", "--version", "v", "--path", f"m{i}", "--models-dir", str(base)])
              for i in range(6)]
@@ -466,7 +466,7 @@ def test_rollback_and_activate_existing(tmp_path):
     reg = Registry(base)
     for name in ("v1", "v2", "v3"):
         (base / name).mkdir(parents=True)
-        (base / name / "w").write_text(name)
+        (base / name / "w").write_text(name, encoding="utf-8")
     mk = lambda name, cer: ModelInfo(id=name, task="text_recognition", lang="ar", version=name, path=name, metrics={"cer": cer})  # noqa: E731
     register_model.register(reg, mk("v1", 0.05), activate=True, force=False)
     register_model.register(reg, mk("v2", 0.03), activate=True, force=False)
@@ -475,7 +475,7 @@ def test_rollback_and_activate_existing(tmp_path):
     assert register_model.rollback(reg, "text_recognition", "ar") == ("v1", "v2")
     assert reg.active("text_recognition", "ar").id == "v1"
     assert register_model.activate_existing(reg, "v3") == ("v3", "v1")
-    (base / "v2" / "w").write_text("tampered")
+    (base / "v2" / "w").write_text("tampered", encoding="utf-8")
     with pytest.raises(SystemExit, match="mismatch"):
         register_model.activate_existing(reg, "v2")
     with pytest.raises(SystemExit, match="already registered"):
@@ -495,9 +495,9 @@ def test_signed_manifest_and_paths_outside_the_models_folder(tmp_path, monkeypat
     monkeypatch.setenv("MANIFEST_HMAC_KEY", "k" * 40)
     reg.save(models)
     assert len(reg.models()) == 3
-    data = json.loads(reg.manifest_path.read_text())
+    data = json.loads(reg.manifest_path.read_text(encoding="utf-8"))
     data["models"][0]["sha256"] = "0" * 64                     # someone with write access but no key
-    reg.manifest_path.write_text(json.dumps(data))
+    reg.manifest_path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ManifestError, match="signature"):
         reg.models()
     monkeypatch.delenv("MANIFEST_HMAC_KEY")
@@ -521,9 +521,9 @@ def test_training_that_keeps_failing_on_the_same_data_is_not_repeated_forever(tm
 
 def test_a_lock_left_by_a_dead_run_is_cleared(tmp_path):
     lock = tmp_path / "auto_train.lock"
-    lock.write_text("999999999")                                 # no such process
+    lock.write_text("999999999", encoding="utf-8")                                 # no such process
     auto_train.take_lock(lock)
-    assert lock.read_text() == str(__import__("os").getpid())
+    assert lock.read_text(encoding="utf-8") == str(__import__("os").getpid())
     with pytest.raises(SystemExit, match="Another run"):
         auto_train.take_lock(lock)                               # this process is alive and holds it
 
@@ -536,13 +536,13 @@ def test_run_report_is_kept_and_old_candidates_and_checkpoints_are_pruned(tmp_pa
     reports = []
     for i in range(4):
         (store / "jobs" / "job1" / "correction.json").write_text(json.dumps(
-            {"status": "approved", "approvedBy": "b", "reviewer": "a", "lines": [{"text": "x"}] * (50 * (i + 1))}))
+            {"status": "approved", "approvedBy": "b", "reviewer": "a", "lines": [{"text": "x"}] * (50 * (i + 1))}), encoding="utf-8")
         reports.append(auto_train.cycle(_args(tmp_path, store, keep_candidates=2), runner=_runner(0.06, 0.05),
                                         now=t0 + timedelta(days=7 * i)))
     work = tmp_path / "work"
-    history = [json.loads(ln) for ln in (work / "history.jsonl").read_text().splitlines()]
+    history = [json.loads(ln) for ln in (work / "history.jsonl").read_text(encoding="utf-8").splitlines()]
     assert len(history) == 4 and all(h["dataset"]["datasetSha256"] and h["training"]["seed"] == 1 for h in history)
-    assert json.loads((work / reports[-1]["run"] / "report.json").read_text())["outcome"] == "candidate_not_better_kept_current"
+    assert json.loads((work / reports[-1]["run"] / "report.json").read_text(encoding="utf-8"))["outcome"] == "candidate_not_better_kept_current"
     auto = sorted(m.id for m in reg.models() if "_rec_auto_" in m.id)
     assert auto == [r["candidate"]["id"] for r in reports[-2:]] and reports[-1]["prunedCandidates"]
     assert sorted(p.name for p in reg.base.iterdir() if p.is_dir()) == sorted(["cur", *auto])
@@ -553,7 +553,7 @@ def test_finetune_refuses_to_train_from_scratch_or_from_unverified_weights(tmp_p
     env = {"PATH": __import__("os").environ["PATH"], "PADDLEOCR_DIR": str(tmp_path), "BASE_CONFIG": "c.yml",
            "DATA_DIR": str(tmp_path), "OUT_DIR": str(tmp_path / "out")}
     sh = lambda **extra: subprocess.run(["bash", str(ROOT / "training" / "finetune.sh")], env={**env, **extra},  # noqa: E731
-                                        capture_output=True, text=True)
+                                        capture_output=True, text=True, encoding="utf-8", errors="replace")
     r = sh()
     assert r.returncode == 1 and "PRETRAINED is not set" in r.stderr
     (tmp_path / "w.pdparams").write_bytes(b"weights")
@@ -775,7 +775,7 @@ def test_real_specimens_regression():
 def data_key(tmp_path, monkeypatch):
     from cryptography.fernet import Fernet
     key_file = tmp_path / "data.key"
-    key_file.write_text(Fernet.generate_key().decode() + "\n")
+    key_file.write_text(Fernet.generate_key().decode() + "\n", encoding="utf-8")
     monkeypatch.setenv("DATA_KEY_FILE", str(key_file))
     return key_file
 
@@ -817,7 +817,7 @@ def test_key_rotation_wrong_key_and_data_written_before_the_key(tmp_path, monkey
     assert crypto.seal(b"plain") == b"plain" and crypto.unseal(b"plain") == b"plain"      # no key: nothing changes
     key_file = tmp_path / "k"
     old, new = Fernet.generate_key().decode(), Fernet.generate_key().decode()
-    key_file.write_text(old + "\n")
+    key_file.write_text(old + "\n", encoding="utf-8")
     monkeypatch.setenv("DATA_KEY_FILE", str(key_file))
     sealed = crypto.seal(b"passport image")
     assert sealed != b"passport image" and crypto.unseal(sealed) == b"passport image"
@@ -828,17 +828,17 @@ def test_key_rotation_wrong_key_and_data_written_before_the_key(tmp_path, monkey
     monkeypatch.delenv("DATA_ALLOW_PLAINTEXT_READ")
     assert crypto.unseal_json(crypto.seal_json({"a": "ب"})) == {"a": "ب"} and "enc" in crypto.seal_json({"a": 1})
     time.sleep(0.02)
-    key_file.write_text(new + "\n" + old + "\n")                                         # rotate: new on top, old kept
+    key_file.write_text(new + "\n" + old + "\n", encoding="utf-8")                                         # rotate: new on top, old kept
     import os
     os.utime(key_file, (time.time() + 5, time.time() + 5))
     assert crypto.unseal(sealed) == b"passport image" and crypto.unseal(crypto.seal(b"x")) == b"x"
-    key_file.write_text(new + "\n")                                                       # old key removed too early
+    key_file.write_text(new + "\n", encoding="utf-8")                                                       # old key removed too early
     os.utime(key_file, (time.time() + 10, time.time() + 10))
     with pytest.raises(crypto.DataKeyError):
         crypto.unseal(sealed)
     with pytest.raises(crypto.DataKeyError):
         crypto.unseal(sealed[:-4] + b"AAAA")                                              # changed data is refused, not read
-    key_file.write_text("not a key\n")
+    key_file.write_text("not a key\n", encoding="utf-8")
     os.utime(key_file, (time.time() + 15, time.time() + 15))
     with pytest.raises(crypto.DataKeyError):
         crypto.enabled()
@@ -966,7 +966,7 @@ def test_paddlex_cache_goes_to_a_temporary_folder_when_there_is_no_home(monkeypa
     from app.engines import paddle_ocr
     monkeypatch.delenv("PADDLE_PDX_CACHE_HOME", raising=False)
     blocked = tmp_path / "file-not-folder"
-    blocked.write_text("x")
+    blocked.write_text("x", encoding="utf-8")
     monkeypatch.setenv("HOME", str(blocked / "home"))             # cannot be created
     paddle_ocr._writable_cache_home()
     import os
@@ -1027,7 +1027,7 @@ def test_read_folder_summary_and_labels(tmp_path):
         w.writerow({"file": "p/c.jpg", "type": "passport", "documentNumber": "X2", "confirmed": ""})
     rf.make_labels(tmp_path)
     import json
-    assert json.loads((tmp_path / "labels.json").read_text()) == {"p/a.jpg": {"documentNumber": "X1", "type": "passport"}}
+    assert json.loads((tmp_path / "labels.json").read_text(encoding="utf-8")) == {"p/a.jpg": {"documentNumber": "X1", "type": "passport"}}
 
 
 def test_text_shaped_like_an_mrz_is_not_taken_as_one():

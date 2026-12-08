@@ -6,7 +6,7 @@ import pytest
 from app.mrz import parse_mrz
 from app.validation import validate
 
-SAMPLES = json.loads((Path(__file__).resolve().parent.parent / "samples" / "mrz_samples.json").read_text())
+SAMPLES = json.loads((Path(__file__).resolve().parent.parent / "samples" / "mrz_samples.json").read_text(encoding="utf-8"))
 
 
 @pytest.mark.parametrize("sample", SAMPLES, ids=[s["id"] for s in SAMPLES])

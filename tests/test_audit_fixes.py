@@ -32,7 +32,7 @@ def test_dataset_writer_skips_forged_records(tmp_path):
     from training.prepare_dataset import write
     out = tmp_path / "x.txt"
     write(out, [{"path": "a.png", "text": "HONEST"}, {"path": "b.png", "text": "x\nc.png\tPOISON"}])
-    assert out.read_text() == "a.png\tHONEST\n"
+    assert out.read_text(encoding="utf-8") == "a.png\tHONEST\n"
 
 
 # 2. auto-accept must not wave through an unverifiable expiry
@@ -94,7 +94,7 @@ def test_names_match_edge_cases():
 # 7. entrypoint refuses to start open
 def test_entrypoint_refuses_without_keys():
     script = Path(__file__).resolve().parents[1] / "docker-entrypoint.sh"
-    r = subprocess.run(["sh", str(script)], env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True)
+    r = subprocess.run(["sh", str(script)], env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True, encoding="utf-8", errors="replace")
     assert r.returncode == 1 and "API key" in r.stderr
 
 

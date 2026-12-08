@@ -4,7 +4,7 @@ import sys
 
 from common import build
 
-CAP = json.load(open(sys.argv[2]))
+CAP = json.load(open(sys.argv[2], encoding="utf-8"))
 C = "<font face='Courier'>%s</font>"
 AR = "(Arabic text)"
 

@@ -61,11 +61,11 @@ def test_saudi_iqama_path_is_unchanged():
 
 
 def test_acceptance_file_is_valid_and_gate_reads_a_report(tmp_path):
-    cfg = json.loads((ROOT / "config" / "acceptance.json").read_text())
+    cfg = json.loads((ROOT / "config" / "acceptance.json").read_text(encoding="utf-8"))
     assert cfg["synthetic"]["max_silent_wrong"] == 0 and cfg["real_specimens"]["min_specimens_per_family"] == 30
-    (tmp_path / "report.json").write_text(json.dumps([{"docType": "passport:TD3", "verdict": "PASS", "needsReview": False}] * 3))
+    (tmp_path / "report.json").write_text(json.dumps([{"docType": "passport:TD3", "verdict": "PASS", "needsReview": False}] * 3), encoding="utf-8")
     out = subprocess.run([sys.executable, str(ROOT / "tools" / "accuracy_gate.py"), "--real-dir", str(tmp_path)],
-                         capture_output=True, text=True)
+                         capture_output=True, text=True, encoding="utf-8", errors="replace")
     assert out.returncode == 1 and "only 3 specimens" in out.stdout            # too few real specimens must fail the gate
 
 

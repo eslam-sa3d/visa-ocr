@@ -218,7 +218,7 @@ def test_synth_prepare_and_split_pipeline(tmp_path):
 
     def run(script, *args):
         return subprocess.run([sys.executable, str(ROOT / "training" / script), *map(str, args)],
-                              check=True, capture_output=True, text=True)
+                              check=True, capture_output=True, text=True, encoding="utf-8", errors="replace")
 
     run("synth_lines.py", "--out", tmp_path / "synth", "--count", 40, "--fonts", font, "--seed", 3)
     assert (tmp_path / "synth" / "train.txt").read_text(encoding="utf-8").strip()
@@ -261,7 +261,7 @@ def test_activation_refused_when_current_model_has_no_metrics(tmp_path):
     (tmp_path / "old").mkdir(); (tmp_path / "old" / "w.bin").write_bytes(b"1")
     (tmp_path / "new").mkdir(); (tmp_path / "new" / "w.bin").write_bytes(b"2")
     (tmp_path / "manifest.json").write_text(json.dumps({"models": [
-        {"id": "old", "task": "text_recognition", "lang": "ar", "version": "1", "path": "old", "arch": "a", "sha256": None, "active": True, "metrics": {}}]}))
+        {"id": "old", "task": "text_recognition", "lang": "ar", "version": "1", "path": "old", "arch": "a", "sha256": None, "active": True, "metrics": {}}]}), encoding="utf-8")
     reg = Registry(tmp_path)
     new = ModelInfo(id="new", task="text_recognition", lang="ar", version="2", path="new", arch="a", metrics={"cer": 0.1})
     with pytest.raises(SystemExit, match="no recorded CER"):

@@ -122,7 +122,7 @@ def test_api_end_to_end_through_queue(monkeypatch):
 def keyed(request, tmp_path, monkeypatch):
     from cryptography.fernet import Fernet
     k = tmp_path / "data.key"
-    k.write_text(Fernet.generate_key().decode() + "\n")
+    k.write_text(Fernet.generate_key().decode() + "\n", encoding="utf-8")
     monkeypatch.setenv("DATA_KEY_FILE", str(k))
     if request.param:
         monkeypatch.setenv("DATA_CIPHER", request.param)

@@ -25,7 +25,7 @@ def roles(tmp_path, monkeypatch):
         ("review-ui", KEYS["reviewer"], "reviewer", {}), ("ops", KEYS["admin"], "admin", {}),
         ("retired", KEYS["old"], "uploader", {"expires": (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()}))]
     f = tmp_path / "keys.json"
-    f.write_text(json.dumps(entries))
+    f.write_text(json.dumps(entries), encoding="utf-8")
     monkeypatch.setenv("API_KEYS_FILE", str(f))
     monkeypatch.delenv("API_KEYS", raising=False)
     monkeypatch.delenv("API_KEY_SHA256", raising=False)
@@ -41,7 +41,7 @@ def h(name):
 
 
 def events(log: Path) -> list[dict]:
-    return [json.loads(ln) for ln in log.read_text().splitlines()] if log.exists() else []
+    return [json.loads(ln) for ln in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
 
 
 def upload(client, name="portal"):
@@ -85,7 +85,7 @@ def test_security_log_records_actions_without_document_values(roles, tmp_path):
     assert len(by["job_created"]["job"]) == 32 and len(by["job_created"]["key"]) == 16
     assert by["forbidden"]["role"] == "uploader"
     assert all(e["ts"].endswith("+00:00") for e in got)
-    text = log.read_text()
+    text = log.read_text(encoding="utf-8")
     assert "SECRET" not in text and MRZ[0] not in text and KEYS["portal"] not in text and "ERIKSSON" not in text
     assert oct(log.stat().st_mode & 0o777) == "0o600"
     assert audit.event("x", nested={"a": 1}, ok="y", n=3, tags=["a", "b"]) .keys() == {"ts", "event", "os_user", "ok", "n", "tags"}
@@ -100,7 +100,7 @@ def test_model_changes_are_recorded(tmp_path, monkeypatch):
     reg = Registry(tmp_path / "models")
     for name in ("v1", "v2"):
         (reg.base / name).mkdir(parents=True)
-        (reg.base / name / "w").write_text(name)
+        (reg.base / name / "w").write_text(name, encoding="utf-8")
         register_model.register(reg, ModelInfo(id=name, task="text_recognition", lang="ar", version=name, path=name,
                                                metrics={"cer": 0.05 if name == "v1" else 0.03}), activate=True, force=False)
     register_model.rollback(reg, "text_recognition", "ar")
@@ -138,7 +138,7 @@ def test_start_script_refuses_a_self_signed_certificate_in_production(tmp_path):
     import subprocess
     env = {"PATH": __import__("os").environ["PATH"], "API_KEYS": "k" * 40, "PRODUCTION": "1", "HOME": str(tmp_path),
            "TLS_CERT": str(tmp_path / "none.crt"), "TLS_KEY": str(tmp_path / "none.key")}
-    r = subprocess.run(["sh", str(ROOT / "docker-entrypoint.sh")], env=env, capture_output=True, text=True, timeout=30)
+    r = subprocess.run(["sh", str(ROOT / "docker-entrypoint.sh")], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     assert r.returncode == 1 and "self-signed one is not generated in production" in r.stderr
     assert not (tmp_path / "none.key").exists()
 
@@ -146,7 +146,7 @@ def test_start_script_refuses_a_self_signed_certificate_in_production(tmp_path):
 def test_tls_cipher_list_allows_only_tls_1_2_and_1_3_with_forward_secrecy():
     """ECC 2-8-3-1: no TLS 1.0 or 1.1, no cipher without forward secrecy or authenticated encryption."""
     import re
-    script = (ROOT / "docker-entrypoint.sh").read_text()
+    script = (ROOT / "docker-entrypoint.sh").read_text(encoding="utf-8")
     ciphers = re.search(r'TLS_CIPHERS="\$\{TLS_CIPHERS:-([^}]+)\}"', script).group(1)
     assert "--ssl-ciphers" in script
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -160,7 +160,7 @@ def test_tls_cipher_list_allows_only_tls_1_2_and_1_3_with_forward_secrecy():
 
 def _scanner(tmp_path, body):
     script = tmp_path / "scan.sh"
-    script.write_text("#!/bin/sh\n" + body + "\n")
+    script.write_text("#!/bin/sh\n" + body + "\n", encoding="utf-8")
     script.chmod(0o755)
     return str(script)
 
@@ -193,7 +193,7 @@ def test_aes_256_gcm_option_for_stored_data(tmp_path, monkeypatch):
     """ECC 2-8-3-3: 256-bit authenticated encryption when the classification calls for it; both ciphers stay readable."""
     from cryptography.fernet import Fernet
     key_file = tmp_path / "k"
-    key_file.write_text(Fernet.generate_key().decode() + "\n")
+    key_file.write_text(Fernet.generate_key().decode() + "\n", encoding="utf-8")
     monkeypatch.setenv("DATA_KEY_FILE", str(key_file))
     monkeypatch.delenv("DATA_CIPHER", raising=False)
     old = crypto.seal(b"passport image")
@@ -208,7 +208,7 @@ def test_aes_256_gcm_option_for_stored_data(tmp_path, monkeypatch):
         crypto.unseal(tampered)
     import os
     import time
-    key_file.write_text(Fernet.generate_key().decode() + "\n" + key_file.read_text())   # rotate: new key on top
+    key_file.write_text(Fernet.generate_key().decode() + "\n" + key_file.read_text(encoding="utf-8"), encoding="utf-8")   # rotate: new key on top
     os.utime(key_file, (time.time() + 5, time.time() + 5))
     assert crypto.unseal(new) == b"passport image" and crypto.unseal(crypto.seal(b"y")) == b"y"
 
@@ -220,5 +220,5 @@ def test_bill_of_materials_lists_every_locked_package_with_hashes():
     for lock in ("requirements.lock", "requirements-lite.lock"):
         packages = dependency_audit.locked(ROOT / lock)
         assert len(packages) > 30 and all(p["hashes"] >= 1 for p in packages), lock
-    sbom = json.loads((ROOT / "docs" / "sbom.json").read_text())
+    sbom = json.loads((ROOT / "docs" / "sbom.json").read_text(encoding="utf-8"))
     assert sbom["unpinned"] == [] and {p["name"] for p in sbom["packages"]} == {p["name"] for p in dependency_audit.locked(ROOT / "requirements.lock")}

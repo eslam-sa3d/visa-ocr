@@ -256,7 +256,7 @@ def test_decode_failure_inside_engine_is_a_specific_error(monkeypatch):
 def test_readyz_reports_missing_models(monkeypatch, tmp_path):
     monkeypatch.setenv("MODELS_DIR", str(tmp_path))
     (tmp_path / "manifest.json").write_text('{"models":[{"id":"m","task":"text_detection","lang":"any","version":"1",'
-                                            '"path":"nope","arch":"x","sha256":null,"active":true}]}')
+                                            '"path":"nope","arch":"x","sha256":null,"active":true}]}', encoding="utf-8")
     main._model_cache["at"] = 0.0
     monkeypatch.setenv("OCR_ENGINE", "paddle-ocr")           # this engine cannot work without its models: not ready
     r = TestClient(main.app).get("/readyz")

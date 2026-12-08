@@ -165,7 +165,7 @@ def test_card_number_from_another_label_is_never_auto_accepted():
 def _key(tmp_path, monkeypatch, cipher=""):
     from cryptography.fernet import Fernet
     k = tmp_path / "data.key"
-    k.write_text(Fernet.generate_key().decode() + "\n")
+    k.write_text(Fernet.generate_key().decode() + "\n", encoding="utf-8")
     monkeypatch.setenv("DATA_KEY_FILE", str(k))
     if cipher:
         monkeypatch.setenv("DATA_CIPHER", cipher)
@@ -395,13 +395,13 @@ def test_tesseract_model_needs_a_signed_checksum_file_when_a_key_is_set(tmp_path
     folder = tmp_path / "tessdata"
     folder.mkdir()
     (folder / "ocrb.traineddata").write_bytes(b"model")
-    (folder / "SHA256SUMS").write_text(hashlib.sha256(b"model").hexdigest() + "  ocrb.traineddata\n")
+    (folder / "SHA256SUMS").write_text(hashlib.sha256(b"model").hexdigest() + "  ocrb.traineddata\n", encoding="utf-8")
     monkeypatch.delenv("ALLOW_UNVERIFIED_MODELS", raising=False)
     monkeypatch.delenv("MANIFEST_HMAC_KEY", raising=False)
     assert tessdata_verified(folder, "ocrb")              # no key: the checksum file is enough, as before
     monkeypatch.setenv("MANIFEST_HMAC_KEY", "k" * 32)
     assert not tessdata_verified(folder, "ocrb")          # key set, checksum file unsigned: refused
-    (folder / "SHA256SUMS.sig").write_text(sign_bytes((folder / "SHA256SUMS").read_bytes()))
+    (folder / "SHA256SUMS.sig").write_text(sign_bytes((folder / "SHA256SUMS").read_bytes()), encoding="utf-8")
     assert tessdata_verified(folder, "ocrb")
 
 
@@ -420,7 +420,7 @@ def test_model_id_that_leaves_its_folder_is_refused(tmp_path):
     reg.base.mkdir()
     for bad in ("../../etc", "a/b", "..", ""):
         reg.manifest_path.write_text(json.dumps({"models": [{"id": bad, "task": "text_recognition", "lang": "ar",
-                                                              "version": "1", "path": "x"}]}))
+                                                              "version": "1", "path": "x"}]}), encoding="utf-8")
         with pytest.raises(ManifestError):
             reg.models()
 
@@ -434,7 +434,7 @@ def test_production_flag_with_a_comment_left_in_it_stops_the_service(monkeypatch
     monkeypatch.setenv("PRODUCTION", "1   # refuses to start in any unsafe set-up")
     with pytest.raises(RuntimeError):
         config.production()
-    env = (Path(__file__).resolve().parents[1] / "deploy/production/visa-ocr.env").read_text()
+    env = (Path(__file__).resolve().parents[1] / "deploy/production/visa-ocr.env").read_text(encoding="utf-8")
     assert not [ln for ln in env.splitlines() if "=" in ln and not ln.lstrip().startswith("#") and "#" in ln]
 
 
@@ -442,7 +442,7 @@ def test_entrypoint_reads_the_production_flag_like_the_service(tmp_path):
     import subprocess
     script = Path(__file__).resolve().parents[1] / "docker-entrypoint.sh"
     r = subprocess.run(["sh", str(script)], env={"PATH": "/usr/bin:/bin", "PRODUCTION": "1 # comment"},
-                       capture_output=True, text=True, timeout=30)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     assert r.returncode != 0 and "neither 1 nor 0" in r.stderr
 
 
@@ -459,14 +459,14 @@ def test_test_tools_take_the_key_from_the_environment():
     import re
     root = Path(__file__).resolve().parents[1] / "tools"
     for name in ("system_test.py", "capacity_test.py", "perf_test.py", "load_test.py"):
-        assert "keyarg.add(" in (root / name).read_text()       # VISA_OCR_API_KEY or --key-file (tools/keyarg.py)
-    assert "VISA_OCR_API_KEY" in (root / "keyarg.py").read_text()
-    steps = (Path(__file__).resolve().parents[1] / "deploy/release/DEPLOYMENT.txt").read_text()
+        assert "keyarg.add(" in (root / name).read_text(encoding="utf-8")       # VISA_OCR_API_KEY or --key-file (tools/keyarg.py)
+    assert "VISA_OCR_API_KEY" in (root / "keyarg.py").read_text(encoding="utf-8")
+    steps = (Path(__file__).resolve().parents[1] / "deploy/release/DEPLOYMENT.txt").read_text(encoding="utf-8")
     assert not re.search(r"--key <", steps) and 'X-API-Key: <' not in steps
 
 
 def test_offline_selftest_drops_root_and_uses_a_private_log():
-    script = (Path(__file__).resolve().parents[1] / "tools/offline_selftest.sh").read_text()
+    script = (Path(__file__).resolve().parents[1] / "tools/offline_selftest.sh").read_text(encoding="utf-8")
     assert "setpriv" in script and "mktemp" in script and "/tmp/offline_selftest_server.log" not in script
     assert script.count("$DROP") == 2 and script.count(" -I -c") == 3
 

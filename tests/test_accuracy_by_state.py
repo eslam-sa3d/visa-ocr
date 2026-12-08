@@ -30,7 +30,7 @@ def test_report_is_split_by_state(tmp_path, monkeypatch):
     (tmp_path / "a.jpg").write_bytes(b"x")
     (tmp_path / "b.jpg").write_bytes(b"x")
     (tmp_path / "labels.json").write_text(json.dumps({"a.jpg": {"documentNumber": "A1", "nationality": "TUN"},
-                                                       "b.jpg": {"documentNumber": "B2", "nationality": "FRA"}}))
+                                                       "b.jpg": {"documentNumber": "B2", "nationality": "FRA"}}), encoding="utf-8")
     answers = {"a.jpg": ("done", {"document": {"documentNumber": "A1", "issuingState": "TUN", "nationality": "TUN"}, "needsReview": False}),
                "b.jpg": ("done", {"document": {"documentNumber": "XX", "issuingState": "FRA", "nationality": "FRA"}, "needsReview": True})}
     seen = iter(sorted(answers))

@@ -79,7 +79,7 @@ def test_blank_api_key_fails_closed(monkeypatch, value):
 
 def test_entrypoint_refuses_blank_key(tmp_path):
     env = {"PATH": os.environ["PATH"], "API_KEYS": ",", "TLS_CERT": str(tmp_path / "c"), "TLS_KEY": str(tmp_path / "k")}
-    r = subprocess.run(["sh", str(ROOT / "docker-entrypoint.sh")], env=env, capture_output=True, text=True, timeout=20)
+    r = subprocess.run(["sh", str(ROOT / "docker-entrypoint.sh")], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20)
     assert r.returncode == 1 and "no usable API key" in r.stderr
 
 
@@ -358,7 +358,7 @@ def test_auto_train_removes_crops_labels_and_old_runs(tmp_path):
     import auto_train
     d = tmp_path / "store" / "jobs" / "job1"
     d.mkdir(parents=True)
-    (d / "correction.json").write_text(json.dumps({"status": "approved", "approvedBy": "second person", "reviewer": "first person", "lines": [{"text": "SECRET<<NAME"}] * 3}))
+    (d / "correction.json").write_text(json.dumps({"status": "approved", "approvedBy": "second person", "reviewer": "first person", "lines": [{"text": "SECRET<<NAME"}] * 3}), encoding="utf-8")
     old = tmp_path / "work" / "20200101-0000" / "data"
     old.mkdir(parents=True)
     (old / "real_job0_0.png").write_bytes(b"x")
@@ -371,8 +371,8 @@ def test_auto_train_removes_crops_labels_and_old_runs(tmp_path):
             out = Path(cmd[cmd.index("--out") + 1])
             (out / "images").mkdir(parents=True)
             (out / "images" / "real_job1_0.png").write_bytes(b"crop")
-            (out / "val_real.txt").write_text("images/real_job1_0.png\tSECRET<<NAME\n")
-            (out / "stats.json").write_text(json.dumps({"realTrain": 3, "realVal": 0, "synthTrain": 0}))
+            (out / "val_real.txt").write_text("images/real_job1_0.png\tSECRET<<NAME\n", encoding="utf-8")
+            (out / "stats.json").write_text(json.dumps({"realTrain": 3, "realVal": 0, "synthTrain": 0}), encoding="utf-8")
         else:
             raise RuntimeError("the training step failed")
 
@@ -380,7 +380,7 @@ def test_auto_train_removes_crops_labels_and_old_runs(tmp_path):
     assert report["outcome"] == "skipped_too_few_real_validation_lines"
     left = [p for p in (tmp_path / "work").rglob("*") if p.is_file()]
     assert not old.parent.exists()
-    assert all("SECRET" not in p.read_text(errors="ignore") and "real_job1" not in p.name for p in left)
+    assert all("SECRET" not in p.read_text(errors="ignore", encoding="utf-8") and "real_job1" not in p.name for p in left)
 
     # a failed run is reported, remembered, and cleans up as well
     failed = auto_train.cycle(_train_args(tmp_path, min_val=0), runner=runner, now=datetime.now(timezone.utc) + timedelta(minutes=5))
@@ -393,12 +393,12 @@ def test_purge_tool_cleans_a_hand_built_dataset(tmp_path):
     (ds / "images").mkdir(parents=True)
     (ds / "images" / "real_abc123_0.png").write_bytes(b"x")
     (ds / "images" / "real_other_0.png").write_bytes(b"x")
-    (ds / "train.txt").write_text("images/real_abc123_0.png\tSECRET\nimages/real_other_0.png\tKEEP\n")
+    (ds / "train.txt").write_text("images/real_abc123_0.png\tSECRET\nimages/real_other_0.png\tKEEP\n", encoding="utf-8")
     (tmp_path / "store").mkdir()
     subprocess.run([sys.executable, str(ROOT / "tools" / "purge_training.py"), "--store-dir", str(tmp_path / "store"),
                     "--job-id", "abc123", "--work-dir", str(tmp_path / "work")], check=True, capture_output=True)
     assert not (ds / "images" / "real_abc123_0.png").exists() and (ds / "images" / "real_other_0.png").exists()
-    assert (ds / "train.txt").read_text() == "images/real_other_0.png\tKEEP\n"
+    assert (ds / "train.txt").read_text(encoding="utf-8") == "images/real_other_0.png\tKEEP\n"
 
 
 def test_prepare_dataset_output_is_owner_only(tmp_path):
@@ -411,7 +411,7 @@ def test_prepare_dataset_output_is_owner_only(tmp_path):
     subprocess.run([sys.executable, "-c", code, str(tmp_path / "store"), str(out)], check=True, capture_output=True, cwd=ROOT)
     paths = [out, *out.rglob("*")]
     assert len(paths) > 2 and all(stat.S_IMODE(p.stat().st_mode) & 0o077 == 0 for p in paths)
-    assert "UMask=0077" in (ROOT / "deploy" / "visa-ocr-autotrain.service").read_text()
+    assert "UMask=0077" in (ROOT / "deploy" / "visa-ocr-autotrain.service").read_text(encoding="utf-8")
 
 
 # ------------------------------------------------------------------ 12. image decode runs off the event loop

@@ -86,8 +86,8 @@ def test_only_generated_documents_go_to_a_cloud_service(tmp_path, monkeypatch):
     (tmp_path / "made.jpg").write_bytes(b"made up")
     (tmp_path / "slipped_in.jpg").write_bytes(b"a real passport")
     import hashlib
-    (tmp_path / "GENERATED.json").write_text(json.dumps({"sha256": {"made.jpg": hashlib.sha256(b"made up").hexdigest()}}))
-    (tmp_path / "truth.json").write_text(json.dumps({"made.jpg": TRUTH, "slipped_in.jpg": TRUTH}))
+    (tmp_path / "GENERATED.json").write_text(json.dumps({"sha256": {"made.jpg": hashlib.sha256(b"made up").hexdigest()}}), encoding="utf-8")
+    (tmp_path / "truth.json").write_text(json.dumps({"made.jpg": TRUTH, "slipped_in.jpg": TRUTH}), encoding="utf-8")
     vb.run(tmp_path, ["cloud"], tmp_path / "out", None, {}, False, None)
     assert _Cloud.sent == ["made.jpg"]
 
@@ -97,7 +97,7 @@ def test_a_real_folder_is_never_read_by_a_cloud_service(tmp_path, monkeypatch):
     monkeypatch.setattr(vb, "service", lambda name: _Cloud())
     _Cloud.sent = []
     (tmp_path / "p.jpg").write_bytes(b"a real passport")
-    (tmp_path / "labels.json").write_text(json.dumps({"p.jpg": TRUTH}))
+    (tmp_path / "labels.json").write_text(json.dumps({"p.jpg": TRUTH}), encoding="utf-8")
     with pytest.raises(SystemExit):
         vb.run(tmp_path, ["cloud"], tmp_path / "out", None, {}, False, tmp_path / "labels.json")
     assert _Cloud.sent == []

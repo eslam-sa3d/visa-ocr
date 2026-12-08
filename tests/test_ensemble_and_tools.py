@@ -66,13 +66,13 @@ def test_garbled_expiry_label_is_guessed_and_sent_to_review():
 
 
 def test_specimen_tool_plans_and_counts(tmp_path):
-    run = lambda *a: subprocess.run([sys.executable, str(ROOT / "tools" / "specimens.py"), *a], capture_output=True, text=True, check=True).stdout
+    run = lambda *a: subprocess.run([sys.executable, str(ROOT / "tools" / "specimens.py"), *a], capture_output=True, text=True, encoding="utf-8", errors="replace", check=True).stdout
     d = tmp_path / "rs"
     run("init", str(d))
     img = tmp_path / "a.jpg"
     img.write_bytes(b"x")
     run("add", str(d), str(img), "--type", "passport:TD3", "--country", "EGY", "--doc-no", "A1234567", "--birth", "1990-01-31")
-    exp = json.loads((d / "expected.json").read_text())["scenarios"][0]
+    exp = json.loads((d / "expected.json").read_text(encoding="utf-8"))["scenarios"][0]
     assert exp["expected"]["documentNumber"] == "A1234567" and (d / exp["image"]).exists()
     assert "passport:TD3" in run("status", str(d))
 
@@ -80,7 +80,7 @@ def test_specimen_tool_plans_and_counts(tmp_path):
 def test_synthetic_mrz_generator_writes_labelled_lines(tmp_path):
     subprocess.run([sys.executable, str(ROOT / "training" / "synth_mrz.py"), "--out", str(tmp_path), "--count", "12"], check=True,
                    capture_output=True)
-    rows = (tmp_path / "train.txt").read_text().splitlines() + (tmp_path / "val.txt").read_text().splitlines()
+    rows = (tmp_path / "train.txt").read_text(encoding="utf-8").splitlines() + (tmp_path / "val.txt").read_text(encoding="utf-8").splitlines()
     assert len([r for r in rows if r]) == 12 and all(len(r.split("\t")[1]) in (30, 36, 44) for r in rows if r)
 
 

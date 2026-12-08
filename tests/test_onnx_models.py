@@ -19,8 +19,8 @@ def _models(tmp_path):
     items = []
     for mid, task, lang in (("det", "text_detection", "any"), ("en_rec", "text_recognition", "en")):
         (tmp_path / mid).mkdir()
-        (tmp_path / mid / "inference.json").write_text("{}")
-        (tmp_path / mid / "inference.yml").write_text("x: 1")
+        (tmp_path / mid / "inference.json").write_text("{}", encoding="utf-8")
+        (tmp_path / mid / "inference.yml").write_text("x: 1", encoding="utf-8")
         items.append(ModelInfo(id=mid, task=task, lang=lang, version="pretrained", path=mid, arch=mid,
                                sha256=dir_sha256(tmp_path / mid), active=True))
     reg.save(items)
@@ -34,7 +34,7 @@ def test_copies_are_registered_and_chosen_only_for_onnx(tmp_path, monkeypatch):
     def fake_convert(src, out, opset):
         out.mkdir(parents=True, exist_ok=True)
         (out / "inference.onnx").write_bytes(b"onnx")
-        (out / "inference.yml").write_text("x: 1")
+        (out / "inference.yml").write_text("x: 1", encoding="utf-8")
     monkeypatch.setattr(tool, "convert", fake_convert)
     monkeypatch.setattr("sys.argv", ["make_onnx_models.py", "--models-dir", str(tmp_path)])
     assert tool.main() == 0

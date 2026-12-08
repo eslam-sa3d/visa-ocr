@@ -230,7 +230,7 @@ def test_face_endpoint_is_on_unless_switched_off(matcher, monkeypatch, tmp_path)
     monkeypatch.setenv("AUDIT_LOG_FILE", str(tmp_path / "audit.log"))
     r = client.post("/v1/faces/compare", files=files)
     assert r.status_code == 200 and r.json()["decision"] == "match"
-    events = [json.loads(line) for line in (tmp_path / "audit.log").read_text().splitlines()]
+    events = [json.loads(line) for line in (tmp_path / "audit.log").read_text(encoding="utf-8").splitlines()]
     seen = [e for e in events if e["event"] == "face_compared"]
     assert seen and seen[-1]["decision"] == "match" and "similarity" not in seen[-1]
 
@@ -419,10 +419,10 @@ def test_load_test_sample_and_multipart(tmp_path):
     import load_test
     made = load_test.make_sample(tmp_path / "in")
     assert (tmp_path / "in" / "page.jpg").read_bytes()[:2] == b"\xff\xd8"
-    lines = (tmp_path / "in" / "page.mrz.txt").read_text().split()
+    lines = (tmp_path / "in" / "page.mrz.txt").read_text(encoding="utf-8").split()
     assert lines == made["lines"] and len(lines[0]) == 44
     from app.mrz import parse_mrz
-    assert parse_mrz(lines).to_dict()["surname"] == made["surname"] == (tmp_path / "in" / "page.surname.txt").read_text()
+    assert parse_mrz(lines).to_dict()["surname"] == made["surname"] == (tmp_path / "in" / "page.surname.txt").read_text(encoding="utf-8")
     body, ctype = load_test._multipart([("file", "a.jpg", b"\x01\x02", "image/jpeg")])
     boundary = ctype.split("boundary=")[1]
     assert body.startswith(f"--{boundary}\r\n".encode()) and body.endswith(f"--{boundary}--\r\n".encode())
@@ -431,7 +431,7 @@ def test_load_test_sample_and_multipart(tmp_path):
 
 def test_cluster_load_test_job_is_locked_down():
     import yaml
-    docs = list(yaml.safe_load_all((Path(__file__).resolve().parent.parent / "deploy/openshift/load-test.yaml").read_text()))
+    docs = list(yaml.safe_load_all((Path(__file__).resolve().parent.parent / "deploy/openshift/load-test.yaml").read_text(encoding="utf-8")))
     job = next(d for d in docs if d["kind"] == "Job")
     spec = job["spec"]["template"]["spec"]
     c = spec["containers"][0]
