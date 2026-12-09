@@ -62,3 +62,22 @@ def test_best_never_picks_a_candidate_that_accepted_a_wrong_value_or_the_form_ru
             {"candidate": "server", "fullyRightPct": 94.0, "acceptedPct": 45.0, "acceptedWrong": 0, "medianSeconds": 11}]
     assert tool.best(rows)["candidate"] == "server"
     assert tool.best(rows[:1]) is None
+
+
+def test_a_fetched_official_model_folder_keeps_its_own_architecture(tmp_path):
+    import json
+    from tools import ocr_bakeoff as b
+    base = tmp_path / "base"
+    base.mkdir()
+    entries = []
+    for mid in ("PP-OCRv5_mobile_det", "en_PP-OCRv5_mobile_rec"):
+        (base / mid).mkdir()
+        (base / mid / "inference.json").write_text("{}")
+        entries.append({"id": mid, "task": "x", "lang": "any", "version": "p", "path": mid, "arch": mid, "active": True})
+    (base / "manifest.json").write_text(json.dumps({"models": entries}))
+    fetched = tmp_path / "cands" / "PP-OCRv5_server_det"
+    fetched.mkdir(parents=True)
+    (fetched / "inference.json").write_text("{}")
+    folder = b.models_for({"name": "c", "models": {"PP-OCRv5_mobile_det": str(fetched)}}, base, None, tmp_path / "w")
+    arch = {m["id"]: m["arch"] for m in json.loads((folder / "manifest.json").read_text())["models"]}
+    assert arch["PP-OCRv5_server_det"] == "PP-OCRv5_server_det"
