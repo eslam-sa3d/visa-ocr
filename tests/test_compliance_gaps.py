@@ -538,3 +538,19 @@ def test_lenient_standard_keeps_pose_and_covering_as_suggestions(faces, monkeypa
     monkeypatch.setenv("PHOTO_REFUSE", "none")
     monkeypatch.delenv("PHOTO_STANDARD")
     assert config.photo_refuse() == set()                    # the passport standard with nothing refused
+
+
+def test_load_test_sends_a_folder_in_turn_and_judges_the_targets(tmp_path):
+    import load_test
+    (tmp_path / "b.png").write_bytes(b"png")
+    (tmp_path / "a.jpg").write_bytes(b"jpg")
+    (tmp_path / "notes.txt").write_text("skip")
+    pages = load_test.load_images(tmp_path)
+    assert [(n, t) for n, _, t in pages] == [("a.jpg", "image/jpeg"), ("b.png", "image/png")]
+    ok = {"calls": {"ocr": {"count": 100, "outcomes": {"ok": 100}, "median": 1.5, "p95": 4.0}}}
+    assert load_test.judge(ok, 2, 6, 0.01) == []
+    slow = {"calls": {"ocr": {"count": 100, "outcomes": {"ok": 97, "timeout": 3}, "median": 2.4, "p95": 4.0}}}
+    missed = load_test.judge(slow, 2, 6, 0.01)
+    assert any("median 2.40s over 2s" in m for m in missed) and any("3.0% not answered ok" in m for m in missed)
+    wrong = {"calls": {"ocr": {"count": 10, "outcomes": {"ok": 9, "WRONG": 1}, "median": 1, "p95": 1}}}
+    assert any("wrong answer" in m for m in load_test.judge(wrong, None, None, 0.5))
