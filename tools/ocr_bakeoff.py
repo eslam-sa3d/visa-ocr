@@ -43,6 +43,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import re
 import os
 import shutil
 import statistics
@@ -113,7 +114,10 @@ def models_for(candidate: dict, base: Path, candidates_dir: Path | None, work: P
             shutil.copytree(src, folder / name)
         for m in manifest["models"]:
             if m["id"] == old:
-                arch = new if not Path(new).expanduser().is_dir() else (m.get("arch") or old)
+                # a model name, or a folder named after an official model (the fetch step's), is that architecture;
+                # any other folder (a fine-tuned model) keeps the architecture of the model it replaces
+                official = re.fullmatch(r"(?:[a-z]+_)?PP-OCRv\d_(?:server|mobile)_(?:det|rec)", name)
+                arch = new if not Path(new).expanduser().is_dir() else name if official else (m.get("arch") or old)
                 m.update(id=name, path=name, arch=arch, sha256=None, source=f"bake-off candidate {candidate['name']}")
     for m in manifest["models"]:
         m["sha256"] = dir_sha256(folder / m["path"]) if (folder / m["path"]).is_dir() else m.get("sha256")
