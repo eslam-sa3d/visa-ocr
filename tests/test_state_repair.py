@@ -76,3 +76,18 @@ def test_the_form_confirms_the_sex():
     result = analyse_mrz([_l1("JOR"), L2])
     apply_mrz_policy(result, 0.5, [], Applicant(sex="Q"), mrz_lines=[_l1("JOR"), L2])
     assert result["fieldStatus"]["sex"] != "confirmed by form"
+
+
+def test_production_view_applies_the_form_nationality_rule():
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("rf", Path(__file__).resolve().parent.parent / "tools" / "read_folder.py")
+    rf = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rf)
+    stuck = {"documentType": "unverified", "issuingState": "unverified"}
+    rows = {"a": {"format": "TD3", "checksPass": True, "needsReview": True, "errors": [], "fieldStatus": stuck,
+                  "stateIsNationality": True},
+            "b": {"format": "TD3", "checksPass": True, "needsReview": True, "errors": [], "fieldStatus": stuck,
+                  "stateIsNationality": False}}
+    line = "\n".join(rf.production_view(rows))
+    assert "1 (50%) with the applicant's form" in line and "unverified: documentType, issuingState 1" in line

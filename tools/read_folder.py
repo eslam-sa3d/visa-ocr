@@ -37,6 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 MRZ_FORMATS = {"TD1", "TD2", "TD3", "MRVA", "MRVB"}
 from app.countries import is_arab_state  # noqa: E402
+from app.review import _state_follows_nationality  # noqa: E402
 SHEET_FIELDS = ["documentNumber", "idNumber", "surname", "givenNames", "nameEn", "nameAr", "nationality", "birthDate",
                 "expiryDate", "sex", "issueDate", "placeOfIssue", "nameArabic", "visaType",
                 # printed on passports of Arab states, in Latin and Arabic (app/passport_viz.py)
@@ -105,7 +106,9 @@ def _read_one(path: Path, engine, form: dict | None = None) -> tuple[dict, dict]
            # which printed fields a check changed or confirmed, and how (names of fields and checks only, never a value)
            "printedCorrected": (res.get("printed") or {}).get("corrected") or {},
            "printedConfirmed": (res.get("printed") or {}).get("confirmedBy") or {},
-           "issuingState": doc.get("issuingState") or doc.get("nationalityCode")}      # a country code, to group the counts
+           "issuingState": doc.get("issuingState") or doc.get("nationalityCode"),      # a country code, to group the counts
+           # the form's nationality would confirm the issuing state and document type in production (no value kept)
+           "stateIsNationality": _state_follows_nationality(doc, {"nationality": True})}
     printed = (res.get("printed") or {}).get("fields", {})
     fields = {k: doc.get(k) or printed.get(k, "") for k in SHEET_FIELDS}
     fields["type"] = row["kind"] or ""
@@ -132,6 +135,8 @@ def production_view(rows: dict[str, dict]) -> list[str]:
             continue
         errors = set(r.get("errors") or []) - {"document_expired"}
         unverified = {k for k, v in (r.get("fieldStatus") or {}).items() if v == "unverified"}
+        if r.get("stateIsNationality"):
+            unverified -= {"issuingState", "documentType"}
         if errors <= _FORM_SETTLES and unverified <= _FORM_CONFIRMS:
             later.append(r)
         else:
