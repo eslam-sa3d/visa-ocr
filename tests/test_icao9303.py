@@ -140,3 +140,14 @@ def test_a_non_conformant_zone_goes_to_review_and_says_why():
     assert flag["severity"] == "error" and "ZZZ" in flag["message"] and "Part 3" in flag["message"]
     ok = analyse_mrz(SPECIMENS["TD3"])
     assert ok["mrz"]["icao9303"]["conforms"] and not any(f["code"] == "icao9303_nonconformant" for f in ok["flags"])
+
+
+def test_extra_name_fillers_warn_when_every_check_digit_passes():
+    """Some issuers print more than two fillers inside the name. With every check digit passing, that is a warning, not
+    a reason to hold the reading; a wrong state code still is."""
+    lines = ["P<UTOERIKSSON<<ANNA<<<MARIA<<<<<<<<<<<<<<<<<", SPECIMENS["TD3"][1]]
+    assert any(i.rule == "name_fillers" for i in icao9303.check("TD3", lines))
+    res = analyse_mrz(lines)
+    assert all(res["document"]["checks"].values())
+    codes = {f["code"]: f["severity"] for f in res["flags"]}
+    assert codes.get("icao9303_name_fillers") == "warning" and "icao9303_nonconformant" not in codes

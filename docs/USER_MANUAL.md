@@ -193,7 +193,8 @@ Examples of each are in `docs/API_EXAMPLES.md`.
 | `WARM_UP` | 1 | Load the readers at start-up, so the first upload does not wait for them. 0 = load on the first upload |
 | `PADDLE_ONE_LANGUAGE` | 1 | Read each text box in English first and in the other languages only where English scored under `PADDLE_ONE_LANGUAGE_SCORE` (0.95). 0 = every box in every language |
 | `OCR_SECOND_CARD_SECONDS` | 3 | Time for the second reading of a card with a missing field (its first pass always runs). 0 = no limit |
-| `PAGE_CUT_OFF_RATIO` | 3 | A passport photo with less page above the MRZ than this many times the MRZ's own height is flagged `page_cut_off`. 0 = no check |
+| `PAGE_CUT_OFF_RATIO` | 3 | A passport photo with less page above the MRZ than this many times the MRZ's own height is flagged `page_cut_off` (a warning) and the applicant is asked for a better photo. 0 = no check |
+| `PAGE_CUT_OFF_BLOCKS` | false | true: a cut-off page also sends the reading to a person, as before |
 | `UPLOAD_CLARITY_CHECK` | 1 | Refuse a plainly unusable photo on the upload call itself (HTTP 422). 0 = a job that fails |
 | `OCR_TEXT_SECONDS` | 20 | Time limit for reading a card without an MRZ when `OCR_DEADLINE_SECONDS` is 0 |
 | `WORKER_POLL_SECONDS` | 0.2 | How often an idle worker checks the PostgreSQL queue |
@@ -245,7 +246,8 @@ Line crops and label files made for a training run are deleted when the run ends
 | `mrz_not_found` | No MRZ visible, or blurred, cut off or sideways | Retake the photo; for cards without an MRZ choose "Iqama / GCC ID" |
 | `image_unclear` | The photo is blurred, too dark, washed out, too small or blank | Show `error.retake.message` to the applicant and ask for another photo. Thresholds: `QUALITY_<NAME>` (see `app/config.py`); `IMAGE_QUALITY_CHECK=0` turns the check off. A plainly unusable photo is refused on the upload call itself with HTTP 422 and the same code and `retake` block (in `detail`); `UPLOAD_CLARITY_CHECK=0` goes back to a job that fails |
 | `multiple_documents` | The photo shows more than one document with machine-readable lines (two passports, or a passport open at a visa) | Show `error.retake.message` to the applicant and ask for a photo of one document |
-| Flag `page_cut_off`, result carries `retake` | A passport's MRZ was read, but most of the page above it is outside the photo | Show `result.retake.message` to the applicant; the reading is there for the reviewer. `PAGE_CUT_OFF_RATIO=0` turns the check off |
+| Flag `page_cut_off`, result carries `retake` | A passport's MRZ was read, but most of the page above it is outside the photo | Show `result.retake.message` to the applicant. The flag is a warning: the MRZ reading can still be accepted. `PAGE_CUT_OFF_BLOCKS=true` sends it to a person; `PAGE_CUT_OFF_RATIO=0` turns the check off |
+| Flag `icao9303_name_fillers` (warning) | More than two fillers inside the MRZ name, with every check digit passing; some issuers print names so | Nothing; the reviewer can compare the name with the page. Other ICAO 9303 breaks (such as an unknown state code) still give `icao9303_nonconformant` and go to a person |
 | Result carries `retake` | An MRZ check digit fails, or a card's ID number could not be read | Show `result.retake.message` to the applicant; the reading is still there for the reviewer |
 | `/readyz` answers `not_ready ... is missing` (the reason is in the answer for a key that may list models; for anyone else it is in the service log) | `OCR_ENGINE=paddle-ocr` without model files | Fetch the models, or use `ensemble` |
 | `/readyz` shows a `warnings` list (to a key that may list models) | `auto` is running on the fallback readers | Fine for the lite image; fetch models for PaddleOCR |

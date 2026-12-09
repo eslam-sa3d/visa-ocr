@@ -281,6 +281,7 @@ def paddle_one_language_score() -> float: return min(1.0, max(0.0, _float("PADDL
 # A passport photo with less page above the MRZ than this many times the height of the MRZ itself is taken as cut off
 # (a whole page has about six times). 0 = no check.
 def page_cut_off_ratio() -> float: return max(0.0, _float("PAGE_CUT_OFF_RATIO", 3.0))
+def page_cut_off_blocks() -> bool: return _flag("PAGE_CUT_OFF_BLOCKS", False)   # true: a cut-off page goes to a person
 def photo_standard() -> str:
     """How strict the personal-photo check is (PHOTO_STANDARD). "passport" (the default since 8 Dec 2026): a passport photo:
     portrait shape, plain white background, sharp face, head straight and facing the camera, neutral expression, eyes open
