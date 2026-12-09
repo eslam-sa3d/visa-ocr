@@ -1550,7 +1550,7 @@ def test_one_document_read_twice_differently_is_still_one_document():
     assert not same_zone(other, good)
 
 
-def test_passport_with_most_of_the_page_outside_the_photo_is_flagged():
+def test_passport_with_most_of_the_page_outside_the_photo_is_flagged(monkeypatch):
     """The MRZ is whole and reads, but it sits near the top of the photo: the page above it was cut off. The reading stands,
     a person reviews it and the applicant is asked for the whole page. A whole page, a visa and a card are left alone."""
     import io
@@ -1571,7 +1571,12 @@ def test_passport_with_most_of_the_page_outside_the_photo_is_flagged():
         assert status == "done" and all(res["document"]["checks"].values())
         return res
     cut = read(top=120)                      # 120 px of page above an MRZ 64 px tall: under twice its height
-    assert "page_cut_off" in [f["code"] for f in cut["flags"]] and cut["needsReview"] and cut["retake"]["reasons"] == ["page_cut_off"]
+    flag = next(f for f in cut["flags"] if f["code"] == "page_cut_off")
+    assert flag["severity"] == "warning" and cut["retake"]["reasons"] == ["page_cut_off"]   # asked again, not held
+    monkeypatch.setenv("PAGE_CUT_OFF_BLOCKS", "true")
+    cut = read(top=120)
+    assert next(f for f in cut["flags"] if f["code"] == "page_cut_off")["severity"] == "error" and cut["needsReview"]
+    monkeypatch.delenv("PAGE_CUT_OFF_BLOCKS")
     whole = read(top=560)                    # nearly nine times
     assert "page_cut_off" not in [f["code"] for f in whole["flags"]] and "retake" not in whole
     assert not pipeline._page_cut_off({"format": "MRVA"}, [{"box": [0, 10, 9, 20]}, {"box": [0, 22, 9, 32]}], [])

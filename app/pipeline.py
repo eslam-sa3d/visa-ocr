@@ -43,6 +43,16 @@ def analyse_mrz(lines: list[str]) -> dict:
     flags = validate(parsed)
     conformance = parsed.conformance()
     broken = [i for i in conformance["issues"] if i["severity"] == "error"]
+    checks = parsed.to_dict().get("checks") or {}
+    if checks and all(checks.values()):
+        # Extra fillers inside the name are printed by some issuers; with every check digit passing the zone was read
+        # right, and the names are confirmed by the applicant's form. A person is told, but the reading is not held.
+        loose = [i for i in broken if i["rule"] == "name_fillers"]
+        broken = [i for i in broken if i["rule"] != "name_fillers"]
+        if loose:
+            flags.append(Flag("icao9303_name_fillers", "warning",
+                              "The name in the MRZ has more than two fillers inside it. Some issuers print it so; "
+                              "check the name against the page."))
     if broken:
         # A zone that breaks Doc 9303 as read was misread (or the document does not conform): a person checks it.
         flags.append(Flag("icao9303_nonconformant", "error",
@@ -516,10 +526,14 @@ def _read_mrz(job: _Job) -> Outcome:
     boxes = result["fields"].get("mrzLineBoxes")
     if _page_cut_off(result.get("document") or {}, boxes, job.images):
         # The MRZ is whole, so the reading stands, but most of the page above it is outside the photo: the printed
-        # details and the portrait cannot be checked against it. A person reviews it and the applicant is asked again.
+        # details and the portrait cannot be checked against it. The applicant is asked for a better photo, but the MRZ
+        # reading is not held for that alone (PAGE_CUT_OFF_BLOCKS=true restores the old rule).
         result["retake"] = quality.retake(["page_cut_off"])
-        result["flags"].append({"code": "page_cut_off", "severity": "error", "message": quality.MESSAGES["page_cut_off"]})
-        result["needsReview"] = True
+        blocks = config.page_cut_off_blocks()
+        result["flags"].append({"code": "page_cut_off", "severity": "error" if blocks else "warning",
+                                "message": quality.MESSAGES["page_cut_off"]})
+        if blocks:
+            result["needsReview"] = True
     wanted = config.include_text_lines() or bool(config.training_store_dir())   # raw text is personal data
     if wanted and boxes and len(boxes) == len(output.mrz_lines):  # the text as read, for the reviewer to correct
         result["fields"]["mrzLineBoxes"] = [{**b, "text": t} for b, t in zip(boxes, output.mrz_lines)]
