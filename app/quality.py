@@ -35,6 +35,8 @@ MESSAGES = {
                       "has two long lines of letters and '<' at the bottom.",
     "not_a_card": "This photo shows a passport, a visa or the back of a card. Take a photo of the front of your ID or residence "
                   "card: the side with your photo and printed details.",
+    "card_back": "The front of this card was read, but its back carries the two long lines of letters and '<', which can be "
+                 "checked. If you can, also upload a photo of the back of the card, flat and filling the frame.",
     "card_not_found": "No ID or residence card could be read from this photo. Take the photo again with the whole front of the "
                       "card flat, in focus and in good light, filling the frame.",
     "mrz_cut_off": "The two long lines of letters and '<' at the bottom of the document are not fully inside the photo. Take "

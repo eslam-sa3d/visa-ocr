@@ -47,8 +47,8 @@ _TENANT = re.compile(r"\*|[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 PERMISSIONS = {
     "uploader": {"upload", "read", "parse"},
     "reviewer": {"read", "read_any", "correct", "parse"},
-    "admin": {"read", "read_any", "models"},
-    "full": {"upload", "read", "parse", "correct", "models"},
+    "admin": {"read", "read_any", "models", "settings"},
+    "full": {"upload", "read", "parse", "correct", "models", "settings"},
 }
 _file_cache: tuple[str, float, list[dict]] | None = None
 

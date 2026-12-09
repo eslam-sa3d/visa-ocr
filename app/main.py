@@ -21,6 +21,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +31,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from . import audit, config, crypto, face_match, face_models, metrics, pdf, photo, pipeline, readers, security, startup, worker, quality
+from . import audit, config, crypto, face_match, face_models, metrics, pdf, photo, pipeline, readers, security, settings, startup, worker, quality
 from .engines import get_engine
 from .jobs import OwnerBusy, idem_digest, make_store
 from .model_registry import ManifestError, Registry
@@ -727,6 +728,38 @@ async def compare_faces(request: Request, document: UploadFile = File(..., descr
     metrics.inc("visa_ocr_face_decisions_total", decision=answer["decision"])
     metrics.observe("visa_ocr_call_seconds", time.monotonic() - started, call="face_compare")
     return answer
+
+
+class FaceCompareSetting(BaseModel):
+    enabled: bool
+
+
+def _face_compare_state() -> dict:
+    on, source = settings.flag(settings.FACE_COMPARE, config.face_compare_env_default())
+    out = {"enabled": on, "source": source, "environmentDefault": config.face_compare_env_default()}
+    s = settings.stored(settings.FACE_COMPARE)
+    if s is not None:
+        out["changedAt"] = datetime.fromtimestamp(s[1], timezone.utc).isoformat(timespec="seconds")
+        out["changedBy"] = s[2]
+    return out
+
+
+@app.get("/v1/settings/face-compare")
+def get_face_compare(request: Request, owner: str = Depends(security.authenticate)) -> dict:
+    """Whether face comparison (POST /v1/faces/compare) is on, and whether an admin set it here or FACE_COMPARE decides."""
+    security.allow(request, "settings", owner)
+    return _face_compare_state()
+
+
+@app.put("/v1/settings/face-compare")
+def set_face_compare(body: FaceCompareSetting, request: Request, owner: str = Depends(security.authenticate)) -> dict:
+    """Turn face comparison on or off for the whole service, with no restart. Admin keys only. The value is kept in the job
+    store: with PostgreSQL every pod follows it within SETTINGS_CACHE_SECONDS (5) and it survives restarts. Every change
+    is written to the audit log with the key that made it. While it is on, /readyz requires the face models."""
+    security.allow(request, "settings", owner)
+    settings.set_value(settings.FACE_COMPARE, "on" if body.enabled else "off", owner)
+    audit.event("setting_changed", key=owner, setting="face_compare", value="on" if body.enabled else "off")
+    return _face_compare_state()
 
 
 @app.get("/v1/models")

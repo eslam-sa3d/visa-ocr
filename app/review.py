@@ -238,6 +238,15 @@ def _fixed_by_format(doc: dict, corroborated: bool) -> set[str]:
     return set()
 
 
+def _state_follows_nationality(doc: dict, verified: dict) -> bool:
+    """A passport (TD3, every check digit passing) whose issuing state is the nationality the form confirmed. The two codes
+    are read from different lines of the MRZ; a misread that turns the issuing state into exactly the confirmed
+    nationality is far less likely than a person mistyping it. Stateless, refugee and organisation codes are left out."""
+    state, nat, checks = doc.get("issuingState") or "", doc.get("nationality") or "", doc.get("checks") or {}
+    return bool(verified.get("nationality") and doc.get("format") == "TD3" and checks and all(checks.values())
+                and state and state == nat and not state.startswith("X") and state not in ("UNO", "UNA", "UNK"))
+
+
 def _field_status(doc: dict, verified: dict, readers: set[str], on_page: set[str], by_format: set[str],
                   confident: bool, repaired: set[str] = frozenset()) -> tuple[dict, list[str]]:
     """How each field without a check digit is confirmed, strongest evidence first, and the ones nothing confirms. A field
@@ -262,8 +271,11 @@ def _field_status(doc: dict, verified: dict, readers: set[str], on_page: set[str
         return status[name] != "unverified"
 
     checked = [("names", decide("names", verified["names"])), ("nationality", decide("nationality", verified["nationality"])),
-               ("sex", decide("sex", verified.get("sex", False))), ("issuing state", decide("issuingState", False)),
+               ("sex", decide("sex", verified.get("sex", False))),
+               ("issuing state", decide("issuingState", _state_follows_nationality(doc, verified))),
                ("document type", decide("documentType", False))]
+    if status.get("issuingState") == "confirmed by form":
+        status["issuingState"] = "matches the nationality the form confirms"
     if doc.get("format") in ("MRVA", "MRVB") and doc.get("optionalData"):
         checked.append(("visa optional data", decide("visaOptionalData", False)))       # visa optional data has no check digit
     return status, [n for n, ok in checked if not ok]
@@ -301,7 +313,9 @@ def apply_mrz_policy(result: dict, mrz_confidence: float | None, text_lines: lis
     readers = set(agreed or [])     # two independent readers gave the same value, in readings that both pass every check digit
     on_page = _printed_copies(doc, v_status, text_lines or [], mrz_lines, mrz_boxes)
     _confirm_repaired_number(result, doc, "documentNumber" in on_page, applicant)
-    by_format = _fixed_by_format(doc, bool(readers or on_page))
+    # The applicant's form is evidence from outside the image: a name or nationality it confirms corroborates the reading
+    # as well as a second reader or the printed page does.
+    by_format = _fixed_by_format(doc, bool(readers or on_page or verified["names"] or verified["nationality"]))
     repaired = {c.split(":", 1)[0] for c in doc.get("correctedFields") or []
                 if str(c).startswith(("issuingState:", "nationality:"))}
     status, unverified = _field_status(doc, verified, readers, on_page, by_format, confident, repaired)
