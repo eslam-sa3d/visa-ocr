@@ -59,3 +59,27 @@ def test_every_nationality_maps_to_an_iso_or_icao_code():
         assert special in COUNTRIES
     iso_like = [c for c in COUNTRIES if len(c) == 3 and c.isalpha()]
     assert len(iso_like) >= 249 + 14
+
+
+@pytest.mark.parametrize("printed,iso", [("D", "DEU"), ("D<<", "DEU"), ("DEU", "DEU"), ("SAU", "SAU"), ("GBD", "GBR"),
+                                         ("GBR", "GBR"), ("UNO", ""), ("XXA", ""), ("RKS", ""), ("EUE", ""), ("ZZZ", ""), ("", "")])
+def test_iso_alpha3_of_a_printed_code(printed, iso):
+    from app.countries import iso_alpha3
+    assert iso_alpha3(printed) == iso
+
+
+def test_every_country_code_that_is_not_icao_only_is_its_own_iso_code():
+    from app.countries import ICAO_ONLY, iso_alpha3
+    assert ICAO_ONLY <= set(COUNTRIES)
+    for code in set(COUNTRIES) - ICAO_ONLY:
+        assert iso_alpha3(code) == code
+
+
+def test_the_result_carries_iso_codes_beside_the_printed_ones():
+    from app.pipeline import _add_iso_codes
+    result = {"document": {"issuingState": "D", "nationality": "D"}}
+    _add_iso_codes(result)
+    assert result["document"]["issuingStateIso"] == "DEU" and result["document"]["nationalityIso"] == "DEU"
+    card = {"document": {"nationality": "هندي", "nationalityCode": "IND"}}
+    _add_iso_codes(card)
+    assert card["document"]["nationalityIso"] == "IND" and "issuingStateIso" not in card["document"]

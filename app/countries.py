@@ -296,6 +296,23 @@ def country_name(code: str) -> str:
     return COUNTRIES.get((code or "").strip("<").upper(), "")
 
 
+# Codes in the table that ICAO Doc 9303 uses but ISO 3166-1 does not: Germany's "D", the British nationality classes, Kosovo,
+# the United Nations, the EU, stateless persons and refugees, the specimen country and the organisations that issue documents.
+ICAO_ONLY = frozenset("D EUE GBD GBN GBO GBP GBS RKS UNA UNK UNO UTO XBA XCC XCE XCO XDC XEC XES XIM XKX XMP XOM XPO "
+                      "XXA XXB XXC XXX".split())
+# The ICAO codes that stand for an ISO country: Germany, and the British nationality classes (all of the United Kingdom).
+_ICAO_TO_ISO = {"D": "DEU", "GBD": "GBR", "GBN": "GBR", "GBO": "GBR", "GBP": "GBR", "GBS": "GBR"}
+
+
+def iso_alpha3(code: str) -> str:
+    """The ISO 3166-1 alpha-3 code for a code as a document prints it (D -> DEU, GBD -> GBR, SAU -> SAU); empty when there
+    is no ISO country for it (UNO, XXA, RKS, EUE) or the code is unknown."""
+    c = (code or "").strip("<").upper()
+    if c in _ICAO_TO_ISO:
+        return _ICAO_TO_ISO[c]
+    return c if c in COUNTRIES and c not in ICAO_ONLY else ""
+
+
 # Arabic names as printed on GCC IDs -> ISO alpha-3 (common resident nationalities; extend as needed)
 ARABIC_COUNTRIES = {
     "مصر": "EGY", "السعوديه": "SAU", "السعودية": "SAU", "الهند": "IND", "باكستان": "PAK", "بنجلاديش": "BGD",
