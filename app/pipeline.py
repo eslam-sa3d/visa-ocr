@@ -11,7 +11,7 @@ import time
 import traceback
 
 from . import acceptance, arabic_fix, config, metrics, passport_viz, quality, timing
-from .uploads import shrink_for_ocr
+from .uploads import enlarge_small, shrink_for_ocr
 from .countries import is_arab_state
 from .textutil import has_arabic
 from .engines import EngineUnavailable, get_engine_by_name
@@ -306,6 +306,7 @@ class _Job:
     mrz_confidence: float | None = None
     text_lines: list | None = None
     card_hint: bool = False
+    small_note: str | None = None
 
 
 Outcome = tuple[str, dict]
@@ -341,6 +342,11 @@ def _read(images: list[bytes], hint: str | None, applicant: Applicant, engine: E
     if job.clarity.issues:
         return _fail("image_unclear", quality.retake_message(job.clarity.issues), job.clarity.issues,
                      quality=job.clarity.to_dict())
+    # A small page is enlarged before it is read: its MRZ letters are only a few pixels high. The reviewer is still told it
+    # was small (the note is taken from the page as uploaded).
+    job.small_note = _small_image_note(job.images)
+    if job.small_note:
+        job.images = [enlarge_small(b) for b in job.images]
     _read_page(job, engine)
     for step in (_turn_back_what_is_no_reading, _read_card_front, _turn_back_or_look_for_mrz):
         answer = step(job)
@@ -520,7 +526,7 @@ def _read_mrz(job: _Job) -> Outcome:
     _mark_reader_differences(result)
     _read_printed_fields(job, result)
     if result.get("needsReview"):
-        small = _small_image_note(job.images)
+        small = job.small_note
         if small:
             result["flags"].append({"code": "image_low_resolution", "severity": "warning", "message": small})
     boxes = result["fields"].get("mrzLineBoxes")

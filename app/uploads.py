@@ -166,6 +166,27 @@ def upscaled_size(width: int, height: int, target_width: int) -> tuple[int, int]
     return (target_width, new_h) if target_width * new_h <= config.max_pixels() else None
 
 
+def enlarge_small(data: bytes, below: int = 1300, to: int = 1800) -> bytes:
+    """A page whose longest side is under `below` pixels, enlarged so its longest side is `to`. On a small page the MRZ
+    letters are a few pixels high, and the readers drop thin letters (the I of HERZI read as Z or lost): enlarged first,
+    they read them. Anything else, or anything that cannot be decoded, is returned unchanged."""
+    try:
+        from PIL import Image  # noqa: WPS433
+        with Image.open(io.BytesIO(data)) as img:
+            w, h = img.size
+            if max(w, h) >= below or min(w, h) <= 0:
+                return data
+            ratio = to / max(w, h)
+            size = (round(w * ratio), round(h * ratio))
+            if size[0] * size[1] > config.max_pixels():
+                return data
+            out = io.BytesIO()
+            img.convert("RGB").resize(size, Image.Resampling.LANCZOS).save(out, "PNG", compress_level=1)
+            return out.getvalue()
+    except Exception:  # noqa: BLE001
+        return data
+
+
 def shrink_for_ocr(data: bytes) -> bytes:
     """Bring a large photo down to the working size (WORK_MAX_SIDE, longest side in pixels). A 12-megapixel phone photo takes
     several times longer to read and several times the memory, for no gain: the readers work at about 1600 to 2400 pixels.
