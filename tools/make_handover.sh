@@ -37,8 +37,13 @@ mkdir -p "$PKG/release" "$PKG/docs" "$PKG/test-data"
 # the release folder, without macOS folder files
 (cd release && find . -name .DS_Store -prune -o -type f -print | while read -r f; do
    mkdir -p "$PKG/release/$(dirname "$f")"; cp -p "$f" "$PKG/release/$f"; done)
-for f in TrueZone-Integration-Guide.pdf TrueZone-Architecture-Document.pdf TrueZone-API-Reference.pdf TrueZone-Test-Guide.pdf \
-         TrueZone-Passport-Test-Data.pdf TrueZone-API.html openapi.json; do
+# the PDFs carry the version in their name; one built for another version stops the package
+for n in Integration-Guide Architecture-Document API-Reference Test-Guide Passport-Test-Data; do
+  f="docs/v$VERSION/TrueZone-$n-v$VERSION.pdf"
+  [ -f "$f" ] || { echo "ERROR: $f is missing: rebuild the documents for $VERSION (tools/docs_build/README.txt)" >&2; exit 1; }
+  cp "$f" "$PKG/docs/"
+done
+for f in TrueZone-API.html openapi.json; do
   cp "docs/$f" "$PKG/docs/"
 done
 "$PY" tools/make_test_pack.py "$PKG/test-data/test-pack" >/dev/null
