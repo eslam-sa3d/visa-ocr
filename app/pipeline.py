@@ -60,8 +60,10 @@ def analyse_mrz(lines: list[str]) -> dict:
                           + ". It was probably misread. Check the document."))
     # "mrz" carries the lines exactly as they were read (or pasted), so the caller can store or re-check them. When a look-alike
     # character was corrected, the corrected value is in "document" and the change is listed in document.correctedFields.
-    return {"document": parsed.to_dict(), "mrz": {"format": parsed.format, "lines": list(lines), "icao9303": conformance},
-            "flags": [f.to_dict() for f in flags], "needsReview": any(f.severity == "error" for f in flags)}
+    result = {"document": parsed.to_dict(), "mrz": {"format": parsed.format, "lines": list(lines), "icao9303": conformance},
+              "flags": [f.to_dict() for f in flags], "needsReview": any(f.severity == "error" for f in flags)}
+    _add_iso_codes(result)          # POST /v1/mrz/parse answers from here without going through run()
+    return result
 
 
 def _fallback_mrz(images: list[bytes], hint: str | None) -> list[str] | None:

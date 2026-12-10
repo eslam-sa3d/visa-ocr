@@ -45,7 +45,7 @@ def endpoint(b, method, path, role, mode, purpose):
 def fill(b):
     b.cover("API Reference",
             "Every endpoint of the TrueZone REST API: requests, responses, objects and codes",
-            [["Document", "TrueZone API Reference"], ["Version", "2.2"], ["Product version", "TrueZone 2.2.0 (API version 1)"], ["Owner", "TrueZone"],
+            [["Document", "TrueZone API Reference"], ["Version", "2.2.1"], ["Product version", "TrueZone 2.2.1 (API version 1)"], ["Owner", "TrueZone"],
              ["Audience", "Developers of systems that call TrueZone"],
              ["Companion documents", "docs/openapi.json (machine-readable contract); TrueZone Integration Guide"]])
 

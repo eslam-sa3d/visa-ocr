@@ -4,7 +4,10 @@ TrueZone (technical name visa-ocr). Versions follow docs/VERSIONING.md: MAJOR.MI
 tag `v<version>` on the commit it was built from, and an image `visa-ocr:<version>-<commit>`. The API path version (`/v1`)
 changes only with a breaking API change.
 
-## Unreleased
+## 2.2.1 (10 December 2026)
+
+ISO country codes beside the printed ones.
+
 
 - Every reading returns `document.issuingStateIso` and `document.nationalityIso`: the ISO 3166-1 alpha-3 code beside the
   code as printed, which follows ICAO Doc 9303 (a German passport prints `D`, ISO `DEU`; `GBD`, `GBN`, `GBO`, `GBP` and

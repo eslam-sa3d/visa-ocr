@@ -25,7 +25,7 @@ EXAMPLES = [
 def fill(b):
     b.cover("Test Guide",
             "How to test TrueZone: test levels, data rules, commands, test cases, pass criteria and reporting",
-            [["Document", "TrueZone Test Guide"], ["Version", "2.2"], ["Product version", "TrueZone 2.2.0"], ["Owner", "TrueZone"],
+            [["Document", "TrueZone Test Guide"], ["Version", "2.2.1"], ["Product version", "TrueZone 2.2.1"], ["Owner", "TrueZone"],
              ["Audience", "Test team, portal integration testers, server and platform teams, engineering"],
              ["Companion documents", "TrueZone Integration Guide; TrueZone API Reference; TrueZone Architecture Document; "
               "release/DEPLOYMENT.txt"]])
@@ -313,7 +313,10 @@ python tools/make_scenarios.py && python tools/run_scenarios.py   # scenario mat
              "A small passport photo (sample on the test machine)", "200 done; surname and given names whole, first and last "
              "letters kept; flag image_low_resolution when the reading goes to review"],
             ["F30", "POST /v1/passports/extract", "Passport whose names have several parts",
-             E("images/passport_td3.png"), "document.surnameParts and givenNameParts list each name in printed order"]]
+             E("images/passport_td3.png"), "document.surnameParts and givenNameParts list each name in printed order"],
+            ["F31", "POST /v1/mrz/parse", "Zone of a German passport (issuing state and nationality D)",
+             "The ICAO specimen zone P&lt;D&lt;&lt;MUSTERMANN&lt;&lt;ERIKA", "nationality D, nationalityIso DEU, issuingStateIso DEU; "
+             "a stateless zone (XXA) gives an empty nationalityIso"]]
     b.table(rows, [0.35, 1.25, 1.35, 1.35, 1.7], font=S_SMALL)
 
     # 8 ------------------------------------------------------------------------------------------------------------
