@@ -125,6 +125,7 @@ Main parts of the answer:
 |---|---|
 | `status` | `done` or `failed` |
 | `result.document` | The fields: `documentNumber`, `surname`, `givenNames`, `nationality`, `birthDate`, `expiryDate`, `sex`, `issuingState`, `checks` |
+| `result.document.issuingStateIso`, `nationalityIso` | The ISO 3166-1 alpha-3 code beside the code as printed. `issuingState` and `nationality` follow ICAO Doc 9303, which differs for a few holders: a German passport prints `D` (ISO `DEU`), and `GBD`, `GBN`, `GBO`, `GBP` and `GBS` give `GBR`. Empty where no ISO country exists (`UNO`, `XXA` to `XXC`, `RKS`, `EUE`). Store or compare the ISO field when your system keys on ISO codes |
 | `result.mrz` | The MRZ exactly as read: `format` (TD1, TD2, TD3, MRVA, MRVB) and `lines` (2 or 3 strings). Absent for cards without an MRZ |
 | `result.needsReview` | `true` when a person must check it |
 | `result.flags` | Each problem found: `code`, `severity` (`error` forces review), `message` |
