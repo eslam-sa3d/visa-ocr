@@ -315,7 +315,7 @@ python tools/make_scenarios.py && python tools/run_scenarios.py   # scenario mat
             ["F30", "POST /v1/passports/extract", "Passport whose names have several parts",
              E("images/passport_td3.png"), "document.surnameParts and givenNameParts list each name in printed order"],
             ["F31", "POST /v1/mrz/parse", "Zone of a German passport (issuing state and nationality D)",
-             "The ICAO specimen zone P<D<<MUSTERMANN<<ERIKA", "nationality D, nationalityIso DEU, issuingStateIso DEU; "
+             "The ICAO specimen zone P&lt;D&lt;&lt;MUSTERMANN&lt;&lt;ERIKA", "nationality D, nationalityIso DEU, issuingStateIso DEU; "
              "a stateless zone (XXA) gives an empty nationalityIso"]]
     b.table(rows, [0.35, 1.25, 1.35, 1.35, 1.7], font=S_SMALL)
 
