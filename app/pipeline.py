@@ -345,8 +345,6 @@ def _read(images: list[bytes], hint: str | None, applicant: Applicant, engine: E
     # A small page is enlarged before it is read: its MRZ letters are only a few pixels high. The reviewer is still told it
     # was small (the note is taken from the page as uploaded).
     job.small_note = _small_image_note(job.images)
-    if job.small_note:
-        job.images = [enlarge_small(b) for b in job.images]
     _read_page(job, engine)
     for step in (_turn_back_what_is_no_reading, _read_card_front, _turn_back_or_look_for_mrz):
         answer = step(job)
@@ -372,10 +370,53 @@ def _set_endpoint_mode(job: _Job) -> None:
         job.hint = "gcc_id"
 
 
+def _merge_small_and_enlarged(small: list[str], big: list[str]) -> tuple[list[str], bool]:
+    """MRZ lines read from a small page and from the same page enlarged: (the lines to keep, whether the enlarged reading
+    is the base). The enlarged one reads thin letters of the name that the small one drops or mistakes for fillers (HERZI
+    read as HERZZ, GUMAA<OMER read as GUMAACOMER), but it sometimes misreads a digit the small one had right. The check
+    digits choose the reading; on a tie the enlarged one is kept. Its name line is kept in any case, with the document
+    code and state of the other one when only those agree with the chosen reading's own format."""
+    from .mrz import check_score
+    s_small, s_big = check_score(small), check_score(big)
+    base_big = s_big >= s_small
+    lines = list(big if base_big else small)
+    if not base_big and len(big) == len(small) and len(big[0]) == len(small[0]):
+        lines[0] = small[0][:5] + big[0][5:]          # the name from the enlarged page; code and state as checked
+        if check_score(lines) < s_small:
+            lines[0] = small[0]
+    return lines, base_big
+
+
+def _read_enlarged_too(job: _Job, engine: Engine, output: EngineOutput) -> EngineOutput:
+    """A small page is read a second time enlarged, and the two MRZ readings are put together (_merge_small_and_enlarged).
+    The page whose reading is kept becomes the job's page, so that boxes and crops match it."""
+    big_images = [enlarge_small(b) for b in job.images]
+    if big_images == job.images:
+        return output
+    with timing.step("readersEnlarged"):
+        try:
+            big = engine.extract(big_images, CARD_TEXT if job.card_only else job.hint)
+        except Exception:  # noqa: BLE001 - the first reading stands
+            return output
+    if not output.mrz_lines or not big.mrz_lines:
+        if big.mrz_lines:
+            job.images = big_images
+            return big
+        return output
+    lines, base_big = _merge_small_and_enlarged(output.mrz_lines, big.mrz_lines)
+    chosen = big if base_big else output
+    if base_big:
+        job.images = big_images
+    chosen.mrz_lines = lines
+    return chosen
+
+
 def _read_page(job: _Job, engine: Engine) -> None:
     """The readers, then the MRZ-only search when it can still find something, then a plausibility check of the lines."""
     with timing.step("readers"):
         output = engine.extract(job.images, CARD_TEXT if job.card_only else job.hint)
+    if job.small_note and output.mrz_lines is not None:
+        output = _read_enlarged_too(job, engine, output)
     job.output = output
     job.mrz_confidence = output.mrz_confidence
     job.text_lines = (output.fields or {}).get("textLines") if isinstance(output.fields, dict) else None

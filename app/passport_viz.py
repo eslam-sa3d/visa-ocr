@@ -135,11 +135,20 @@ def _is_label_word(word: str) -> bool:
         for l in _FIELD_LABEL_WORDS)
 
 
+_DATE_ANYWHERE = re.compile(r"\b\d{1,2}\s*[/.\-]?\s*[A-Za-z\u0400-\u04ff]{3,9}\.?(?:/[A-Za-z]{3,9})?\s*[/.\-]?\s*\d{2,4}\b"
+                            r"|\b\d{1,2}\s*[/.\-]\s*\d{1,2}\s*[/.\-]\s*\d{2,4}\b")
+
+
 def _latin_part(text: str) -> str | None:
     """The Latin-script part of a value printed in two scripts ("JERUSALEM القدس" -> "JERUSALEM"). Dates and numbers that
     a reader joined from the next column ("08/02/1992 GIZA") are left out."""
-    t = re.sub(r"[\u0600-\u06ff\u0750-\u077f\ufb50-\ufdff\ufe70-\ufeff]+", " ", str(text))
+    # a date ("22 TPA/MAY 23", "08/02/1992") is taken out whole: its month is never a place or an authority
+    t = _DATE_ANYWHERE.sub(" ", str(text))
+    t = re.sub(r"[\u0600-\u06ff\u0750-\u077f\ufb50-\ufdff\ufe70-\ufeff]+", " ", t)
     t = " ".join(w for w in t.split() if not re.search(r"\d", w))
+    if re.fullmatch(r"[^/]+/[^/]+", t.strip()):
+        # printed in two languages, the state's own then English ("ХЕРСОНСЬКА ОБЛ./UKR", "УКРАЇНА/UKRAINE"): English only
+        t = t.split("/")[1]
     t = re.sub(r"\s+", " ", t).strip(" :/-|.,")
     if not re.search(r"[A-Za-z]{2}", t):
         return None

@@ -50,6 +50,8 @@ class WidthEngine:
 @pytest.fixture
 def busy(svc, monkeypatch):
     monkeypatch.setattr(main, "get_engine", lambda: WidthEngine())
+    from app import pipeline
+    monkeypatch.setattr(pipeline, "_small_image_note", lambda images: None)   # the engine tells pages apart by width
     for slots in ("_shrink_slots", "_pdf_slots"):           # made afresh on this test's event loop
         monkeypatch.setattr(main, slots, None)
     monkeypatch.setattr(main, "_pdf_by_caller", {})

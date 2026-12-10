@@ -174,3 +174,21 @@ def test_a_small_page_is_enlarged_before_it_is_read():
     Image.new("RGB", (2000, 1500), "white").save(big, "JPEG")
     assert Image.open(io.BytesIO(enlarge_small(small.getvalue()))).size == (1800, 1350)
     assert enlarge_small(big.getvalue()) == big.getvalue() and enlarge_small(b"x") == b"x"
+
+
+def test_small_and_enlarged_readings_are_put_together():
+    from app.pipeline import _merge_small_and_enlarged as merge
+    l2 = "22EK000635FRA9108275M3208025<<<<<<<<<<<<<<04"
+    bad2 = "22EK000636FRA9108275M3208025<<<<<<<<<<<<<<04"
+    small = ["P<FRAHERZZ<<MEHD<<<<<<<<<<<<<<<<<<<<<<<<<<<<", l2]
+    big = ["P<FRAHERZI<<MEHDI<<<<<<<<<<<<<<<<<<<<<<<<<<<", l2]
+    assert merge(small, big) == (big, True)                         # a tie: the enlarged page
+    lines, base_big = merge(small, [big[0], bad2])                  # the enlarged page misread a digit
+    assert lines == [big[0], l2] and base_big is False              # its names, the small page's checked line
+
+
+def test_printed_values_keep_the_english_and_drop_dates():
+    from app.passport_viz import _latin_part
+    assert _latin_part("22 TPA/MAY 23") is None
+    assert _latin_part("ХЕРСОНСЬКА ОБЛ./UKR") == "UKR"
+    assert _latin_part("08/02/1992 GIZA") == "GIZA"
