@@ -25,7 +25,7 @@ EXAMPLES = [
 def fill(b):
     b.cover("Test Guide",
             "How to test TrueZone: test levels, data rules, commands, test cases, pass criteria and reporting",
-            [["Document", "TrueZone Test Guide"], ["Version", "2.1"], ["Product version", "TrueZone 2.1.3"], ["Owner", "TrueZone"],
+            [["Document", "TrueZone Test Guide"], ["Version", "2.2"], ["Product version", "TrueZone 2.2.0"], ["Owner", "TrueZone"],
              ["Audience", "Test team, portal integration testers, server and platform teams, engineering"],
              ["Companion documents", "TrueZone Integration Guide; TrueZone API Reference; TrueZone Architecture Document; "
               "release/DEPLOYMENT.txt"]])
@@ -300,7 +300,20 @@ python tools/make_scenarios.py && python tools/run_scenarios.py   # scenario mat
             ["F25", "POST /v1/passports/extract", "Passport of an Arab state with details printed in English and Arabic",
              "A passport of an Arab state (sample on the test machine)", "200 done; document.issuingStateNameAr and "
              "nationalityNameAr in Arabic; printed.fields holds nameArabic and, where printed, placeOfBirth with "
-             "placeOfBirthArabic, motherName with motherNameArabic, authority with authorityArabic; printed.reviewRequired true"]]
+             "placeOfBirthArabic, motherName with motherNameArabic, authority with authorityArabic; printed.reviewRequired true"],
+            ["F26", "POST /v1/visas/extract", "Visa sticker; passport page", E("images/visa_mrva.png") + ", "
+             + E("images/passport_td3.png"), "A UK, US or Schengen visa: done. The specimen visa (state UTO) and the passport: "
+             "failed not_a_visa, with retake messages in English and Arabic"],
+            ["F27", "POST /v1/residence-cards/extract", "Passport page on the residence-card route", E("images/passport_td3.png"),
+             "failed not_a_western_card"],
+            ["F28", "POST /v1/gcc-cards/extract", "Gulf residence card front; passport page",
+             E("images/residence_card_front.png") + ", " + E("images/passport_td3.png"),
+             "done, needsReview true; failed not_a_gcc_card"],
+            ["F29", "POST /v1/passports/extract", "Small phone photo of a passport (under 1,300 px wide)",
+             "A small passport photo (sample on the test machine)", "200 done; surname and given names whole, first and last "
+             "letters kept; flag image_low_resolution when the reading goes to review"],
+            ["F30", "POST /v1/passports/extract", "Passport whose names have several parts",
+             E("images/passport_td3.png"), "document.surnameParts and givenNameParts list each name in printed order"]]
     b.table(rows, [0.35, 1.25, 1.35, 1.35, 1.7], font=S_SMALL)
 
     # 8 ------------------------------------------------------------------------------------------------------------

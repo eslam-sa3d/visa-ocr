@@ -45,7 +45,7 @@ def endpoint(b, method, path, role, mode, purpose):
 def fill(b):
     b.cover("API Reference",
             "Every endpoint of the TrueZone REST API: requests, responses, objects and codes",
-            [["Document", "TrueZone API Reference"], ["Version", "2.1"], ["Product version", "TrueZone 2.1.3 (API version 1)"], ["Owner", "TrueZone"],
+            [["Document", "TrueZone API Reference"], ["Version", "2.2"], ["Product version", "TrueZone 2.2.0 (API version 1)"], ["Owner", "TrueZone"],
              ["Audience", "Developers of systems that call TrueZone"],
              ["Companion documents", "docs/openapi.json (machine-readable contract); TrueZone Integration Guide"]])
 
@@ -161,6 +161,15 @@ def fill(b):
              "passport fails with " + C % "not_a_card" + ". Cards without an MRZ are always returned with "
              + C % "needsReview: true" + " unless the service is configured otherwise.")
 
+    for path, accepts, code in (("/v1/visas/extract", "UK, US and Schengen visa stickers", "not_a_visa"),
+                                ("/v1/residence-cards/extract", "UK, US and Schengen-area residence cards, front or MRZ back",
+                                 "not_a_western_card"),
+                                ("/v1/gcc-cards/extract", "Saudi Iqama and UAE, Kuwait, Qatar, Bahrain and Oman ID or residence "
+                                 "cards", "not_a_gcc_card")):
+        endpoint(b, "POST", path, "uploader", "200 result",
+                 "As " + C % "/v1/documents/extract" + " without " + C % "doc_type_hint" + ", for " + accepts + " only. "
+                 "Any other document fails with " + C % code + " and a retake message in English and Arabic.")
+
     endpoint(b, "POST", "/v1/mrz/parse", "uploader, reviewer", "200 result",
              "Parses and checks MRZ text the caller already has. No image and no reading: the answer is the same "
              + C % "result" + " object an upload's answer carries.")
@@ -264,7 +273,7 @@ def fill(b):
     b.table([["Field", "Type", "Description"],
              ["needsReview", "boolean", "<b>The decision.</b> true: a person must check before the values are used"],
              ["document", "object", "Fields as parsed: format (TD1, TD2, TD3, MRVA, MRVB, or a card type), kind, typeCode, "
-              "issuingState(+Name, +NameAr), surname, givenNames, documentNumber, nationality(+Name, +NameAr), birthDate, sex, "
+              "issuingState(+Name, +NameAr), surname, givenNames, surnameParts, givenNameParts (each name separately, in printed order), documentNumber, nationality(+Name, +NameAr), birthDate, sex, "
               "expiryDate, "
               "optionalData, optionalData2, checks, correctedFields, repairedFields, valid. Cards carry idNumber and their "
               "own fields"],

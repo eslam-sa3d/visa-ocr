@@ -4,6 +4,26 @@ TrueZone (technical name visa-ocr). Versions follow docs/VERSIONING.md: MAJOR.MI
 tag `v<version>` on the commit it was built from, and an image `visa-ocr:<version>-<commit>`. The API path version (`/v1`)
 changes only with a breaking API change.
 
+## 2.2.0 (10 December 2026)
+
+New endpoints, and names read more reliably from small or worn photos.
+
+- New endpoints, each for one family of documents, with the same form fields and result shape as
+  `POST /v1/documents/extract`: `POST /v1/visas/extract` (UK, US and Schengen visa stickers), `POST /v1/residence-cards/extract`
+  (UK, US and Schengen-area residence cards) and `POST /v1/gcc-cards/extract` (Gulf ID and residence cards). A document of
+  another family fails with `not_a_visa`, `not_a_western_card` or `not_a_gcc_card` and a retake message in English and Arabic.
+- Every reading returns `surnameParts` and `givenNameParts`: each name separately, in printed order. `surname` stays as the
+  passport gives it.
+- A small page (under 1,300 px) is read a second time enlarged; the check digits choose the reading and the name line comes
+  from the enlarged one (HERZZ read as HERZI).
+- A character of the issuing state dropped by the reader is put back instead of overwriting the surname's first letter
+  (P<FARAHAL is RAHAL, P<D<MUSTERMANN is MUSTERMANN).
+- Printed values keep the English part of a two-language value and drop dates ("22 TPA/MAY 23" is no longer an authority).
+- `page_cut_off` is a warning (`PAGE_CUT_OFF_BLOCKS=true` restores the old rule); more than two fillers inside an MRZ name is
+  a warning when every check digit passes (`icao9303_name_fillers`).
+- `tools/load_test.py` sends a folder of pages in turn and gives a pass or fail against a median and p95 target.
+- On the 225 test passports: 94% accepted without a person when the form is sent (191 of 202), median 6.1 s on a laptop.
+
 ## 2.1.3 (8 December 2026)
 
 The personal-photo check holds photos to the passport standard by default (PHOTO_STANDARD=passport).

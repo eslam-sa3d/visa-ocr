@@ -11,7 +11,7 @@ DATE = "8 December 2026"
 def fill(b):
     b.cover("Integration Guide",
             "How a portal backend sends travel documents and photos to TrueZone, reads the results and acts on them",
-            [["Document", "TrueZone Integration Guide"], ["Version", "2.1"], ["Product version", "TrueZone 2.1.3"],
+            [["Document", "TrueZone Integration Guide"], ["Version", "2.2"], ["Product version", "TrueZone 2.2.0"],
              ["Owner", "TrueZone"],
              ["Audience", "Portal backend developers, integration testers, solution architects"],
              ["Companion documents", "TrueZone API Reference; TrueZone Architecture Document 1.0; docs/openapi.json; docs/TrueZone-API.html"]])
@@ -131,6 +131,10 @@ def fill(b):
              ["POST /v1/documents/extract", "uploader", "200 result", "Read any supported document; optional doc_type_hint"],
              ["POST /v1/passports/extract", "uploader", "200 result", "Same, the document must be a passport (TD3)"],
              ["POST /v1/cards/extract", "uploader", "200 result", "Same, for ID and residence cards"],
+             ["POST /v1/visas/extract", "uploader", "200 result", "Same, UK, US and Schengen visa stickers only (not_a_visa)"],
+             ["POST /v1/residence-cards/extract", "uploader", "200 result",
+              "Same, UK, US and Schengen-area residence cards only (not_a_western_card)"],
+             ["POST /v1/gcc-cards/extract", "uploader", "200 result", "Same, Gulf ID and residence cards only (not_a_gcc_card)"],
              ["POST /v1/mrz/parse", "uploader", "200 result", "Parse and check MRZ text you already have (no image)"],
              ["POST /v1/documents/check", "uploader", "200", "Fast image quality check before a full upload"],
              ["POST /v1/photos/check", "uploader", "200", "Check an applicant photo (size, face, pose, light, glasses...)"],
@@ -216,6 +220,7 @@ POST /v1/mrz/parse
     "document": {
       "format": "TD3", "kind": "passport", "typeCode": "P",
       "issuingState": "UTO", "surname": "ERIKSSON", "givenNames": "ANNA MARIA",
+      "surnameParts": ["ERIKSSON"], "givenNameParts": ["ANNA", "MARIA"],
       "documentNumber": "L898902C3", "nationality": "UTO", "birthDate": "1974-08-12",
       "sex": "F", "expiryDate": "2031-04-15", "optionalData": "ZE184226B",
       "issueDate": "2021-04-16", "issueDateSource": "printed page",
