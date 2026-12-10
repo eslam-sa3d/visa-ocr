@@ -53,7 +53,7 @@ def case(b, key, title, purpose, request_rows, curl, expect):
 def fill(b):
     b.cover("Passport Test Data",
             "Passport requests for TrueZone with the real responses the service returned, for integration and test teams",
-            [["Document", "TrueZone Passport Test Data"], ["Version", "2.1"], ["Product version", "TrueZone 2.1.3"], ["Owner", "TrueZone"],
+            [["Document", "TrueZone Passport Test Data"], ["Version", "2.2.1"], ["Product version", "TrueZone 2.2.1"], ["Owner", "TrueZone"],
              ["Audience", "Portal integration developers, test team"],
              ["Companion documents", "TrueZone API Reference; TrueZone Test Guide; TrueZone-passport-test-data.zip (files and "
               "Postman collection)"]])
