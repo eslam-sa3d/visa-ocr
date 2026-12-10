@@ -45,3 +45,17 @@ def test_the_mrz_reading_carries_the_nationality_word():
     lines = ["P<ITAROSSI<<MARIO<<<<<<<<<<<<<<<<<<<<<<<<<<<", "YA00000005ITA8001014M3001017<<<<<<<<<<<<<<04"]
     d = parse_mrz(lines).to_dict()
     assert d["nationalityNameAr"] == "إيطاليا" and d["nationalityAr"] == "إيطالي"
+
+
+def test_every_nationality_maps_to_an_iso_or_icao_code():
+    """Every nationality lookup (Arabic names, adjectives, Arab states) resolves to a code in the ISO 3166-1 alpha-3 table
+    plus the ICAO Doc 9303 special codes, so a nationality never comes back as a code the MRZ cannot carry."""
+    from app.countries import (ARAB_STATES, ARABIC_COUNTRIES, ARABIC_DEMONYMS, ARABIC_NAMES, COUNTRIES, DEMONYMS)
+    for table in (ARABIC_COUNTRIES, DEMONYMS, ARABIC_DEMONYMS):
+        assert set(table.values()) <= set(COUNTRIES)
+    assert set(ARABIC_NAMES) <= set(COUNTRIES) and ARAB_STATES <= set(COUNTRIES)
+    # ICAO Doc 9303 Part 3 codes that are not ISO 3166-1 country codes
+    for special in ("D", "GBD", "GBN", "GBO", "GBP", "GBS", "UNO", "UNA", "UNK", "EUE", "RKS", "XXA", "XXB", "XXC", "XXX"):
+        assert special in COUNTRIES
+    iso_like = [c for c in COUNTRIES if len(c) == 3 and c.isalpha()]
+    assert len(iso_like) >= 249 + 14
