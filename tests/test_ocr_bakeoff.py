@@ -72,12 +72,12 @@ def test_a_fetched_official_model_folder_keeps_its_own_architecture(tmp_path):
     entries = []
     for mid in ("PP-OCRv5_mobile_det", "en_PP-OCRv5_mobile_rec"):
         (base / mid).mkdir()
-        (base / mid / "inference.json").write_text("{}")
+        (base / mid / "inference.json").write_text("{}", encoding="utf-8")
         entries.append({"id": mid, "task": "x", "lang": "any", "version": "p", "path": mid, "arch": mid, "active": True})
-    (base / "manifest.json").write_text(json.dumps({"models": entries}))
+    (base / "manifest.json").write_text(json.dumps({"models": entries}), encoding="utf-8")
     fetched = tmp_path / "cands" / "PP-OCRv5_server_det"
     fetched.mkdir(parents=True)
-    (fetched / "inference.json").write_text("{}")
+    (fetched / "inference.json").write_text("{}", encoding="utf-8")
     folder = b.models_for({"name": "c", "models": {"PP-OCRv5_mobile_det": str(fetched)}}, base, None, tmp_path / "w")
-    arch = {m["id"]: m["arch"] for m in json.loads((folder / "manifest.json").read_text())["models"]}
+    arch = {m["id"]: m["arch"] for m in json.loads((folder / "manifest.json").read_text(encoding="utf-8"))["models"]}
     assert arch["PP-OCRv5_server_det"] == "PP-OCRv5_server_det"

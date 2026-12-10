@@ -18,6 +18,13 @@
    "issuingStateNameAr": "المملكة العربية السعودية",
    "surname": "SPECIMEN",
    "givenNames": "NORA SAMPLE",
+   "surnameParts": [
+    "SPECIMEN"
+   ],
+   "givenNameParts": [
+    "NORA",
+    "SAMPLE"
+   ],
    "documentNumber": "SP0000001",
    "nationality": "SAU",
    "nationalityName": "Saudi Arabia",
@@ -59,6 +66,13 @@
    "issuingStateNameAr": "مصر",
    "surname": "SPECIMEN",
    "givenNames": "OMAR TEST",
+   "surnameParts": [
+    "SPECIMEN"
+   ],
+   "givenNameParts": [
+    "OMAR",
+    "TEST"
+   ],
    "documentNumber": "SP0000002",
    "nationality": "EGY",
    "nationalityName": "Egypt",
@@ -100,6 +114,13 @@
    "issuingStateNameAr": "المملكة المتحدة",
    "surname": "SPECIMEN",
    "givenNames": "ALEX JAMES",
+   "surnameParts": [
+    "SPECIMEN"
+   ],
+   "givenNameParts": [
+    "ALEX",
+    "JAMES"
+   ],
    "documentNumber": "SP0000003",
    "nationality": "GBR",
    "nationalityName": "United Kingdom",
@@ -141,6 +162,13 @@
    "issuingStateNameAr": "ألمانيا",
    "surname": "SPECIMEN MUELLER",
    "givenNames": "ERIKA",
+   "surnameParts": [
+    "SPECIMEN",
+    "MUELLER"
+   ],
+   "givenNameParts": [
+    "ERIKA"
+   ],
    "documentNumber": "SP0000004",
    "nationality": "D",
    "nationalityName": "Germany",
@@ -182,6 +210,12 @@
    "issuingStateNameAr": "الهند",
    "surname": "SPECIMEN",
    "givenNames": "ASHA",
+   "surnameParts": [
+    "SPECIMEN"
+   ],
+   "givenNameParts": [
+    "ASHA"
+   ],
    "documentNumber": "SP0000005",
    "nationality": "IND",
    "nationalityName": "India",
@@ -223,6 +257,13 @@
    "issuingStateNameAr": "فرنسا",
    "surname": "SPECIMEN",
    "givenNames": "NORA SAMPLE",
+   "surnameParts": [
+    "SPECIMEN"
+   ],
+   "givenNameParts": [
+    "NORA",
+    "SAMPLE"
+   ],
    "documentNumber": "VS0000001",
    "nationality": "SAU",
    "nationalityName": "Saudi Arabia",
@@ -262,6 +303,13 @@
    "issuingStateNameAr": "إسبانيا",
    "surname": "SPECIMEN",
    "givenNames": "OMAR TEST",
+   "surnameParts": [
+    "SPECIMEN"
+   ],
+   "givenNameParts": [
+    "OMAR",
+    "TEST"
+   ],
    "documentNumber": "VS0000002",
    "nationality": "EGY",
    "nationalityName": "Egypt",
@@ -302,6 +350,13 @@
    "issuingStateNameAr": "الولايات المتحدة",
    "surname": "SPECIMEN",
    "givenNames": "RAVI TEST",
+   "surnameParts": [
+    "SPECIMEN"
+   ],
+   "givenNameParts": [
+    "RAVI",
+    "TEST"
+   ],
    "documentNumber": "SRC0000000001",
    "nationality": "IND",
    "nationalityName": "India",
@@ -343,6 +398,13 @@
    "issuingStateNameAr": "الإمارات العربية المتحدة",
    "surname": "SPECIMEN",
    "givenNames": "LAYLA SAMPLE",
+   "surnameParts": [
+    "SPECIMEN"
+   ],
+   "givenNameParts": [
+    "LAYLA",
+    "SAMPLE"
+   ],
    "documentNumber": "SP0000011",
    "nationality": "ARE",
    "nationalityName": "United Arab Emirates",

@@ -544,7 +544,7 @@ def test_load_test_sends_a_folder_in_turn_and_judges_the_targets(tmp_path):
     import load_test
     (tmp_path / "b.png").write_bytes(b"png")
     (tmp_path / "a.jpg").write_bytes(b"jpg")
-    (tmp_path / "notes.txt").write_text("skip")
+    (tmp_path / "notes.txt").write_text("skip", encoding="utf-8")
     pages = load_test.load_images(tmp_path)
     assert [(n, t) for n, _, t in pages] == [("a.jpg", "image/jpeg"), ("b.png", "image/png")]
     ok = {"calls": {"ocr": {"count": 100, "outcomes": {"ok": 100}, "median": 1.5, "p95": 4.0}}}

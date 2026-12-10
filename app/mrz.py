@@ -95,6 +95,10 @@ class MrzResult:
             "issuingStateNameAr": arabic_country_name(self.issuing_state),
             "surname": self.surname,
             "givenNames": self.given_names,
+            # each name separately, in the order printed: some states put the family name last in the surname field
+            # (Sudan: MAGDI HASSAN MOHAMED), so a form can pick the part it needs; surname stays as the passport gives it
+            "surnameParts": self.surname.split(),
+            "givenNameParts": self.given_names.split(),
             "documentNumber": self.document_number,
             "nationality": self.nationality,
             "nationalityName": country_name(self.nationality),
@@ -323,6 +327,20 @@ def _fix_states(la: str, pa: int, lb: str, pb: int, st: _State) -> tuple[str, st
         return la, lb
     wrong, right = (a, b) if valid_b else (b, a)
     diffs = sum(1 for x, y in zip(wrong, right) if x != y)
+    if valid_b and la.endswith(FILLER):
+        # A character of the state was dropped, so the name slid one place left into it: P<FARAHAL for P<FRARAHAL,
+        # P<D<MUSTERMANN for P<D<<MUSTERMANN. Putting the missing character back gives the name its first letter back.
+        # Chosen over a substitution only where that would need two changes, or would turn a letter into a filler.
+        for i in range(3):
+            moved = la[:pa + i] + b[i] + la[pa + i:-1]
+            if moved[pa:pa + 3] != b:
+                continue
+            # what a substitution would do instead: overwrite each differing character with the nationality's
+            letter_lost = any(x != y and x.isalpha() and y == FILLER for x, y in zip(a, b))
+            if diffs == 2 or letter_lost:
+                st.corrected.append(f"issuingState:{a}->{b} (a character was dropped; the name moved back into place)")
+                return moved, lb
+            break
     if not (diffs == 1 or (diffs == 2 and wrong[0] == right[0])):
         return la, lb
     if valid_b:

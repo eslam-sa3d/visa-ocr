@@ -166,7 +166,7 @@ def test_passport_endpoint_runs_a_passport_only_job(monkeypatch):
     r = client.post("/v1/passports/extract", files=[("files", ("p.png", _page(), "image/png"))], data={"expected_surname": "ERIKSSON"})
     assert r.status_code == 200
     job = r.json()
-    assert job["status"] == "done" and job["result"]["document"]["surname"] == "ERIKSSON" and seen == ["passport"]
+    assert job["status"] == "done" and job["result"]["document"]["surname"] == "ERIKSSON" and set(seen) == {"passport"}
     monkeypatch.setattr(main, "get_engine", lambda: Reader(VISA))
     r = client.post("/v1/passports/extract", files=[("files", ("p.png", _page(), "image/png"))])
     job = r.json()

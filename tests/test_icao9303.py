@@ -151,3 +151,44 @@ def test_extra_name_fillers_warn_when_every_check_digit_passes():
     assert all(res["document"]["checks"].values())
     codes = {f["code"]: f["severity"] for f in res["flags"]}
     assert codes.get("icao9303_name_fillers") == "warning" and "icao9303_nonconformant" not in codes
+
+
+def test_a_dropped_state_letter_gives_the_name_its_first_letter_back():
+    """The reader drops one character of the issuing state and the name slides into its place. Putting the character
+    back is chosen over overwriting a letter of the name; a plain one-letter misreading is still just corrected."""
+    from app.mrz import parse_mrz
+    cases = [("P<FARAHAL<<NADIA<<<<<<<<<<<<<<<<<<<<<<<<<<<<", "17EK216528FRA6311238F2711195<<<<<<<<<<<<<<06", "RAHAL"),
+             ("P<D<MUSTERMANN<<ERIKA<<<<<<<<<<<<<<<<<<<<<<<", "CZ6311T472D<<8308126F3405019<<<<<<<<<<<<<<<0", "MUSTERMANN"),
+             ("P<FRBHERZI<<MEHDI<<<<<<<<<<<<<<<<<<<<<<<<<<<", "22EK000635FRA9108275M3208025<<<<<<<<<<<<<<04", "HERZI")]
+    for l1, l2, surname in cases:
+        d = parse_mrz([l1, l2]).to_dict()
+        assert d["surname"] == surname and d["issuingState"] == d["nationality"]
+
+
+def test_a_small_page_is_enlarged_before_it_is_read():
+    import io
+    from PIL import Image
+    from app.uploads import enlarge_small
+    small, big = io.BytesIO(), io.BytesIO()
+    Image.new("RGB", (1080, 810), "white").save(small, "JPEG")
+    Image.new("RGB", (2000, 1500), "white").save(big, "JPEG")
+    assert Image.open(io.BytesIO(enlarge_small(small.getvalue()))).size == (1800, 1350)
+    assert enlarge_small(big.getvalue()) == big.getvalue() and enlarge_small(b"x") == b"x"
+
+
+def test_small_and_enlarged_readings_are_put_together():
+    from app.pipeline import _merge_small_and_enlarged as merge
+    l2 = "22EK000635FRA9108275M3208025<<<<<<<<<<<<<<04"
+    bad2 = "22EK000636FRA9108275M3208025<<<<<<<<<<<<<<04"
+    small = ["P<FRAHERZZ<<MEHD<<<<<<<<<<<<<<<<<<<<<<<<<<<<", l2]
+    big = ["P<FRAHERZI<<MEHDI<<<<<<<<<<<<<<<<<<<<<<<<<<<", l2]
+    assert merge(small, big) == (big, True)                         # a tie: the enlarged page
+    lines, base_big = merge(small, [big[0], bad2])                  # the enlarged page misread a digit
+    assert lines == [big[0], l2] and base_big is False              # its names, the small page's checked line
+
+
+def test_printed_values_keep_the_english_and_drop_dates():
+    from app.passport_viz import _latin_part
+    assert _latin_part("22 TPA/MAY 23") is None
+    assert _latin_part("ХЕРСОНСЬКА ОБЛ./UKR") == "UKR"
+    assert _latin_part("08/02/1992 GIZA") == "GIZA"
