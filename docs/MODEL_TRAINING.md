@@ -27,7 +27,7 @@ from local model files only. It never downloads anything. Models are tracked in 
 3. **Collect data.** Label real specimens with PPOCRLabel on the training machine. (Before 2.0.0 the API also took
    reviewer corrections; that call and `consent_training` were removed.)
 4. **Build the dataset**: `training/prepare_dataset.py` (splits by document, caps synthetic data at 3x real,
-   warns about characters outside the dictionary). Synthetic Arabic lines come from `training/synth_lines.py`
+   warns about characters outside the dictionary). Synthetic MRZ lines come from `training/synth_mrz.py`; a quarter of its passports (`--hard-share`) use the name patterns real passports were misread on (`HARD_CASES`: HERZI, RAHAL, D<<MUSTERMANN, GUMAA<OMER<ISHAG, and others); add each new misread pattern there. Synthetic Arabic lines come from `training/synth_lines.py`
    (needs an Arabic-capable font; labels are kept in logical order).
 5. **Fine-tune** with `training/finetune.sh` (set `EVAL_STEP` low for small datasets, otherwise no best checkpoint is saved) on a GPU server (PaddlePaddle has no Metal GPU support as far as I
    know, so a Mac would be CPU-only and slow). Aim for at least 5,000 labelled lines when you keep the dictionary.

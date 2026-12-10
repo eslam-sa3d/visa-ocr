@@ -57,6 +57,29 @@ def render(text: str, fonts: list[str], rng: random.Random) -> Image.Image:
     return img
 
 
+# Name patterns real passports were misread on (December 2026): thin letters at the end of a name (HERZI read HERZZ),
+# a surname that starts with the letters of the state code (FRA + RAHAL, the R dropped), a one-letter state followed by
+# fillers (D<<MUSTERMANN), and names of several parts joined by single fillers (GUMAA<OMER<ISHAG, the < read as C or E).
+HARD_CASES = [
+    dict(issuing="FRA", nat="FRA", surname="HERZI", given="MEHDI"),
+    dict(issuing="FRA", nat="FRA", surname="RAHAL", given="NADIA"),
+    dict(issuing="FRA", nat="FRA", surname="FRANCOIS", given="LILI"),
+    dict(issuing="D", nat="D", surname="MUSTERMANN", given="ERIKA"),
+    dict(issuing="D", nat="D", surname="DIETRICH", given="ILSE"),
+    dict(issuing="SDN", nat="SDN", surname="GUMAA OMER ISHAG", given="SAEED"),
+    dict(issuing="SDN", nat="SDN", surname="MAGDI HASSAN MOHAMED", given="MUTZ"),
+    dict(issuing="SDN", nat="SDN", surname="SAEED ALI IBRAHIM", given="ELSIR"),
+    dict(issuing="EGY", nat="EGY", surname="ELSAYED ELIAS", given="ILIAS"),
+    dict(issuing="UKR", nat="UKR", surname="BEINYKOV", given="OLEKSANDR"),
+]
+
+
+def hard_case(rng: random.Random) -> dict:
+    """One of the misread name patterns above, with fresh dates and document number."""
+    case = dict(rng.choice(HARD_CASES))
+    return A.rnd_case(rng, "TD3", **case)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, required=True)
@@ -67,6 +90,8 @@ def main() -> None:
     ap.add_argument("--formats", default="TD3=2,TD2=1,TD1=1,MRVA=1,MRVB=1",
                     help="share of each format, by weight. TD1 cards (residence permits, Green Card) are the weakest family: "
                          "for a card-focused set use TD1=4,TD3=2,TD2=1,MRVA=1,MRVB=1")
+    ap.add_argument("--hard-share", type=float, default=0.25,
+                    help="share of passports made from the misread name patterns (HARD_CASES); 0 leaves them out")
     a = ap.parse_args()
     if not a.fonts:
         sys.exit("no usable font: pass --fonts (ideally an OCR-B font)")
@@ -80,8 +105,11 @@ def main() -> None:
             sys.exit(f"unknown format {name!r} in --formats")
         weights[name.strip()] = float(w or 1)
     while n < a.count:
-        fmt = rng.choices(list(weights), weights=list(weights.values()))[0]
-        lines, _ = A.build(fmt, **A.rnd_case(rng, fmt))
+        if rng.random() < a.hard_share:
+            lines, _ = A.build("TD3", **hard_case(rng))
+        else:
+            fmt = rng.choices(list(weights), weights=list(weights.values()))[0]
+            lines, _ = A.build(fmt, **A.rnd_case(rng, fmt))
         for line in lines:
             if n >= a.count:
                 break

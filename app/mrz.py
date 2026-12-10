@@ -95,6 +95,10 @@ class MrzResult:
             "issuingStateNameAr": arabic_country_name(self.issuing_state),
             "surname": self.surname,
             "givenNames": self.given_names,
+            # each name separately, in the order printed: some states put the family name last in the surname field
+            # (Sudan: MAGDI HASSAN MOHAMED), so a form can pick the part it needs; surname stays as the passport gives it
+            "surnameParts": self.surname.split(),
+            "givenNameParts": self.given_names.split(),
             "documentNumber": self.document_number,
             "nationality": self.nationality,
             "nationalityName": country_name(self.nationality),
