@@ -16,7 +16,7 @@ def fill(b):
     b.cover("Architecture Document",
             "Components, data flow, security, deployment, models and training, ICAO 9303 conformance and readiness of the "
             "offline travel-document reader",
-            [["Document", "TrueZone Architecture Document"], ["Version", "2.1"], ["Product version", "TrueZone 2.1.3"],
+            [["Document", "TrueZone Architecture Document"], ["Version", "2.2"], ["Product version", "TrueZone 2.2.0"],
              ["Owner", "TrueZone"],
              ["Audience", "Solution and security architects, platform team, operations, auditors"],
              ["Companion documents", "TrueZone Integration Guide 1.0; docs/ in the repository (each section names its source)"]])
@@ -108,9 +108,15 @@ def fill(b):
         "early when both agree and every check passes. PaddleOCR starts at the same time (4 or more cores): it reads the MRZ "
         "strip alone first and, for a state that is not an Arab one, the agreement of that reading with the quick look's is "
         "the answer without reading the page; otherwise it reads the whole page, with its Arabic recogniser only where Arabic "
-        "can be printed. A second opinion (up to 6 s) settles an uncertain reading.",
+        "can be printed. A second opinion (up to 6 s) settles an uncertain reading. A small page (under 1,300 px on its long "
+        "side) is read a second time enlarged to 1,800 px: the check digits choose between the two readings, and the name "
+        "line comes from the enlarged one, which keeps thin letters the small one drops.",
         "<b>Parse and verify.</b> Doc 9303 parsing and check digits; a look-alike character is repaired only when a check digit "
-        "confirms the repair.",
+        "confirms the repair. When a character of the issuing state was dropped and the name slid into its place "
+        "(P&lt;FARAHAL for P&lt;FRARAHAL), the character is put back, so the surname keeps its first letter. Names are "
+        "returned whole and in parts (surnameParts, givenNameParts).",
+        "<b>Endpoint family.</b> The passport, card, visa, residence-card and GCC-card endpoints read the document the same "
+        "way and turn back a document of another family with a retake message.",
         "<b>Conformance.</b> The zone as read is checked rule by rule against Doc 9303; an error-level issue sends it to review "
         "(flag icao9303_nonconformant).",
         "<b>Confirm unprotected fields.</b> Names, nationality, sex, issuing state and type have no check digit; each needs two "
