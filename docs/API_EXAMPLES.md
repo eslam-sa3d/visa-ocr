@@ -363,6 +363,21 @@ Printed text carries no check digit: every card read here has `needsReview: true
 A visa, and an ID card photographed on its MRZ side, belong to neither this endpoint nor the passport one: send them to
 `POST /v1/documents/extract`.
 
+### One family of documents per endpoint
+
+Three endpoints take the same upload and form fields as `POST /v1/documents/extract`, read the document the same way and
+answer in the same result shape, but turn back a document of another family with a message for the applicant.
+
+| Endpoint | Accepts | Turned back with code |
+|---|---|---|
+| `POST /v1/visas/extract` | UK, US and Schengen visa stickers, read from their MRZ | `not_a_visa` |
+| `POST /v1/residence-cards/extract` | UK, US and Schengen-area residence cards: the printed front, or the back with its MRZ | `not_a_western_card` |
+| `POST /v1/gcc-cards/extract` | Saudi Iqama and UAE, Kuwait, Qatar, Bahrain and Oman ID or residence cards | `not_a_gcc_card` |
+
+Schengen here means the states of the Schengen area (Germany, France, Italy, Spain, the Netherlands and the others,
+with Switzerland, Norway, Iceland, Liechtenstein, Bulgaria and Romania). Card values have no check digit when only the
+front is read: those readings have `needsReview: true`.
+
 ### Check the applicant's personal photo
 
 `POST /v1/photos/check` with one image in the `file` field answers at once (well under a second) whether the photo can be

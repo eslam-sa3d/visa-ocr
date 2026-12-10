@@ -315,6 +315,7 @@ _ROUTE_PERMISSION = (
 # which only earns Starlette's redirect), so an odd spelling of a JSON route can never borrow the upload ceiling.
 UPLOAD_ROUTES = frozenset({
     "/v1/documents/check", "/v1/documents/extract", "/v1/passports/extract", "/v1/cards/extract",
+    "/v1/visas/extract", "/v1/residence-cards/extract", "/v1/gcc-cards/extract",
     "/v1/photos/check", "/v1/faces/compare",
 })
 

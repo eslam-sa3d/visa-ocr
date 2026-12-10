@@ -35,6 +35,12 @@ MESSAGES = {
                       "has two long lines of letters and '<' at the bottom.",
     "not_a_card": "This photo shows a passport, a visa or the back of a card. Take a photo of the front of your ID or residence "
                   "card: the side with your photo and printed details.",
+    "not_a_visa": "This is not a UK, US or Schengen visa sticker. Take a photo of the visa page in the passport: the sticker "
+                  "with your photo and the two long lines of letters and '<' at the bottom.",
+    "not_a_western_card": "This is not a UK, US or Schengen-area residence card. Take a photo of your residence card, front or "
+                          "back, flat and filling the frame.",
+    "not_a_gcc_card": "This is not a Gulf ID or residence card. Take a photo of the front of your ID or residence card: the side "
+                      "with your photo and printed details.",
     "card_back": "The front of this card was read, but its back carries the two long lines of letters and '<', which can be "
                  "checked. If you can, also upload a photo of the back of the card, flat and filling the frame.",
     "card_not_found": "No ID or residence card could be read from this photo. Take the photo again with the whole front of the "

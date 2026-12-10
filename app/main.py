@@ -668,6 +668,41 @@ async def extract_card(
                          expected_name_arabic, expected_sex, owner)
 
 
+def _family_endpoint(path: str, family: str, summary: str):
+    """One endpoint per family of documents: the same form fields, upload checks, job and result as
+    POST /v1/documents/extract, but a document of another family comes back failed with a message for the applicant."""
+    async def endpoint(
+        request: Request,
+        files: list[UploadFile] = File(...),
+        expected_nationality: str | None = Form(None, max_length=3),
+        expected_surname: str | None = Form(None, max_length=100),
+        expected_given_names: str | None = Form(None, max_length=100),
+        expected_document_number: str | None = Form(None, max_length=30),
+        expected_birth_date: str | None = Form(None, max_length=10),
+        expected_expiry_date: str | None = Form(None, max_length=10),
+        expected_name_arabic: str | None = Form(None, max_length=150),
+        expected_sex: str | None = Form(None, max_length=1),
+        owner: str = Depends(security.authenticate),
+    ) -> dict:
+        return await extract(request, files, family, expected_nationality, expected_surname, expected_given_names,
+                             expected_document_number, expected_birth_date, expected_expiry_date, expected_name_arabic,
+                             expected_sex, owner)
+    endpoint.__name__ = "extract_" + family
+    endpoint.__doc__ = summary
+    app.post(path, responses=_UPLOAD_ANSWERS)(endpoint)
+
+
+_family_endpoint("/v1/visas/extract", pipeline.VISA_STICKER,
+                 "UK, US and Schengen visa stickers only, read from their MRZ. Anything else (a passport page, a card, a visa "
+                 "of another country) comes back failed with code not_a_visa and a message for the applicant.")
+_family_endpoint("/v1/residence-cards/extract", pipeline.WESTERN_CARD,
+                 "UK, US and Schengen-area residence cards only: the printed front, or the back with its MRZ. Anything else "
+                 "comes back failed with code not_a_western_card. Printed values have no check digit: a person confirms them.")
+_family_endpoint("/v1/gcc-cards/extract", pipeline.GCC_CARD,
+                 "Gulf ID and residence cards only (Saudi Iqama, UAE, Kuwait, Qatar, Bahrain and Oman cards). Anything else "
+                 "comes back failed with code not_a_gcc_card. Card values go to a person to confirm.")
+
+
 def _language(request: Request, lang: str | None) -> str:
     """"ar" when the caller asks for Arabic (the lang field, or Accept-Language starting with ar), else "en"."""
     asked = (lang or "").strip().lower()

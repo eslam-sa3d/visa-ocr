@@ -173,6 +173,119 @@
         "title": "Body_extract_card_v1_cards_extract_post",
         "type": "object"
       },
+      "Body_extract_gcc_residence_card_v1_gcc_cards_extract_post": {
+        "properties": {
+          "expected_birth_date": {
+            "anyOf": [
+              {
+                "maxLength": 10,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Birth Date"
+          },
+          "expected_document_number": {
+            "anyOf": [
+              {
+                "maxLength": 30,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Document Number"
+          },
+          "expected_expiry_date": {
+            "anyOf": [
+              {
+                "maxLength": 10,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Expiry Date"
+          },
+          "expected_given_names": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Given Names"
+          },
+          "expected_name_arabic": {
+            "anyOf": [
+              {
+                "maxLength": 150,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Name Arabic"
+          },
+          "expected_nationality": {
+            "anyOf": [
+              {
+                "maxLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Nationality"
+          },
+          "expected_sex": {
+            "anyOf": [
+              {
+                "maxLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Sex"
+          },
+          "expected_surname": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Surname"
+          },
+          "files": {
+            "items": {
+              "contentMediaType": "application/octet-stream",
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "Body_extract_gcc_residence_card_v1_gcc_cards_extract_post",
+        "type": "object"
+      },
       "Body_extract_passport_v1_passports_extract_post": {
         "properties": {
           "expected_birth_date": {
@@ -413,6 +526,232 @@
           "files"
         ],
         "title": "Body_extract_v1_documents_extract_post",
+        "type": "object"
+      },
+      "Body_extract_visa_sticker_v1_visas_extract_post": {
+        "properties": {
+          "expected_birth_date": {
+            "anyOf": [
+              {
+                "maxLength": 10,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Birth Date"
+          },
+          "expected_document_number": {
+            "anyOf": [
+              {
+                "maxLength": 30,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Document Number"
+          },
+          "expected_expiry_date": {
+            "anyOf": [
+              {
+                "maxLength": 10,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Expiry Date"
+          },
+          "expected_given_names": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Given Names"
+          },
+          "expected_name_arabic": {
+            "anyOf": [
+              {
+                "maxLength": 150,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Name Arabic"
+          },
+          "expected_nationality": {
+            "anyOf": [
+              {
+                "maxLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Nationality"
+          },
+          "expected_sex": {
+            "anyOf": [
+              {
+                "maxLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Sex"
+          },
+          "expected_surname": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Surname"
+          },
+          "files": {
+            "items": {
+              "contentMediaType": "application/octet-stream",
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "Body_extract_visa_sticker_v1_visas_extract_post",
+        "type": "object"
+      },
+      "Body_extract_western_residence_card_v1_residence_cards_extract_post": {
+        "properties": {
+          "expected_birth_date": {
+            "anyOf": [
+              {
+                "maxLength": 10,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Birth Date"
+          },
+          "expected_document_number": {
+            "anyOf": [
+              {
+                "maxLength": 30,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Document Number"
+          },
+          "expected_expiry_date": {
+            "anyOf": [
+              {
+                "maxLength": 10,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Expiry Date"
+          },
+          "expected_given_names": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Given Names"
+          },
+          "expected_name_arabic": {
+            "anyOf": [
+              {
+                "maxLength": 150,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Name Arabic"
+          },
+          "expected_nationality": {
+            "anyOf": [
+              {
+                "maxLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Nationality"
+          },
+          "expected_sex": {
+            "anyOf": [
+              {
+                "maxLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Sex"
+          },
+          "expected_surname": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Surname"
+          },
+          "files": {
+            "items": {
+              "contentMediaType": "application/octet-stream",
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "Body_extract_western_residence_card_v1_residence_cards_extract_post",
         "type": "object"
       },
       "FaceCompareSetting": {
@@ -804,6 +1143,50 @@
         "summary": "Compare Faces"
       }
     },
+    "/v1/gcc-cards/extract": {
+      "post": {
+        "description": "Gulf ID and residence cards only (Saudi Iqama, UAE, Kuwait, Qatar, Bahrain and Oman cards). Anything else comes back failed with code not_a_gcc_card. Card values go to a person to confirm.",
+        "operationId": "extract_gcc_residence_card_v1_gcc_cards_extract_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_extract_gcc_residence_card_v1_gcc_cards_extract_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Extract Gcc Residence Card V1 Gcc Cards Extract Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "504": {
+            "description": "timed_out: the reading did not finish within EXTRACT_WAIT_SECONDS; send the document again"
+          }
+        },
+        "summary": "Extract Gcc Residence Card"
+      }
+    },
     "/v1/models": {
       "get": {
         "operationId": "list_models_v1_models_get",
@@ -949,6 +1332,50 @@
         "summary": "Check Photo"
       }
     },
+    "/v1/residence-cards/extract": {
+      "post": {
+        "description": "UK, US and Schengen-area residence cards only: the printed front, or the back with its MRZ. Anything else comes back failed with code not_a_western_card. Printed values have no check digit: a person confirms them.",
+        "operationId": "extract_western_residence_card_v1_residence_cards_extract_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_extract_western_residence_card_v1_residence_cards_extract_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Extract Western Residence Card V1 Residence Cards Extract Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "504": {
+            "description": "timed_out: the reading did not finish within EXTRACT_WAIT_SECONDS; send the document again"
+          }
+        },
+        "summary": "Extract Western Residence Card"
+      }
+    },
     "/v1/settings/face-compare": {
       "get": {
         "description": "Whether face comparison (POST /v1/faces/compare) is on, and whether an admin set it here or FACE_COMPARE decides.",
@@ -1007,6 +1434,50 @@
           }
         },
         "summary": "Set Face Compare"
+      }
+    },
+    "/v1/visas/extract": {
+      "post": {
+        "description": "UK, US and Schengen visa stickers only, read from their MRZ. Anything else (a passport page, a card, a visa of another country) comes back failed with code not_a_visa and a message for the applicant.",
+        "operationId": "extract_visa_sticker_v1_visas_extract_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_extract_visa_sticker_v1_visas_extract_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Extract Visa Sticker V1 Visas Extract Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "504": {
+            "description": "timed_out: the reading did not finish within EXTRACT_WAIT_SECONDS; send the document again"
+          }
+        },
+        "summary": "Extract Visa Sticker"
       }
     }
   }

@@ -271,10 +271,16 @@ def run(images: list[bytes], hint: str | None, applicant: Applicant, engine: Eng
         due_at: float | None = None) -> tuple[str, dict]:
     """Read the document. The result says how long each step took ("timings", in seconds). due_at (wall clock) is when the
     reading must be over: the upload's arrival plus the reading budget, so time spent waiting in the queue counts."""
+    family = hint if hint in _FAMILY_HINT else None
+    if family:
+        hint = _FAMILY_HINT[family]
     started = time.monotonic()
     budget = config.reading_budget_seconds() if due_at is None else max(0.5, due_at - time.time())
     with timing.collect() as steps, config.answer_by(budget):
         status, result = _run(images, hint, applicant, engine)
+    if family and status == "done" and isinstance(result, dict) and not family_accepts(family, result.get("document") or {}):
+        code = {VISA_STICKER: "not_a_visa", WESTERN_CARD: "not_a_western_card", GCC_CARD: "not_a_gcc_card"}[family]
+        return _fail(code, quality.MESSAGES[code], [code])
     if status == "done" and isinstance(result, dict):
         _issue_date_in_document(result)
     if status == "done" and isinstance(result, dict):
@@ -291,6 +297,29 @@ def run(images: list[bytes], hint: str | None, applicant: Applicant, engine: Eng
 
 PASSPORT_MRZ = "passport_mrz"       # the passport-only endpoint's job: read the MRZ of a passport and nothing else
 CARD_TEXT = "card_text"             # the card-only endpoint's job: read the printed front of a card that has no MRZ
+# The endpoints for one family of documents: the reading is the general one, and a document of another family is turned back.
+VISA_STICKER = "visa_sticker"                 # UK, US and Schengen visa stickers
+WESTERN_CARD = "western_residence_card"       # UK, US and Schengen-area residence cards
+GCC_CARD = "gcc_residence_card"               # Gulf ID and residence cards
+SCHENGEN = frozenset("AUT BEL BGR CHE CZE D DNK ESP EST FIN FRA GRC HRV HUN ISL ITA LIE LTU LUX LVA MLT NLD NOR POL PRT ROU "
+                     "SVK SVN SWE".split())
+GCC = frozenset("ARE BHR KWT OMN QAT SAU".split())
+_WESTERN = SCHENGEN | {"GBR", "USA"}
+_WESTERN_CARD_KINDS = {"us_permanent_resident_card", "uk_residence_permit", "eu_residence_permit"}
+_GCC_CARD_KINDS = {"iqama", "gcc_id", "uae_emirates_id", "kuwait_civil_id", "qatar_id", "bahrain_cpr", "oman_resident_card"}
+_FAMILY_HINT = {VISA_STICKER: None, WESTERN_CARD: None, GCC_CARD: "gcc_id"}
+
+
+def family_accepts(family: str, document: dict) -> bool:
+    """Whether a document read on a one-family endpoint belongs to that family."""
+    kind, state = document.get("kind") or document.get("documentType"), document.get("issuingState") or document.get("country")
+    if family == VISA_STICKER:
+        return kind == "visa" and state in _WESTERN
+    if family == WESTERN_CARD:
+        return kind in _WESTERN_CARD_KINDS or (kind == "id_card" and state in _WESTERN)
+    if family == GCC_CARD:
+        return kind in _GCC_CARD_KINDS or (kind == "id_card" and state in GCC)
+    return True
 
 
 @dataclass
