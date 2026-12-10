@@ -115,6 +115,21 @@ A reading that does not finish within `EXTRACT_WAIT_SECONDS` (5 seconds from arr
 
 Send the same `Idempotency-Key` on a retry: when the first reading has finished meanwhile, the retry gets its answer instead of reading the document again. The key is bound to the API key, the files and the form fields sent: the same key sent with another document or other form values is a new upload and is read, so one applicant can never receive another's answer. Use a new key for each upload all the same.
 
+### Country codes: as printed and ISO
+
+`issuingState` and `nationality` hold the code exactly as the document prints it, which follows ICAO Doc 9303.
+`issuingStateIso` and `nationalityIso` hold the ISO 3166-1 alpha-3 code. They are the same for almost every country; they
+differ where ICAO has its own code:
+
+| Printed (`nationality`) | ISO (`nationalityIso`) | Holder |
+|---|---|---|
+| `SAU` | `SAU` | Saudi Arabia (and every other ISO country) |
+| `D` | `DEU` | Germany |
+| `GBD`, `GBN`, `GBO`, `GBP`, `GBS` | `GBR` | British nationality classes |
+| `UNO`, `UNA`, `XXA`, `XXB`, `XXC`, `XXX`, `RKS`, `EUE` | empty | United Nations, stateless, refugee, Kosovo, EU |
+
+Store or compare the ISO field when your system keys on ISO codes; show the printed one when a person checks the document.
+
 ## 3. Result that needs human review
 
 A wrong character in the document number makes its check digit fail, so the flag `mrz_checksum_failed` is raised and `needsReview` is `true`.

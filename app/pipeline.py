@@ -12,7 +12,7 @@ import traceback
 
 from . import acceptance, arabic_fix, config, metrics, passport_viz, quality, timing
 from .uploads import enlarge_small, shrink_for_ocr
-from .countries import is_arab_state
+from .countries import is_arab_state, iso_alpha3
 from .textutil import has_arabic
 from .engines import EngineUnavailable, get_engine_by_name
 from .engines.base import Engine, EngineOutput
@@ -253,6 +253,18 @@ def _fill_from_second_reader(result: dict, images: list[bytes], engine_name: str
     return result
 
 
+def _add_iso_codes(result: dict) -> None:
+    """issuingStateIso and nationalityIso: the ISO 3166-1 alpha-3 code beside the code as printed, which follows ICAO Doc 9303
+    (a German passport prints D, the ISO code is DEU). Empty where no ISO country exists (UNO, XXA) or nothing was read."""
+    doc = result.get("document")
+    if not isinstance(doc, dict):
+        return
+    if "issuingState" in doc:
+        doc["issuingStateIso"] = iso_alpha3(doc.get("issuingState", ""))
+    if "nationality" in doc or "nationalityCode" in doc:
+        doc["nationalityIso"] = iso_alpha3(doc.get("nationalityCode") or doc.get("nationality") or "")
+
+
 def _issue_date_in_document(result: dict) -> None:
     """Every document's answer carries issueDate beside expiryDate. A passport or visa has none in its MRZ: it is the date
     printed on the page (printed.fields.issueDate, with its confidence there); a card has it among its own fields. "" when
@@ -283,6 +295,7 @@ def run(images: list[bytes], hint: str | None, applicant: Applicant, engine: Eng
         return _fail(code, quality.MESSAGES[code], [code])
     if status == "done" and isinstance(result, dict):
         _issue_date_in_document(result)
+        _add_iso_codes(result)
     if status == "done" and isinstance(result, dict):
         result["timings"] = {**steps, "total": round(time.monotonic() - started, 2)}
         if config.review_everything():

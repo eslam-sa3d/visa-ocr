@@ -263,6 +263,10 @@ POST /v1/mrz/parse
               "(MRZ_ONLY_NON_ARAB). Shown to the reviewer; never used to accept a reading"],
              ["document.issuingStateNameAr, nationalityNameAr", "The country in Arabic, from the MRZ code (for example "
               "JOR gives the Arabic name of Jordan). Safe to show: it comes from the checked MRZ, not from the printed page"],
+             ["document.issuingStateIso, nationalityIso", "The ISO 3166-1 alpha-3 code beside the code as printed. The "
+              "printed code follows ICAO Doc 9303, which differs for a few holders: a German passport prints D (ISO DEU) and "
+              "the British nationality classes GBD, GBN, GBO, GBP and GBS give GBR. Empty where no ISO country exists (UNO, "
+              "XXA to XXC, RKS, EUE) or nothing was read"],
              ["flags", "Each reason the result needs attention: code, severity (error, warning, info) and an English message"],
              ["needsReview", "<b>The decision.</b> true: a person must check before the portal relies on the values"],
              ["retake", "Present when the photo should be taken again: reasons, message, and messages.en / messages.ar for the "
