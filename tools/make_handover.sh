@@ -39,7 +39,7 @@ mkdir -p "$PKG/release" "$PKG/docs" "$PKG/test-data"
    mkdir -p "$PKG/release/$(dirname "$f")"; cp -p "$f" "$PKG/release/$f"; done)
 # the PDFs carry the version in their name; one built for another version stops the package
 for n in Integration-Guide Architecture-Document API-Reference Test-Guide Passport-Test-Data; do
-  f="docs/TrueZone-$n-v$VERSION.pdf"
+  f="docs/v$VERSION/TrueZone-$n-v$VERSION.pdf"
   [ -f "$f" ] || { echo "ERROR: $f is missing: rebuild the documents for $VERSION (tools/docs_build/README.txt)" >&2; exit 1; }
   cp "$f" "$PKG/docs/"
 done
