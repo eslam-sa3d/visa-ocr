@@ -83,3 +83,10 @@ def test_the_result_carries_iso_codes_beside_the_printed_ones():
     card = {"document": {"nationality": "هندي", "nationalityCode": "IND"}}
     _add_iso_codes(card)
     assert card["document"]["nationalityIso"] == "IND" and "issuingStateIso" not in card["document"]
+
+
+def test_mrz_parse_returns_iso_codes():
+    from app.pipeline import analyse_mrz
+    doc = analyse_mrz(["P<D<<MUSTERMANN<<ERIKA<<<<<<<<<<<<<<<<<<<<<<",
+                       "C01X00T478D<<6408125F2702283<<<<<<<<<<<<<<<4"])["document"]
+    assert (doc["nationality"], doc["nationalityIso"], doc["issuingStateIso"]) == ("D", "DEU", "DEU")
