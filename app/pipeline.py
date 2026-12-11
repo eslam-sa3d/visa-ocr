@@ -431,11 +431,29 @@ def _merge_small_and_enlarged(small: list[str], big: list[str]) -> tuple[list[st
     return lines, base_big
 
 
+def _number_unsure(job: _Job, lines: list[str] | None, confidence: float | None) -> bool:
+    """True when the review would send this reading's document number to a person for characters the check digit cannot
+    tell apart (1/L, 6/G: review.py, document_number_ambiguous_characters) and nothing yet settles it: the MRZ confidence is
+    below MIN_CONFIDENCE_UNPROTECTED and the applicant's form gives another number (or none)."""
+    if not lines:
+        return False
+    try:
+        from .mrz import parse_mrz
+        number = re.sub(r"[^A-Z0-9]", "", (parse_mrz(list(lines)).document_number or "").upper())
+    except Exception:  # noqa: BLE001 - an unparsable reading is not this check's business
+        return False
+    form = re.sub(r"[^A-Z0-9]", "", (getattr(job.applicant, "document_number", "") or "").upper())
+    confident = confidence is not None and confidence >= config.min_confidence_unprotected()
+    return bool(re.search(r"[1L6G]", number)) and not confident and form != number
+
+
 def _read_enlarged_too(job: _Job, engine: Engine, output: EngineOutput) -> EngineOutput:
     """A small page's MRZ is read a second time enlarged, and the two readings are put together (_merge_small_and_enlarged).
-    Only the MRZ strip of the enlarged page is read (PaddleOCR's strip reader, about a second): reading the whole enlarged
-    page again took up to 15 s on a worn photo and pushed answers past the deadline. Without PaddleOCR, or with too little
-    time left (ENLARGED_READ_SECONDS), the first reading stands."""
+    Normally only the MRZ strip of the enlarged page is read (PaddleOCR's strip reader, about a second): reading the whole
+    enlarged page took up to 15 s on a worn photo and pushed answers past the deadline. The whole enlarged page is read only
+    when the document number is still unsure after that (_number_unsure: its printed copy and a second reader can settle it)
+    and at least FULL_ENLARGED_READ_SECONDS are left. Without PaddleOCR, or with less than ENLARGED_READ_SECONDS left, the
+    first reading stands."""
     if config.time_left() < config.enlarged_read_seconds():
         with timing.step("enlargedSkipped"):
             return output
@@ -448,15 +466,33 @@ def _read_enlarged_too(job: _Job, engine: Engine, output: EngineOutput) -> Engin
             paddle = get_engine_by_name(PaddleOcrEngine.name)
             big_lines, _ = paddle.mrz_strip(big_images)
         except Exception:  # noqa: BLE001 - the first reading stands
+            big_lines = None
+    if big_lines:
+        if output.mrz_lines:
+            output.mrz_lines, _ = _merge_small_and_enlarged(output.mrz_lines, big_lines)
+        else:
+            output.mrz_lines = big_lines
+    if not _number_unsure(job, output.mrz_lines, output.mrz_confidence):
+        return output
+    if config.time_left() < config.full_enlarged_read_seconds():
+        with timing.step("enlargedPageSkipped"):
             return output
-    if not big_lines:
+    with timing.step("readersEnlargedPage"):
+        try:
+            big = engine.extract(big_images, CARD_TEXT if job.card_only else job.hint)
+        except Exception:  # noqa: BLE001 - the reading so far stands
+            return output
+    if not big.mrz_lines:
         return output
     if not output.mrz_lines:
-        output.mrz_lines = big_lines
-        return output
-    lines, _ = _merge_small_and_enlarged(output.mrz_lines, big_lines)
-    output.mrz_lines = lines
-    return output
+        job.images = big_images
+        return big
+    lines, base_big = _merge_small_and_enlarged(output.mrz_lines, big.mrz_lines)
+    chosen = big if base_big else output
+    if base_big:
+        job.images = big_images
+    chosen.mrz_lines = lines
+    return chosen
 
 
 def _read_page(job: _Job, engine: Engine) -> None:

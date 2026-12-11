@@ -206,3 +206,59 @@ def test_small_page_is_not_read_again_when_time_is_short(monkeypatch):
     job = pipeline._Job(images=[b"x"], hint=None, applicant=None)
     out = object()
     assert pipeline._read_enlarged_too(job, Eng(), out) is out and not calls
+
+
+def _small_page_job(monkeypatch, strip_lines, time_left=20.0, number_on_form=""):
+    from app import config, pipeline, engines
+    from app.review import Applicant
+    monkeypatch.setattr(config, "time_left", lambda: time_left)
+    monkeypatch.setattr(pipeline, "enlarge_small", lambda b: b + b"-big")
+
+    class Paddle:
+        def mrz_strip(self, images):
+            return strip_lines, 0.9
+    monkeypatch.setattr(engines, "get_engine_by_name", lambda name: Paddle())
+    return pipeline._Job(images=[b"x"], hint=None, applicant=Applicant(document_number=number_on_form))
+
+
+class _Out:
+    def __init__(self, lines, confidence=0.5):
+        self.mrz_lines, self.mrz_confidence = lines, confidence
+
+
+_SURE = ["P<FRAHERZI<<MEHDI<<<<<<<<<<<<<<<<<<<<<<<<<<<", "22EK000635FRA9108275M3208025<<<<<<<<<<<<<<04"]
+_UNSURE = ["P<D<<MUSTERMANN<<ERIKA<<<<<<<<<<<<<<<<<<<<<<", "C01X00T478D<<6408125F2702283<<<<<<<<<<<<<<<4"]
+
+
+class _Engine:
+    def __init__(self, lines):
+        self.calls, self.lines = [], lines
+
+    def extract(self, images, hint):
+        self.calls.append(images)
+        return _Out(self.lines, 0.99)
+
+
+def test_enlarged_page_is_not_read_whole_when_the_number_is_sure(monkeypatch):
+    from app import pipeline
+    job = _small_page_job(monkeypatch, _SURE)
+    eng = _Engine(_SURE)
+    out = pipeline._read_enlarged_too(job, eng, _Out(list(_SURE), 0.99))   # read with confidence
+    assert not eng.calls and out.mrz_lines == _SURE
+
+
+def test_enlarged_page_is_read_whole_when_the_number_is_unsure(monkeypatch):
+    from app import pipeline
+    job = _small_page_job(monkeypatch, _UNSURE)
+    eng = _Engine(_UNSURE)
+    out = pipeline._read_enlarged_too(job, eng, _Out(list(_UNSURE)))
+    assert eng.calls == [[b"x-big"]] and out.mrz_confidence == 0.99 and job.images == [b"x-big"]
+
+
+def test_unsure_number_is_not_read_whole_without_time_or_when_the_form_gives_it(monkeypatch):
+    from app import pipeline
+    for kw in ({"time_left": 10.0}, {"number_on_form": "C01X00T47"}):
+        job = _small_page_job(monkeypatch, _UNSURE, **kw)
+        eng = _Engine(_UNSURE)
+        pipeline._read_enlarged_too(job, eng, _Out(list(_UNSURE)))
+        assert not eng.calls, kw

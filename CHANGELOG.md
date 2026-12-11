@@ -11,7 +11,9 @@ changes only with a breaking API change.
   to read (`mrz_not_found`).
 - A small page's second, enlarged reading reads only the MRZ strip (about 1.5 s), and only when at least
   `ENLARGED_READ_SECONDS` (default 8) are left. Reading the whole enlarged page took up to 15 s on a worn photo and pushed
-  answers close to the 20 s deadline (`timed_out`).
+  answers close to the 20 s deadline (`timed_out`). The whole enlarged page is still read when the document number is
+  unsure after the strip (1/L or 6/G, low confidence, not on the form) and at least `FULL_ENLARGED_READ_SECONDS` (default
+  14) are left, so those passports keep being accepted without a person (225 test passports: 94%, as in 2.2.1).
 
 ## 2.2.1 (10 December 2026)
 
