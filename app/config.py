@@ -131,6 +131,13 @@ def enlarged_read_seconds() -> float:
     return max(0.0, _float("ENLARGED_READ_SECONDS", 8.0))
 
 
+def full_enlarged_read_seconds() -> float:
+    """A small page whose document number is still unsure after the enlarged MRZ strip is read is read again whole, enlarged,
+    only when at least this many seconds are left (FULL_ENLARGED_READ_SECONDS, default 14: that reading can take 10 s on a
+    worn photo, plus the steps after it)."""
+    return max(0.0, _float("FULL_ENLARGED_READ_SECONDS", 14.0))
+
+
 def page_read_seconds() -> float:
     """How long reading the whole page takes when the MRZ strip did not settle it (PAGE_READ_SECONDS, default 6: the quick
     look and PaddleOCR's page read on a 4 to 15 core server). A strip reading whose check digits all pass but which breaks
