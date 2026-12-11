@@ -11,7 +11,7 @@ import time
 import traceback
 
 from . import acceptance, arabic_fix, config, metrics, passport_viz, quality, timing
-from .uploads import enlarge_small, shrink_for_ocr
+from .uploads import crop_blank_margins, enlarge_small, shrink_for_ocr
 from .countries import is_arab_state, iso_alpha3
 from .textutil import has_arabic
 from .engines import EngineUnavailable, get_engine_by_name
@@ -378,7 +378,7 @@ def _read(images: list[bytes], hint: str | None, applicant: Applicant, engine: E
     or leaves the job for the next one."""
     job = _Job(images=images, hint=hint, applicant=applicant)
     _set_endpoint_mode(job)
-    job.images = [shrink_for_ocr(b) for b in job.images]     # no cost when the API already did it
+    job.images = [shrink_for_ocr(crop_blank_margins(b)) for b in job.images]     # a scanned A4 page: the document only
     # A photo that is plainly unusable (black, blank, badly blurred, tiny) is turned back at once with what to do about
     # it. Reading it would only take longer to reach the same answer.
     with timing.step("clarityCheck"):
@@ -432,27 +432,31 @@ def _merge_small_and_enlarged(small: list[str], big: list[str]) -> tuple[list[st
 
 
 def _read_enlarged_too(job: _Job, engine: Engine, output: EngineOutput) -> EngineOutput:
-    """A small page is read a second time enlarged, and the two MRZ readings are put together (_merge_small_and_enlarged).
-    The page whose reading is kept becomes the job's page, so that boxes and crops match it."""
+    """A small page's MRZ is read a second time enlarged, and the two readings are put together (_merge_small_and_enlarged).
+    Only the MRZ strip of the enlarged page is read (PaddleOCR's strip reader, about a second): reading the whole enlarged
+    page again took up to 15 s on a worn photo and pushed answers past the deadline. Without PaddleOCR, or with too little
+    time left (ENLARGED_READ_SECONDS), the first reading stands."""
+    if config.time_left() < config.enlarged_read_seconds():
+        with timing.step("enlargedSkipped"):
+            return output
     big_images = [enlarge_small(b) for b in job.images]
     if big_images == job.images:
         return output
     with timing.step("readersEnlarged"):
         try:
-            big = engine.extract(big_images, CARD_TEXT if job.card_only else job.hint)
+            from .engines import PaddleOcrEngine, get_engine_by_name
+            paddle = get_engine_by_name(PaddleOcrEngine.name)
+            big_lines, _ = paddle.mrz_strip(big_images)
         except Exception:  # noqa: BLE001 - the first reading stands
             return output
-    if not output.mrz_lines or not big.mrz_lines:
-        if big.mrz_lines:
-            job.images = big_images
-            return big
+    if not big_lines:
         return output
-    lines, base_big = _merge_small_and_enlarged(output.mrz_lines, big.mrz_lines)
-    chosen = big if base_big else output
-    if base_big:
-        job.images = big_images
-    chosen.mrz_lines = lines
-    return chosen
+    if not output.mrz_lines:
+        output.mrz_lines = big_lines
+        return output
+    lines, _ = _merge_small_and_enlarged(output.mrz_lines, big_lines)
+    output.mrz_lines = lines
+    return output
 
 
 def _read_page(job: _Job, engine: Engine) -> None:

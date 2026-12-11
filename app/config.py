@@ -124,6 +124,13 @@ def extract_wait_seconds() -> float:
     return min(110.0, max(2.0, _float("EXTRACT_WAIT_SECONDS", response_deadline_seconds())))
 
 
+def enlarged_read_seconds() -> float:
+    """A small page is read a second time enlarged only when at least this many seconds are left before the answer is due
+    (ENLARGED_READ_SECONDS, default 8: the enlarged reading and the steps after it). With less, the first reading stands, so
+    a busy server answers in time instead of timing out."""
+    return max(0.0, _float("ENLARGED_READ_SECONDS", 8.0))
+
+
 def page_read_seconds() -> float:
     """How long reading the whole page takes when the MRZ strip did not settle it (PAGE_READ_SECONDS, default 6: the quick
     look and PaddleOCR's page read on a 4 to 15 core server). A strip reading whose check digits all pass but which breaks

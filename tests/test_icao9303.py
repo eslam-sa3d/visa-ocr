@@ -192,3 +192,17 @@ def test_printed_values_keep_the_english_and_drop_dates():
     assert _latin_part("22 TPA/MAY 23") is None
     assert _latin_part("ХЕРСОНСЬКА ОБЛ./UKR") == "UKR"
     assert _latin_part("08/02/1992 GIZA") == "GIZA"
+
+
+def test_small_page_is_not_read_again_when_time_is_short(monkeypatch):
+    from app import config, pipeline
+    calls = []
+
+    class Eng:
+        def extract(self, images, hint):
+            calls.append(1)
+            raise AssertionError("should not read again")
+    monkeypatch.setattr(config, "time_left", lambda: 3.0)
+    job = pipeline._Job(images=[b"x"], hint=None, applicant=None)
+    out = object()
+    assert pipeline._read_enlarged_too(job, Eng(), out) is out and not calls

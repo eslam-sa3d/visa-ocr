@@ -119,7 +119,7 @@ def measure(raw: bytes) -> Quality:
     except Exception:  # noqa: BLE001 - not this module's failure to report
         return Quality()
     q = Quality(width=width, height=height)
-    grey = np.asarray(img, dtype=np.uint8)
+    grey = _content(np.asarray(img, dtype=np.uint8), np)
     q.sharpness = float(cv2.Laplacian(grey, cv2.CV_64F).var())
     q.brightness = float(grey.mean())
     q.contrast = float(grey.std())
@@ -147,6 +147,20 @@ def measure(raw: bytes) -> Quality:
     elif q.contrast < t["contrast_doubt"]:
         q.doubts.append("low_contrast")
     return q
+
+
+def _content(grey, np):
+    """The part of the page that holds the document. A scanned A4 page or a PDF with the passport in one corner is mostly
+    blank paper: measured whole, it looks washed out and without contrast and is refused, though the passport on it reads
+    well. The blank margins are cut off (rows and columns with almost no ink); a photo filled by the document is unchanged."""
+    ink = grey < 200
+    rows, cols = np.flatnonzero(ink.mean(axis=1) > 0.01), np.flatnonzero(ink.mean(axis=0) > 0.01)
+    if rows.size < 20 or cols.size < 20:
+        return grey
+    top, bottom, left, right = rows[0], rows[-1] + 1, cols[0], cols[-1] + 1
+    if (bottom - top) * (right - left) > 0.8 * grey.size:
+        return grey
+    return grey[top:bottom, left:right]
 
 
 def _glare(grey, cv2, np) -> float:
