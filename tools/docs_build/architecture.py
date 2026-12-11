@@ -8,7 +8,7 @@ from common import build
 DIA = sys.argv[2] if len(sys.argv) > 2 else "dia"
 BUILD = sys.argv[3] if len(sys.argv) > 3 else "dev"
 OFF = json.load(open(sys.argv[4], encoding="utf-8")) if len(sys.argv) > 4 and os.path.exists(sys.argv[4]) else {}
-DATE = "8 December 2026"
+DATE = "11 December 2026"
 C = "<font face='Courier'>%s</font>"
 
 
@@ -16,7 +16,7 @@ def fill(b):
     b.cover("Architecture Document",
             "Components, data flow, security, deployment, models and training, ICAO 9303 conformance and readiness of the "
             "offline travel-document reader",
-            [["Document", "TrueZone Architecture Document"], ["Version", "2.2.1"], ["Product version", "TrueZone 2.2.1"],
+            [["Document", "TrueZone Architecture Document"], ["Version", "2.2.2"], ["Product version", "TrueZone 2.2.2"],
              ["Owner", "TrueZone"],
              ["Audience", "Solution and security architects, platform team, operations, auditors"],
              ["Companion documents", "TrueZone Integration Guide 1.0; docs/ in the repository (each section names its source)"]])

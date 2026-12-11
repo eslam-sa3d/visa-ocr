@@ -5,13 +5,13 @@ from common import build
 
 DIA = sys.argv[2] if len(sys.argv) > 2 else "dia"
 BUILD = sys.argv[3] if len(sys.argv) > 3 else "dev"
-DATE = "8 December 2026"
+DATE = "11 December 2026"
 
 
 def fill(b):
     b.cover("Integration Guide",
             "How a portal backend sends travel documents and photos to TrueZone, reads the results and acts on them",
-            [["Document", "TrueZone Integration Guide"], ["Version", "2.2.1"], ["Product version", "TrueZone 2.2.1"],
+            [["Document", "TrueZone Integration Guide"], ["Version", "2.2.2"], ["Product version", "TrueZone 2.2.2"],
              ["Owner", "TrueZone"],
              ["Audience", "Portal backend developers, integration testers, solution architects"],
              ["Companion documents", "TrueZone API Reference; TrueZone Architecture Document 1.0; docs/openapi.json; docs/TrueZone-API.html"]])
