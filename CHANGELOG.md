@@ -4,6 +4,15 @@ TrueZone (technical name visa-ocr). Versions follow docs/VERSIONING.md: MAJOR.MI
 tag `v<version>` on the commit it was built from, and an image `visa-ocr:<version>-<commit>`. The API path version (`/v1`)
 changes only with a breaking API change.
 
+## Unreleased
+
+- A passport scanned on an A4 page, or a PDF with the passport in one corner, is cut down to the document before it is
+  checked and read. Before, the blank paper made it look washed out (`image_unclear`, too_bright) or left the MRZ too small
+  to read (`mrz_not_found`).
+- A small page's second, enlarged reading reads only the MRZ strip (about 1.5 s), and only when at least
+  `ENLARGED_READ_SECONDS` (default 8) are left. Reading the whole enlarged page took up to 15 s on a worn photo and pushed
+  answers close to the 20 s deadline (`timed_out`).
+
 ## 2.2.1 (10 December 2026)
 
 ISO country codes beside the printed ones.

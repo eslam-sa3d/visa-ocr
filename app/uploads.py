@@ -187,6 +187,38 @@ def enlarge_small(data: bytes, below: int = 1300, to: int = 1800) -> bytes:
         return data
 
 
+def crop_blank_margins(data: bytes) -> bytes:
+    """A page that is mostly blank paper around the document (a passport scanned on an A4 page, or a PDF with the passport in
+    one corner), cut down to the document with a small border. Shrunk to the working size whole, the passport on such a page
+    keeps too few pixels for its MRZ to be read. A photo filled by the document, or anything that cannot be decoded, is
+    returned unchanged, byte for byte."""
+    try:
+        import numpy as np
+        from PIL import Image, ImageOps  # noqa: WPS433
+        with Image.open(io.BytesIO(data)) as img:
+            img = ImageOps.exif_transpose(img)
+            w, h = img.size
+            small = img.convert("L")
+            small.thumbnail((800, 800))
+            grey = np.asarray(small)
+            ink = grey < 200
+            rows, cols = np.flatnonzero(ink.mean(axis=1) > 0.01), np.flatnonzero(ink.mean(axis=0) > 0.01)
+            if rows.size < 20 or cols.size < 20:
+                return data
+            sy, sx = h / grey.shape[0], w / grey.shape[1]
+            top, bottom = rows[0] * sy, (rows[-1] + 1) * sy
+            left, right = cols[0] * sx, (cols[-1] + 1) * sx
+            if (bottom - top) * (right - left) > 0.6 * w * h:
+                return data
+            pad = 0.03 * max(bottom - top, right - left)
+            box = (max(0, round(left - pad)), max(0, round(top - pad)), min(w, round(right + pad)), min(h, round(bottom + pad)))
+            out = io.BytesIO()
+            img.convert("RGB").crop(box).save(out, "PNG", compress_level=1)
+            return out.getvalue()
+    except Exception:  # noqa: BLE001
+        return data
+
+
 def shrink_for_ocr(data: bytes) -> bytes:
     """Bring a large photo down to the working size (WORK_MAX_SIDE, longest side in pixels). A 12-megapixel phone photo takes
     several times longer to read and several times the memory, for no gain: the readers work at about 1600 to 2400 pixels.

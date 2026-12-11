@@ -163,3 +163,25 @@ def test_review_everything_sends_every_finished_result_to_a_person(client, monke
                     data={"expected_surname": "ERIKSSON", "expected_given_names": "ANNA MARIA"})
     res = r.json()["result"]
     assert res["needsReview"] is True and "review_everything" in [f["code"] for f in res["flags"]]
+
+
+def test_a_page_mostly_blank_is_cut_down_to_the_document():
+    import io
+    from PIL import Image, ImageDraw
+    from app.uploads import crop_blank_margins
+    page = Image.new("RGB", (2480, 3508), "white")
+    d = ImageDraw.Draw(page)
+    for y in range(2000, 2700, 12):                        # a "document" of text lines in one corner
+        d.text((1300, y), "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<" * 2, fill="black")
+    d.rectangle((1300, 2000, 2300, 2700), outline="black", width=4)
+    buf = io.BytesIO(); page.save(buf, "PNG")
+    out = Image.open(io.BytesIO(crop_blank_margins(buf.getvalue())))
+    assert out.size[0] < 1300 and out.size[1] < 900
+
+
+def test_a_photo_filled_by_the_document_is_unchanged():
+    import io
+    from PIL import Image
+    from app.uploads import crop_blank_margins
+    buf = io.BytesIO(); Image.effect_noise((1600, 1100), 60).convert("RGB").save(buf, "PNG")
+    assert crop_blank_margins(buf.getvalue()) == buf.getvalue()
