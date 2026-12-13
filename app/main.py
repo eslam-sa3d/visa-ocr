@@ -218,6 +218,23 @@ def _model_problems() -> list[str]:
         return list(out)
 
 
+_lang_cache: dict = {"at": 0.0, "missing": []}
+
+
+def _missing_text_langs() -> list[str]:
+    """Tesseract language packs the service reads with (TESSERACT_TEXT_LANGS, default ara+eng) that are not installed.
+    Without "ara" the Arabic text of the Saudi Iqama and the printed passport page is never read, and those documents fail as
+    mrz_not_found, so a missing pack makes the service not ready instead of failing quietly. Cached for 60 s."""
+    with _model_lock:
+        if _lang_cache["at"] and time.monotonic() - _lang_cache["at"] < 60:
+            return list(_lang_cache["missing"])
+        from .engines import tesseract_text
+        have = tesseract_text.available_langs()
+        missing = [lang for lang in config.tesseract_text_langs().split("+") if lang and lang not in have]
+        _lang_cache.update(at=time.monotonic(), missing=missing)
+        return list(missing)
+
+
 _not_ready_logged = {"text": ""}
 
 
@@ -261,6 +278,10 @@ def readyz(request: Request) -> dict:
     if engine in ("auto", "paddle-ocr"):
         for p in _model_problems():
             (warnings if engine == "auto" and p.endswith("is missing") else problems).append(p)
+    missing_langs = _missing_text_langs()
+    if missing_langs:
+        problems.append("Tesseract language data missing: " + ", ".join(missing_langs)
+                        + " (install tesseract-ocr-" + missing_langs[0] + " or set TESSDATA_PREFIX)")
     if audit.write_failed:
         problems.append("the security event log (AUDIT_LOG_FILE) cannot be written")
     from . import readers as _readers

@@ -24,7 +24,7 @@ server core, so the server is expected to be slower than these figures, not fast
 | Documents over 5 s, 1 thread | the 107 readable scenarios | 16 (15%) |
 | Peak memory, one process with every model loaded | same run | 1.93 GB |
 | Accepted without a person when the form is sent | 225 real test passports (kept outside the repo), several cores | 94% (190 of 201 with every check digit passing), median 6.3 s, max 23.0 s |
-| Unit and API tests | `python -m pytest -q` | 1,115 passed, 25 skipped |
+| Unit and API tests | `python -m pytest -q` | 1,115 passed, 25 skipped (after F-04: 1,116) |
 
 The 2.2.2 image is built for linux/amd64. On this Mac (arm64) it runs emulated, so it gives no valid timings. The
 container figures must come from the server (see F-01).
@@ -39,7 +39,7 @@ go-live; Low is a clean-up.
 | F-01 | Critical | **The 5 s limit is not met.** On one thread, 15% of the generated documents take more than 5 s (p95 8.5 s). Real passports take a median of 6.3 s even on several cores. The service's own deadline is 20 s (`RESPONSE_DEADLINE_SECONDS`). | Open | Measure p50/p95/p99 in a 1 core / 2 GB container on the target servers (`tools/load_test.py`). Then cut work per document in this order: the MRZ strip only on the passport and permit endpoints, no page-text and Arabic reading on the time-critical path, one recogniser instead of the ensemble, a quantised recogniser. Each step is measured against this baseline. | Baseline table; `scenarios/report.json` of the run |
 | F-02 | Critical | **2,000 concurrent users on 4 one-core containers cannot each get an answer within 5 s.** One container reads about one document every 4 s, so 4 containers read about 1 document a second. 2,000 users sending at once would wait in a queue for many minutes. | Open: needs a business figure | Agree the peak *arrival rate* (uploads per second), not concurrent sessions, and size the servers from it: at 4 s a document, each upload per second needs about 4 cores. The service already answers `busy` instead of timing out when the queue is full (`MAX_PENDING_JOBS`). | Throughput from the baseline latency |
 | F-03 | High | **Memory sits at the 2 GB limit.** One process with PaddleOCR, Tesseract, RapidOCR and the face models peaks at 1.93 GB, so under 2 GB a second reader process cannot run. A larger upload, or memory fragmentation over time, risks the container being killed. | Open | Load only the models the endpoint needs (the face models only for the face call), lower `PAGE_MAX_SIDE`, and measure memory growth over 1,000 requests in the 2 GB container. | `/usr/bin/time -l` on the baseline run |
-| F-04 | High | **A missing Arabic language pack fails silently.** When Tesseract lacks `ara`, Arabic reading is skipped without any warning, and every Saudi Iqama answers `mrz_not_found`. This happened on the development Mac. `/readyz` stays ready. | Open | `/readyz` and the start-up log name a missing `ara` or `eng` pack; add a test that proves it. | 8 Iqama scenarios FAIL without `ara`, PASS with it (13 Dec 2026 runs) |
+| F-04 | High | **A missing Arabic language pack fails silently.** When Tesseract lacks `ara`, Arabic reading is skipped without any warning, and every Saudi Iqama answers `mrz_not_found`. This happened on the development Mac. `/readyz` stays ready. | **Fixed** (13 Dec 2026) | `/readyz` answers 503 `not_ready` naming the missing pack (`TESSERACT_TEXT_LANGS`, default `ara+eng`), and the reason goes to the service log. Checked every 60 s. | Test `test_readyz_is_not_ready_when_a_text_language_pack_is_missing`; on this Mac, without `ara`: 503 "Tesseract language data missing: ara"; with it: 200 |
 | F-05 | High | **The scope differs from the requirement.** The service also reads card fronts, the printed page and Arabic text, while the requirement is the MRZ side only. This costs time (F-01) and widens what is processed. | Open: needs confirmation | Assumption: keep the per-family endpoints and make reading the MRZ only the rule on the passport, visa and permit endpoints. Front-side reading becomes a setting that is off by default. | `app/pipeline.py`, `app/visual_zone.py`, `app/permits.py` |
 | F-06 | High | **Accuracy is not measured against confirmed values.** The real-passport figure is an acceptance rate, not CER or per-field accuracy. No held-out set has values confirmed by a person. | Open | Freeze a golden set: generated documents now (CER, per-field accuracy, exact match, false-accept rate), and real ones once a person confirms the values (`tools/accuracy_real.py`, `labels.json`). CI fails when accuracy drops (`tools/accuracy_gate.py`). | `docs/ACCURACY_REVIEW.md` |
 | F-07 | Medium | Earlier commits on GitHub carry tool attribution lines in their messages. The unpushed commits were cleaned. | Partly fixed | Removing them from the pushed history needs a rewrite and a force-push of `main` and its tags. The owner decides. | `git log --format=%B` |
@@ -50,7 +50,7 @@ go-live; Low is a clean-up.
 
 ## Plan for the rest of the review
 
-1. Fix F-04 with a test, since it is a correctness defect.
+1. ~~Fix F-04 with a test.~~ Done.
 2. Measure F-01 and F-03 in a real 1 core / 2 GB container on the server's CPU type.
 3. Take the speed steps in F-01 one at a time. Each step is kept only if the 111 scenarios still pass and the real-passport
    acceptance rate does not drop.

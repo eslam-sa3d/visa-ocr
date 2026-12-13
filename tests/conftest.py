@@ -27,6 +27,7 @@ def _no_clarity_check(monkeypatch, request):
 def pytest_configure(config):
     config.addinivalue_line("markers", "clarity: run with the image clarity check on")
     config.addinivalue_line("markers", "fastfirst: run with the quick first look by the pair on")
+    config.addinivalue_line("markers", "real_langs: test the Tesseract language-pack check itself")
     config.addinivalue_line("markers", "mrz_only_scope: run with the default printed-field scope (Arab states only)")
 
 
@@ -62,3 +63,13 @@ def _one_reader_in_process(monkeypatch):
     machine and start reader processes of its own, which know nothing of a stand-in. Reader processes have their own test."""
     monkeypatch.setenv("READER_PROCESSES", "1")
     monkeypatch.setenv("WARM_UP", "0")
+
+
+@pytest.fixture(autouse=True)
+def _text_langs_installed(monkeypatch, request):
+    """The readiness check needs Tesseract's ara and eng packs. A development machine may lack ara, so other tests see both
+    as installed; the check itself is tested with @pytest.mark.real_langs."""
+    import app.main as main
+    main._lang_cache["at"] = 0.0
+    if "real_langs" not in request.keywords:
+        monkeypatch.setattr(main, "_missing_text_langs", lambda: [])

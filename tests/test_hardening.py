@@ -255,6 +255,7 @@ def test_decode_failure_inside_engine_is_a_specific_error(monkeypatch):
 
 def test_readyz_reports_missing_models(monkeypatch, tmp_path):
     monkeypatch.setenv("MODELS_DIR", str(tmp_path))
+    monkeypatch.setenv("FACE_COMPARE", "0")                  # the face models are not in tmp_path either: not this test
     (tmp_path / "manifest.json").write_text('{"models":[{"id":"m","task":"text_detection","lang":"any","version":"1",'
                                             '"path":"nope","arch":"x","sha256":null,"active":true}]}', encoding="utf-8")
     main._model_cache["at"] = 0.0
@@ -263,7 +264,7 @@ def test_readyz_reports_missing_models(monkeypatch, tmp_path):
     assert r.status_code == 503 and "missing" in r.json()["detail"]["message"]
     monkeypatch.setenv("OCR_ENGINE", "auto")                 # falls back to the other readers: ready, with a warning
     r = TestClient(main.app).get("/readyz")
-    assert r.status_code == 200 and "missing" in r.json()["warnings"][0]
+    assert r.status_code == 200 and "missing" in r.json()["warnings"][0], r.json()
     monkeypatch.setenv("OCR_ENGINE", "ensemble")             # needs no model files at all
     assert TestClient(main.app).get("/readyz").json().get("warnings") is None
     main._model_cache["at"] = 0.0
@@ -292,3 +293,19 @@ def test_large_photo_is_reduced_before_reading_and_small_one_is_untouched(monkey
     monkeypatch.setenv("WORK_MAX_SIDE", "0")
     assert shrink_for_ocr(big.getvalue()) == big.getvalue()          # switched off
     assert shrink_for_ocr(b"not an image") == b"not an image"        # left for the normal error handling
+
+
+@pytest.mark.real_langs
+def test_readyz_is_not_ready_when_a_text_language_pack_is_missing(monkeypatch):
+    """Without Tesseract's Arabic data every Saudi Iqama failed as mrz_not_found while /readyz said ready (FINDINGS F-04)."""
+    from app.engines import tesseract_text
+    monkeypatch.setenv("FACE_COMPARE", "0")                  # only the language check decides readiness here
+    main._lang_cache["at"] = 0.0
+    monkeypatch.setattr(tesseract_text, "available_langs", lambda: {"eng", "osd"})
+    r = TestClient(main.app).get("/readyz")
+    assert r.status_code == 503 and "ara" in r.json()["detail"]["message"], r.json()
+    main._lang_cache["at"] = 0.0
+    monkeypatch.setattr(tesseract_text, "available_langs", lambda: {"ara", "eng", "osd"})
+    r = TestClient(main.app).get("/readyz")
+    assert r.status_code == 200, r.json()
+    main._lang_cache["at"] = 0.0

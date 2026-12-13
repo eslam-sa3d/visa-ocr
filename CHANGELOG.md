@@ -6,6 +6,8 @@ changes only with a breaking API change.
 
 ## Unreleased
 
+- `/readyz` answers not ready when a Tesseract language pack it reads with (`TESSERACT_TEXT_LANGS`, default `ara+eng`) is
+  missing. Before, a missing Arabic pack was skipped silently and every Saudi Iqama failed as `mrz_not_found`.
 - The personal photo check accepts good studio photos it refused: a square photo (portrait or square; landscape is still
   refused), a slight smile (now only a suggestion to retake, not a refusal), dark brown eyes without glasses (taken for
   dark glasses: `PHOTO_DARK_LENS` 0.45 to 0.35), a dark beard round closed lips (taken for an open mouth:
