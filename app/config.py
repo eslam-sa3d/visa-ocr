@@ -306,10 +306,10 @@ def photo_standard() -> str:
 
 
 # The passport standard: what each limit is when PHOTO_STANDARD=passport (a PHOTO_<NAME> setting still overrides it).
-_PASSPORT_LIMITS = {"shape_max": 0.85,       # portrait only (passport photos are 35 x 45 mm, 0.78; 4 x 6 cm, 0.67)
-                    "background_light": 200.0,   # white: mean brightness beside and above the head
+_PASSPORT_LIMITS = {"background_light": 200.0,   # portrait or square: a square photo is accepted (13 Dec 2026)   # white: mean brightness beside and above the head
                     "turn": 0.10}            # head facing the camera
-PASSPORT_REFUSE = {"head_turned", "head_up_down", "head_tilted", "eyes_closed", "not_neutral", "dark_glasses",
+# A smile only suggests a retake (13 Dec 2026): good studio photos with a slight smile were refused.
+PASSPORT_REFUSE = {"head_turned", "head_up_down", "head_tilted", "eyes_closed", "dark_glasses",
                    "face_covered", "head_covered", "eyes_not_clear"}
 
 
@@ -322,7 +322,7 @@ def photo_thresholds() -> dict:
          "sharpness": 25.0,          # fine detail in the face; lower is blurred
          "dark": 70.0, "bright": 225.0,           # mean brightness of the face, 0 to 255
          "background_light": 150.0,  # mean brightness of the background
-         "background_spread": 38.0,  # how uneven the background may be
+         "background_spread": 50.0,  # how uneven the background may be (long dark hair beside the face read 43)
          "tilt": 12.0,               # degrees the line through the eyes may slope
          # Not yet calibrated on real applicant photos: these report doubts unless their code is in PHOTO_REFUSE.
          "light_balance": 0.6,       # darker half of the face over the lighter half; lower is a shadow on one side
@@ -330,17 +330,17 @@ def photo_thresholds() -> dict:
          "turn": 0.18,               # nose tip off the middle of the eyes, sideways, as a share of the eye distance
          "nose_low": 0.42, "nose_high": 0.8,      # eyes-to-nose over eyes-to-mouth height; outside: head raised or lowered
          "eye_open": 0.3,            # contrast inside the eyes; lower on both eyes: eyes closed
-         "dark_lens": 0.45,          # eyes' brightness over the cheeks'; lower: dark glasses
+         "dark_lens": 0.35,          # eyes' brightness over the cheeks'; lower: dark glasses (dark brown eyes, no glasses, read 0.44)
          "frame_edges": 2.6,         # edges across the bridge of the nose over the forehead's; higher: a glasses frame
          "smile": 1.02,              # mouth width over the eye distance; higher: a smile
-         "mouth_open": 0.3,          # share of dark pixels between the lips; higher: an open mouth
+         "mouth_open": 0.45,         # share of dark pixels between the lips; higher: an open mouth (a dark beard round closed lips read 0.33)
          "teeth": 0.1,               # share of the mouth showing teeth (31% on a smile, 0% closed); higher: a smile
          "cover_colour": 22.0,       # colour difference between the cheeks and around the mouth; higher: covered
          # Measured on the landmarks (8 Dec 2026): a blurred face read 1, sharp faces 100 to 170; a cap left 39% of the
          # forehead as skin, bare heads and religious coverings 98 to 100%; the background beside and above the head read
          # 234 to 248 on white, 178 on grey, 85 to 90 on beige or dark walls.
          "detail_sharpness": 30.0,   # fine detail between the eyes and the mouth, at a fixed scale; lower is blurred
-         "forehead_skin": 0.6,       # share of the forehead (above the eyebrows) that is skin; lower: a cap, hat or hair
+         "forehead_skin": 0.45,      # share of the forehead (above the eyebrows) that is skin; lower: a cap, hat or hair
          "head_offset": 0.12}        # nose off the middle of the face box, as a share of its width; higher: head turned
     if photo_standard() == "passport":
         d.update(_PASSPORT_LIMITS)

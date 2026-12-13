@@ -4,6 +4,15 @@ TrueZone (technical name visa-ocr). Versions follow docs/VERSIONING.md: MAJOR.MI
 tag `v<version>` on the commit it was built from, and an image `visa-ocr:<version>-<commit>`. The API path version (`/v1`)
 changes only with a breaking API change.
 
+## Unreleased
+
+- The personal photo check accepts good studio photos it refused: a square photo (portrait or square; landscape is still
+  refused), a slight smile (now only a suggestion to retake, not a refusal), dark brown eyes without glasses (taken for
+  dark glasses: `PHOTO_DARK_LENS` 0.45 to 0.35), a dark beard round closed lips (taken for an open mouth:
+  `PHOTO_MOUTH_OPEN` 0.3 to 0.45), long dark hair beside the face (taken for an uneven background:
+  `PHOTO_BACKGROUND_SPREAD` 38 to 50) and a shemagh or ghutra worn low on the forehead (`PHOTO_FOREHEAD_SKIN` 0.6 to
+  0.45; a cap measured 0.39 is still refused).
+
 ## 2.2.2 (11 December 2026)
 
 - A passport scanned on an A4 page, or a PDF with the passport in one corner, is cut down to the document before it is

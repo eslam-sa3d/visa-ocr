@@ -26,7 +26,7 @@ from . import config
 MESSAGES = {
     "unreadable": "The photo could not be opened. Take the photo again and upload it as a JPEG or PNG.",
     "too_small": "The photo is too small. Take it again closer to the camera or at a higher quality.",
-    "wrong_shape": "The photo has the wrong shape. Use a portrait photo: taller than it is wide, showing head and shoulders.",
+    "wrong_shape": "The photo has the wrong shape. Use a portrait or square photo, not a wide one, showing head and shoulders.",
     "no_face": "No face could be found in the photo. Take a photo of your face from the front, in good light, looking at "
                "the camera.",
     "several_faces": "More than one face is in the photo. Take the photo again with only you in it.",
