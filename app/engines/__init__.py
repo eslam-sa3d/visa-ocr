@@ -149,9 +149,10 @@ def _strip_answer(images, doc_type_hint):
         missed(why)
         from .paddle_ocr import rows_saw_mrz
         no_mrz_at_all = not held and not rows_saw_mrz()
-        if config.time_left() >= config.page_read_seconds() and not (no_mrz_at_all and doc_type_hint != "passport"):
+        if config.time_left() >= config.page_read_seconds() and not (no_mrz_at_all and doc_type_hint != "passport"
+                                                                     and not config.mrz_only()):
             return None
-        if not held and doc_type_hint != "passport":
+        if not held and doc_type_hint != "passport" and not config.mrz_only():
             # no MRZ, and the page may be a card front (the documents endpoint takes cards too): its printed text is read
             # once by PaddleOCR, without the slower MRZ searches, and the pipeline reads the card from it
             try:
@@ -204,7 +205,7 @@ def _strip_answer(images, doc_type_hint):
                 pass
             return out
         return None
-    if _arab_mrz(lines) and config.arabic_printed_fields() and hasattr(paddle, "page_text"):
+    if _arab_mrz(lines) and config.arabic_printed_fields() and hasattr(paddle, "page_text") and not config.mrz_only():
         if config.time_left() < config.arabic_page_seconds():
             # the page read would end after the answer is due: the MRZ answers, and the Arabic details go to a person
             with timing.step("stripMiss.arabicPageSkipped"):

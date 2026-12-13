@@ -231,6 +231,8 @@ class SharedReader:
         def read(lang, rec):
             with timing.step("paddle.read:" + lang):
                 return list(rec.predict(crops))
+        if config.mrz_only() and "en" in self.recognisers:
+            return {"en": read("en", self.recognisers["en"])}          # the MRZ side only: Latin print
         if config.current_page_langs() or (len(self.recognisers) > 1 and "en" in self.recognisers
                                            and config.paddle_one_language()):
             return self._read_once(crops, read)
@@ -262,6 +264,9 @@ class SharedReader:
             return out
         first = read("en", self.recognisers["en"])
         out = {"en": first}
+        if config.mrz_only():
+            # the MRZ side only: the MRZ is Latin print, so the other languages' recognisers are not needed
+            return out
         if config.arabic_only_when_needed() and _mrz_of_another_state(first):
             # The MRZ is read and its state is not an Arab one: nothing on the page needs the Arabic recogniser.
             return out

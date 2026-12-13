@@ -6,6 +6,11 @@ changes only with a breaking API change.
 
 ## Unreleased
 
+- The passport, visa and residence-card endpoints read the MRZ side only (`MRZ_ONLY_ENDPOINTS`, default on): no printed
+  page fields, no Arabic page reading, no card front. A card front sent to the residence-card endpoint is asked for its MRZ
+  side. On 225 real passports, on one thread: median 6.5 s to 2.2 s, documents over 5 s 177 to 58; accepted without a person
+  when the form is sent 96% to 95%. `/v1/documents/extract` and `/v1/gcc-cards/extract` (the Saudi Iqama has no MRZ) are
+  unchanged.
 - `/readyz` answers not ready when a Tesseract language pack it reads with (`TESSERACT_TEXT_LANGS`, default `ara+eng`) is
   missing. Before, a missing Arabic pack was skipped silently and every Saudi Iqama failed as `mrz_not_found`.
 - The personal photo check accepts good studio photos it refused: a square photo (portrait or square; landscape is still

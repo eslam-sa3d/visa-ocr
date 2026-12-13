@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 
 import logging
+import contextlib
 import re
 import time
 import traceback
@@ -290,7 +291,9 @@ def run(images: list[bytes], hint: str | None, applicant: Applicant, engine: Eng
         hint = _FAMILY_HINT[family]
     started = time.monotonic()
     budget = config.reading_budget_seconds() if due_at is None else max(0.5, due_at - time.time())
-    with timing.collect() as steps, config.answer_by(budget):
+    mrz_side = config.mrz_only_endpoints() and (hint == PASSPORT_MRZ or family in _MRZ_SIDE_FAMILIES)
+    with timing.collect() as steps, config.answer_by(budget), \
+            (config.mrz_only_reading() if mrz_side else contextlib.nullcontext()):
         status, result = _run(images, hint, applicant, engine)
     if family and status == "done" and isinstance(result, dict) and not family_accepts(family, result.get("document") or {}):
         code = {VISA_STICKER: "not_a_visa", WESTERN_CARD: "not_a_western_card", GCC_CARD: "not_a_gcc_card"}[family]
@@ -323,6 +326,9 @@ _WESTERN = SCHENGEN | {"GBR", "USA"}
 _WESTERN_CARD_KINDS = {"us_permanent_resident_card", "uk_residence_permit", "eu_residence_permit"}
 _GCC_CARD_KINDS = {"iqama", "gcc_id", "uae_emirates_id", "kuwait_civil_id", "qatar_id", "bahrain_cpr", "oman_resident_card"}
 _FAMILY_HINT = {VISA_STICKER: None, WESTERN_CARD: None, GCC_CARD: "gcc_id"}
+# Endpoints that take the MRZ side only (config.mrz_only_endpoints); the passport endpoint (PASSPORT_MRZ) too. The Gulf
+# card endpoint is not one: the Saudi Iqama has no MRZ.
+_MRZ_SIDE_FAMILIES = {VISA_STICKER, WESTERN_CARD}
 
 
 def family_accepts(family: str, document: dict) -> bool:
@@ -530,7 +536,7 @@ def _turn_back_what_is_no_reading(job: _Job) -> Outcome | None:
     if output.mrz_lines and (seen_two or text_lines and second_mrz([str(l.get("text", "")) for l in text_lines], output.mrz_lines)):
         # Two documents in one photo: which one the applicant means cannot be known, and the wrong one could be read.
         return _fail("multiple_documents", quality.MESSAGES["multiple_documents"], ["multiple_documents"])
-    if job.passport_only and not output.mrz_lines:
+    if (job.passport_only or config.mrz_only()) and not output.mrz_lines:
         return _no_mrz(job)
     return None
 
@@ -677,6 +683,10 @@ def _read_printed_fields(job: _Job, result: dict) -> None:
     """Issue date, place of issue, Arabic name, visa type and the other fields printed outside the MRZ (app/passport_viz.py).
     They never accept a document; a required one that is missing sends it to review."""
     if not config.printed_fields_enabled():
+        return
+    if config.mrz_only():
+        # the MRZ side only (MRZ_ONLY_ENDPOINTS): the printed page is not read
+        result["printed"] = {"status": "not_read", "fields": {}, "confidence": {}, "scope": "mrz_only"}
         return
     lines = job.text_lines
     doc = result.get("document") or {}

@@ -442,6 +442,28 @@ def limited_read(seconds: float):
 
 
 _strip_only: contextvars.ContextVar[bool] = contextvars.ContextVar("strip_only", default=False)
+_mrz_only: contextvars.ContextVar[bool] = contextvars.ContextVar("mrz_only", default=False)
+
+
+def mrz_only_endpoints() -> bool:
+    """The passport, visa and residence-card endpoints read the MRZ side only (MRZ_ONLY_ENDPOINTS, default on): no printed
+    page fields, no Arabic page reading, and no card front. A page with no MRZ is answered mrz_not_found with the retake
+    advice. 0: these endpoints read the printed page too, as before 13 Dec 2026."""
+    return _flag("MRZ_ONLY_ENDPOINTS", True)
+
+
+@contextlib.contextmanager
+def mrz_only_reading():
+    """Inside this block only the MRZ is read (see mrz_only_endpoints)."""
+    token = _mrz_only.set(True)
+    try:
+        yield
+    finally:
+        _mrz_only.reset(token)
+
+
+def mrz_only() -> bool:
+    return _mrz_only.get()
 
 
 @contextlib.contextmanager
