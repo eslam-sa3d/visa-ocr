@@ -253,6 +253,14 @@ def _passport_checks(rgb, grey, f, t: dict, measures: dict, issues: list[str], d
         skin = np.concatenate([c.reshape(-1, 3) for c in cheeks]).astype(np.float32).mean(axis=0)
         fpx = forehead.reshape(-1, 3).astype(np.float32)
         share = float((np.hypot(fpx[:, 1] - skin[1], fpx[:, 2] - skin[2]) < 12).mean())
+        # A shemagh, ghutra or hijab can sit on the top of the forehead and leave it bare from just above the eyebrows; a
+        # cap's brim comes down over that too. The forehead counts as uncovered when either band is skin.
+        low = _patch(ycc, ex, ey - 0.45 * d, 0.35 * d, 0.12 * d)
+        if low is not None:
+            lpx = low.reshape(-1, 3).astype(np.float32)
+            low_share = float((np.hypot(lpx[:, 1] - skin[1], lpx[:, 2] - skin[2]) < 12).mean())
+            measures["lowerForeheadSkin"] = round(low_share, 2)
+            share = max(share, low_share)
         measures["foreheadSkin"] = round(share, 2)
         if share < t["forehead_skin"]:
             doubts.append("head_covered")

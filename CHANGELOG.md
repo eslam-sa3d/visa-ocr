@@ -10,8 +10,9 @@ changes only with a breaking API change.
   refused), a slight smile (now only a suggestion to retake, not a refusal), dark brown eyes without glasses (taken for
   dark glasses: `PHOTO_DARK_LENS` 0.45 to 0.35), a dark beard round closed lips (taken for an open mouth:
   `PHOTO_MOUTH_OPEN` 0.3 to 0.45), long dark hair beside the face (taken for an uneven background:
-  `PHOTO_BACKGROUND_SPREAD` 38 to 50) and a shemagh or ghutra worn low on the forehead (`PHOTO_FOREHEAD_SKIN` 0.6 to
-  0.45; a cap measured 0.39 is still refused).
+  `PHOTO_BACKGROUND_SPREAD` 38 to 50) and a shemagh or ghutra on the top of the forehead (the forehead now counts as
+  uncovered when the band just above the eyebrows is skin, `lowerForeheadSkin`; a cap's brim covers that band too and is
+  still refused).
 
 ## 2.2.2 (11 December 2026)
 

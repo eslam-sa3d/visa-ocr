@@ -340,7 +340,7 @@ def photo_thresholds() -> dict:
          # forehead as skin, bare heads and religious coverings 98 to 100%; the background beside and above the head read
          # 234 to 248 on white, 178 on grey, 85 to 90 on beige or dark walls.
          "detail_sharpness": 30.0,   # fine detail between the eyes and the mouth, at a fixed scale; lower is blurred
-         "forehead_skin": 0.45,      # share of the forehead (above the eyebrows) that is skin; lower: a cap, hat or hair
+         "forehead_skin": 0.6,       # share of the forehead (above the eyebrows) that is skin; lower: a cap, hat or hair
          "head_offset": 0.12}        # nose off the middle of the face box, as a share of its width; higher: head turned
     if photo_standard() == "passport":
         d.update(_PASSPORT_LIMITS)
