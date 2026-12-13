@@ -13,6 +13,9 @@ changes only with a breaking API change.
   `PHOTO_BACKGROUND_SPREAD` 38 to 50) and a shemagh or ghutra on the top of the forehead (the forehead now counts as
   uncovered when the band just above the eyebrows is skin, `lowerForeheadSkin`; a cap's brim covers that band too and is
   still refused).
+- A head turned slightly to the side is now refused: `PHOTO_TURN` 0.10 to 0.045 and `PHOTO_HEAD_OFFSET` 0.12 to 0.09
+  in the passport standard, set from 11 turned-head photos (10 now refused for the turn, 4 before) and 5 good photos
+  (all still accepted).
 
 ## 2.2.2 (11 December 2026)
 

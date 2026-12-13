@@ -307,7 +307,9 @@ def photo_standard() -> str:
 
 # The passport standard: what each limit is when PHOTO_STANDARD=passport (a PHOTO_<NAME> setting still overrides it).
 _PASSPORT_LIMITS = {"background_light": 200.0,   # portrait or square: a square photo is accepted (13 Dec 2026)   # white: mean brightness beside and above the head
-                    "turn": 0.10}            # head facing the camera
+                    # head facing the camera. Set on 13 Dec 2026 from 11 turned-head and 5 good photos: good photos read
+                    # up to 0.032 (turn) and 0.074 (offset); slightly turned heads 0.05 to 0.06 and 0.09 to 0.11.
+                    "turn": 0.045, "head_offset": 0.09}
 # A smile only suggests a retake (13 Dec 2026): good studio photos with a slight smile were refused.
 PASSPORT_REFUSE = {"head_turned", "head_up_down", "head_tilted", "eyes_closed", "dark_glasses",
                    "face_covered", "head_covered", "eyes_not_clear"}
