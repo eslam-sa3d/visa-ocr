@@ -16,6 +16,9 @@ changes only with a breaking API change.
 - A head turned slightly to the side is now refused: `PHOTO_TURN` 0.10 to 0.045 and `PHOTO_HEAD_OFFSET` 0.12 to 0.09
   in the passport standard, set from 11 turned-head photos (10 now refused for the turn, 4 before) and 5 good photos
   (all still accepted).
+- GCC national dress passes the photo check: a ghutra, shemagh (with or without agal), kumma or hijab is accepted when
+  the face shows from just above the eyebrows; the retake message names it in English and Arabic. A face too small to
+  measure (a full-body photo) is refused as too small only, not also as wearing a cap.
 
 ## 2.2.2 (11 December 2026)
 

@@ -51,7 +51,8 @@ MESSAGES = {
     "eyes_closed": "Your eyes look closed. Open your eyes, look straight at the camera, and take the photo again.",
     "not_neutral": "Keep a neutral expression: mouth closed and no smile. Take the photo again.",
     "head_covered": "A cap, hat or hair covers your forehead. Take off the cap or hat and keep your forehead uncovered; a "
-                    "religious head covering is allowed when your whole face shows.",
+                    "religious head covering or national dress (ghutra, shemagh, kumma, hijab) is allowed when your whole "
+                    "face shows.",
     "dark_glasses": "Dark glasses hide your eyes. Take off your glasses and take the photo again.",
     "glasses": "You seem to be wearing glasses. Take off your glasses and take the photo again.",
     "face_covered": "Part of your face is covered. Your whole face must show, from the top of the forehead to the chin; a "
@@ -262,7 +263,9 @@ def _passport_checks(rgb, grey, f, t: dict, measures: dict, issues: list[str], d
             measures["lowerForeheadSkin"] = round(low_share, 2)
             share = max(share, low_share)
         measures["foreheadSkin"] = round(share, 2)
-        if share < t["forehead_skin"]:
+        # A face too small to measure (a full-body photo) is refused as face_too_small; its forehead is not judged, so
+        # the applicant is not told to take off a cap or national dress they are not wearing.
+        if share < t["forehead_skin"] and "face_too_small" not in issues:
             doubts.append("head_covered")
             if "dark_glasses" in doubts:           # the brim's shadow darkens the eyes: the cap is the reason to give
                 doubts.remove("dark_glasses")

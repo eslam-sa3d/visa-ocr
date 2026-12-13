@@ -558,3 +558,15 @@ def test_load_test_sends_a_folder_in_turn_and_judges_the_targets(tmp_path):
     assert any("median 2.40s over 2s" in m for m in missed) and any("3.0% not answered ok" in m for m in missed)
     wrong = {"calls": {"ocr": {"count": 10, "outcomes": {"ok": 9, "WRONG": 1}, "median": 1, "p95": 1}}}
     assert any("wrong answer" in m for m in load_test.judge(wrong, None, None, 0.5))
+
+
+def test_national_dress_on_the_top_of_the_forehead_is_accepted(faces):
+    """A shemagh or ghutra covers the top of the forehead and leaves it bare above the eyebrows: accepted. A cap's brim
+    reaching the eyebrows is still refused (test_a_cap_over_the_forehead_is_refused_and_named)."""
+    def shemagh(d, img):
+        for x in range(195, 405, 10):                      # red and white check, down to just above the eyebrows
+            for y in range(120, 170, 10):
+                d.rectangle((x, y, x + 9, y + 9), fill=(200, 30, 40) if (x + y) // 10 % 2 else (245, 245, 245))
+    v = photo.check(_with(_portrait(), shemagh))
+    assert "head_covered" not in v["issues"] and "head_covered" not in v["doubts"], v["measures"]
+    assert v["measures"]["lowerForeheadSkin"] >= 0.6, v["measures"]
