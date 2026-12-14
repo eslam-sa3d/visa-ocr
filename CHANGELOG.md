@@ -4,6 +4,11 @@ TrueZone (technical name visa-ocr). Versions follow docs/VERSIONING.md: MAJOR.MI
 tag `v<version>` on the commit it was built from, and an image `visa-ocr:<version>-<commit>`. The API path version (`/v1`)
 changes only with a breaking API change.
 
+## 2.2.4 (14 December 2026)
+
+- The release build fetches the PaddleOCR models and stops unless each matches the SHA-256 kept in `models/manifest.json`. Images up to 2.2.2 were built without them and read with the Tesseract + RapidOCR pair only.
+- Without PaddleOCR (the lite image), start-up loads the Tesseract + RapidOCR pair, so the first upload does not wait for it.
+
 ## 2.2.3 (14 December 2026)
 
 - Less memory: start-up loads PaddleOCR only (`WARM_UP_PAIR=1` for the old start-up), ONNX Runtime keeps no arena and PaddlePaddle returns memory to the system. Peak on the passport endpoint 1.93 GB to 0.92 GB.
