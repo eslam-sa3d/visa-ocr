@@ -6,6 +6,8 @@ changes only with a breaking API change.
 
 ## Unreleased
 
+- Less memory: start-up loads PaddleOCR only (`WARM_UP_PAIR=1` for the old start-up), ONNX Runtime keeps no arena and PaddlePaddle returns memory to the system. Peak on the passport endpoint 1.93 GB to 0.92 GB.
+
 - The MRZ strip read and the early page read stop when the answer is due, so a slow or loaded server answers on time (a retake, or the strip reading for review) instead of late.
 
 - A faint photo is refused only when its print is also soft; faint but sharp photos are read (golden set: 10 more documents read).

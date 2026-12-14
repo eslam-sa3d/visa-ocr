@@ -163,6 +163,31 @@ At 5 s nothing is lost and no stop was needed on a quiet machine; the stops guar
 in 6 to 12 s. The 3 s run shows them working: answers end on time and the strip's reading is kept, a retake otherwise. A
 dropped early read finishes in its thread, so on one core it can slow the next upload a little.
 
+### Step 8 (14 December 2026): memory (F-03)
+
+Measured in one reader process, one core: PaddleOCR loaded is about 0.9 GB; the Tesseract + RapidOCR pair adds about 0.7 GB
+(1.1 GB at its peak) although it answered none of the 225 passports on the passport endpoint; PaddlePaddle and ONNX Runtime
+kept the largest buffers they had ever needed, so memory between uploads stayed at 1.2 to 1.9 GB. Three changes:
+
+- Start-up loads PaddleOCR only; the pair loads on the first upload that needs it, mainly the documents endpoint
+  (`WARM_UP_PAIR=1` restores the old start-up).
+- RapidOCR's ONNX Runtime sessions keep no memory arena and plan no memory patterns.
+- PaddlePaddle uses the system allocator (`FLAGS_use_system_allocator=1`, set by default; 0 restores its pool).
+
+| | Before | After |
+|---|---|---|
+| 225 passports, passport endpoint: peak (`/usr/bin/time -l`) | 1.93 GB | 0.92 GB |
+| Passport, visa and residence-card endpoints after warm-up and 130 uploads: peak | 1.86 GB | 1.02 GB |
+| Documents endpoint, 12 passports: highest peak | 2.31 GB | 1.82 GB |
+| Documents endpoint: memory between uploads | 1.1 to 1.9 GB | 0.4 to 1.1 GB |
+| 225 passports: read / every check digit passing / accepted with form | 182 / 159 / 151 | 182 / 159 / 151 |
+| 225 passports: median / p95 / slowest, over 5 s | 1.76 / 3.09 / 4.48 s, 0 | 1.76 / 3.0 / 3.71 s, 0 |
+| Golden set | 89 of 90, gate passes | 89 of 90, gate passes |
+
+On the MRZ endpoints a 2 GB container now has room for its peak with half to spare. The documents endpoint still nears 2 GB
+on its worst page (Arabic page read and the pair together). Measured on macOS: the figures in the 2 GB Linux container, and
+memory growth over 1,000 uploads, are still to be measured there.
+
 ## Findings
 
 Severity: Critical blocks a stated requirement; High is a defect or a gap with real impact; Medium should be fixed before
@@ -172,7 +197,7 @@ go-live; Low is a clean-up.
 |---|---|---|---|---|---|
 | F-01 | Critical | **The 5 s limit is not met.** On one thread, 15% of the generated documents take more than 5 s (p95 8.5 s). Real passports take a median of 6.3 s even on several cores. The service's own deadline is 20 s (`RESPONSE_DEADLINE_SECONDS`). | Open | Measure p50/p95/p99 in a 1 core / 2 GB container on the target servers (`tools/load_test.py`). Then cut work per document in this order: the MRZ strip only on the passport and permit endpoints, no page-text and Arabic reading on the time-critical path, one recogniser instead of the ensemble, a quantised recogniser. Each step is measured against this baseline. | Baseline table; `scenarios/report.json` of the run |
 | F-02 | Critical | **2,000 concurrent users on 4 one-core containers cannot each get an answer within 5 s.** One container reads about one document every 4 s, so 4 containers read about 1 document a second. 2,000 users sending at once would wait in a queue for many minutes. | Open: needs a business figure | Agree the peak *arrival rate* (uploads per second), not concurrent sessions, and size the servers from it: at 4 s a document, each upload per second needs about 4 cores. The service already answers `busy` instead of timing out when the queue is full (`MAX_PENDING_JOBS`). | Throughput from the baseline latency |
-| F-03 | High | **Memory sits at the 2 GB limit.** One process with PaddleOCR, Tesseract, RapidOCR and the face models peaks at 1.93 GB, so under 2 GB a second reader process cannot run. A larger upload, or memory fragmentation over time, risks the container being killed. | Open | Load only the models the endpoint needs (the face models only for the face call), lower `PAGE_MAX_SIDE`, and measure memory growth over 1,000 requests in the 2 GB container. | `/usr/bin/time -l` on the baseline run |
+| F-03 | High | **Memory sits at the 2 GB limit.** One process with PaddleOCR, Tesseract, RapidOCR and the face models peaks at 1.93 GB, so under 2 GB a second reader process cannot run. A larger upload, or memory fragmentation over time, risks the container being killed. | Partly fixed (14 Dec 2026, step 8) | Done: start-up loads PaddleOCR only, no ONNX arena, PaddlePaddle on the system allocator: peak 1.93 to 0.92 GB on the passport endpoint. Open: measure in the 2 GB Linux container and over 1,000 uploads; the documents endpoint still peaks at 1.8 GB. | `/usr/bin/time -l` on the baseline run |
 | F-04 | High | **A missing Arabic language pack fails silently.** When Tesseract lacks `ara`, Arabic reading is skipped without any warning, and every Saudi Iqama answers `mrz_not_found`. This happened on the development Mac. `/readyz` stays ready. | **Fixed** (13 Dec 2026) | `/readyz` answers 503 `not_ready` naming the missing pack (`TESSERACT_TEXT_LANGS`, default `ara+eng`), and the reason goes to the service log. Checked every 60 s. | Test `test_readyz_is_not_ready_when_a_text_language_pack_is_missing`; on this Mac, without `ara`: 503 "Tesseract language data missing: ara"; with it: 200 |
 | F-05 | High (partly fixed, step 1) | **The scope differs from the requirement.** The service also reads card fronts, the printed page and Arabic text, while the requirement is the MRZ side only. This costs time (F-01) and widens what is processed. | Open: needs confirmation | Assumption: keep the per-family endpoints and make reading the MRZ only the rule on the passport, visa and permit endpoints. Front-side reading becomes a setting that is off by default. | `app/pipeline.py`, `app/visual_zone.py`, `app/permits.py` |
 | F-06 | High | **Accuracy is not measured against confirmed values.** The real-passport figure is an acceptance rate, not CER or per-field accuracy. No held-out set has values confirmed by a person. | Partly fixed (14 Dec 2026) | Done: a frozen golden set of 90 generated documents in `golden/` (5 MRZ formats x 9 image conditions x 2), each read on its own endpoint; CER, per-field accuracy, exact match and false accepts are scored (`tools/golden_gate.py`), and CI fails on any false accept or a drop from `golden/baseline.json`. Open: a real set with values confirmed by a person (`tools/accuracy_real.py`, `labels.json`), kept outside the repository. | `golden/baseline.json`, `tests/test_golden_set.py` |
