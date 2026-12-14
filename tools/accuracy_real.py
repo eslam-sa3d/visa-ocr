@@ -51,6 +51,25 @@ def same(got, want) -> bool:
     return norm(got) == norm(want)
 
 
+def edit_distance(a: str, b: str) -> int:
+    """Characters to insert, delete or change to turn a into b (Levenshtein)."""
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+
+def char_errors(got, want) -> tuple[int, int]:
+    """(character errors, characters expected) after the same normalising as same(): the parts of a character error rate."""
+    def norm(v) -> str:
+        return " ".join(str(v or "").split()).upper()
+    g, w = norm(got), norm(want)
+    return edit_distance(g, w), len(w)
+
+
 def interval(k: int, n: int, z: float = 1.96) -> list[float] | None:
     """The 95% interval of a rate k/n (Wilson score interval: sound for small groups and rates near 100%)."""
     if n <= 0:
@@ -90,7 +109,9 @@ def run(folder: Path, engine_name: str | None = None, with_form: bool = False, l
     from app.review import Applicant
     labels = json.loads((labels_file or folder / "labels.json").read_text(encoding="utf-8"))
     engine = get_engine_by_name(engine_name) if engine_name else get_engine()
-    fields = defaultdict(lambda: {"total": 0, "correct": 0})
+    import time
+    fields = defaultdict(lambda: {"total": 0, "correct": 0, "charErrors": 0, "chars": 0})
+    seconds: list[float] = []
     types = defaultdict(lambda: {"documents": 0, "correct": 0, "acceptedWithoutReview": 0})
     wrongly_accepted, unread, docs_correct, accepted = [], [], 0, 0
     states = defaultdict(lambda: {"documents": 0, "correct": 0, "accepted": 0, "acceptedCorrect": 0,
@@ -104,7 +125,9 @@ def run(folder: Path, engine_name: str | None = None, with_form: bool = False, l
         form = Applicant(surname=truth.get("surname"), given_names=truth.get("givenNames"), nationality=truth.get("nationality"),
                          document_number=truth.get("documentNumber"), name_arabic=truth.get("nameArabic"),
                          sex=truth.get("sex")) if with_form else Applicant()
+        started = time.monotonic()
         status, result = pipeline.run([(folder / name).read_bytes()], truth.get("hint"), form, engine)
+        seconds.append(time.monotonic() - started)
         kind = truth.get("type", "document")
         types[kind]["documents"] += 1
         doc = result.get("document", {}) if status == "done" else {}
@@ -123,6 +146,9 @@ def run(folder: Path, engine_name: str | None = None, with_form: bool = False, l
             ok = same(got, want)
             fields[key]["total"] += 1
             fields[key]["correct"] += ok
+            errs, chars = char_errors(got, want)
+            fields[key]["charErrors"] += errs
+            fields[key]["chars"] += chars
             all_ok = all_ok and ok
             if key not in PRINTED:
                 state["mrzFields"] += 1
@@ -143,7 +169,13 @@ def run(folder: Path, engine_name: str | None = None, with_form: bool = False, l
     return {"documents": len(labels), "documentsCorrect": docs_correct, "acceptedWithoutReview": accepted,
             "arabicFields": {"total": sum(v["total"] for v in arabic), "correct": sum(v["correct"] for v in arabic)},
             "unread": unread, "wronglyAccepted": wrongly_accepted,
-            "fields": {k: {**v, "accuracy": round(v["correct"] / v["total"], 4)} for k, v in sorted(fields.items())},
+            "fields": {k: {**v, "accuracy": round(v["correct"] / v["total"], 4),
+                           "cer": round(v["charErrors"] / v["chars"], 4) if v["chars"] else 0.0}
+                       for k, v in sorted(fields.items())},
+            "cer": round(sum(v["charErrors"] for v in fields.values()) / max(1, sum(v["chars"] for v in fields.values())), 4),
+            "seconds": {"median": round(sorted(seconds)[len(seconds) // 2], 2) if seconds else None,
+                        "p95": round(sorted(seconds)[max(0, int(0.95 * len(seconds)) - 1)], 2) if seconds else None,
+                        "max": round(max(seconds), 2) if seconds else None},
             "byType": dict(types),
             # the two numbers to hold at 99%: documents accepted without review that are right, and documents fully right
             "acceptedCorrect": _rate(accepted_correct, accepted), "documentsFullyCorrect": _rate(docs_correct, len(labels)),

@@ -1,0 +1,23 @@
+{
+ "recorded": "2026-12-14",
+ "machine": "Darwin arm64",
+ "documents": 90,
+ "documentsCorrect": 79,
+ "unread": 10,
+ "cer": 0.1146,
+ "fieldAccuracy": {
+  "birthDate": 0.8889,
+  "documentNumber": 0.8889,
+  "expiryDate": 0.8889,
+  "givenNames": 0.8778,
+  "issuingState": 0.8889,
+  "nationality": 0.8889,
+  "sex": 0.8889,
+  "surname": 0.8889
+ },
+ "allow": {
+  "documents": 2,
+  "fieldAccuracy": 0.03,
+  "cer": 0.005
+ }
+}
