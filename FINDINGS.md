@@ -86,6 +86,26 @@ photos), so a 5 s answer leaves no room for any slower search. The 4 late answer
 the parallel early page read, which no gate covers. Making the strip read stop at the deadline is the remaining part of
 F-12.
 
+### Step 4 (14 December 2026): two threads instead of one (measurement only, no code change)
+
+The same 225 passports, 5 s deadline, with `JOB_THREADS`, `OMP_NUM_THREADS`, `PADDLE_CPU_THREADS` and
+`RAPIDOCR_THREADS` set to 2 instead of 1:
+
+| | One thread | Two threads |
+|---|---|---|
+| MRZ read | 182 | 182 |
+| Every check digit passing | 159 | 159 |
+| Accepted with the applicant's form | 151 (94%) | 151 (94%) |
+| Not read (retake) | 43 | 43 |
+| Median / p95 / slowest | 1.76 / 3.09 / 4.48 s | 1.77 / 3.15 / 4.50 s |
+| Over 5 s | 0 | 0 |
+
+A second thread neither speeds up a single answer nor reads more passports. The MRZ strip read handles one small image
+at a time, so it does not use the extra thread, and the same stages fit before the deadline. A 2-core container helps
+throughput (two requests at once), not the latency or accuracy of one request. Recovering the 43 retakes within 5 s needs a
+faster MRZ strip model, not more cores. Measured on a laptop with other load; the server-side load test remains the
+figure for capacity.
+
 ## Findings
 
 Severity: Critical blocks a stated requirement; High is a defect or a gap with real impact; Medium should be fixed before
