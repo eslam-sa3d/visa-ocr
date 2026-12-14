@@ -26,6 +26,7 @@ beside what was read from it, the values editable, one click to confirm. It open
 from __future__ import annotations
 
 import argparse
+import os
 import csv
 import json
 import sys
@@ -90,7 +91,7 @@ def _read_one(path: Path, engine, form: dict | None = None) -> tuple[dict, dict]
             applicant = Applicant(surname=f.get("surname"), given_names=f.get("givenNames"), nationality=f.get("nationality"),
                                   document_number=f.get("documentNumber"), name_arabic=f.get("nameArabic"),
                                   sex=f.get("sex"))
-            status, res = pipeline.run([shrink_for_ocr(data)], None, applicant, engine)
+            status, res = pipeline.run([shrink_for_ocr(data)], os.environ.get("READ_FOLDER_HINT") or None, applicant, engine)
     except Exception as exc:  # noqa: BLE001 - one bad image must not stop the run
         status, res = "crash", {"code": type(exc).__name__}
     doc = res.get("document") or {}
@@ -279,7 +280,6 @@ draw();
 
 
 def review_page(folder: Path, out: Path) -> int:
-    import os
     with open(out / "sheet.csv", newline="", encoding="utf-8-sig") as fh:
         rows = [{k: (v or "") for k, v in r.items() if k != "confirmed"} for r in csv.DictReader(fh)]
     base = os.path.relpath(folder.resolve(), out.resolve()).replace(os.sep, "/") + "/"
@@ -295,6 +295,8 @@ def main() -> int:
     ap.add_argument("folder", type=Path)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--engine", default=None, help="engine name; default is OCR_ENGINE")
+    ap.add_argument("--endpoint", choices=["documents", "passports"], default="documents",
+                    help="read as POST /v1/documents/extract (default) or as POST /v1/passports/extract (MRZ only)")
     ap.add_argument("--minutes", type=float, default=0, help="stop after this long (0 = until finished)")
     ap.add_argument("--make-labels", action="store_true", help="turn the confirmed rows of sheet.csv into labels.json")
     ap.add_argument("--review-page", action="store_true", help="write review.html: each image beside what was read, to confirm")
@@ -302,7 +304,8 @@ def main() -> int:
                     help="send the confirmed values in this labels.json as the applicant's form (as the portal does); "
                          "only the confirmed documents are read")
     a = ap.parse_args()
-    import os
+    if a.endpoint == "passports":
+        os.environ["READ_FOLDER_HINT"] = "passport_mrz"     # pipeline.PASSPORT_MRZ: the passport endpoint's reading
     os.umask(0o077)               # results, sheet.csv and review.html hold what was read from identity documents
     a.out.mkdir(parents=True, exist_ok=True, mode=0o700)
     a.out.chmod(0o700)

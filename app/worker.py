@@ -22,7 +22,7 @@ def _run(job_id: str, images: list[bytes], hint: str | None, applicant: Applican
     if queued_at:
         waited = max(0.0, time.time() - queued_at)
         metrics.observe("visa_ocr_queue_wait_seconds", waited)
-        due_at = queued_at + config.reading_budget_seconds()
+        due_at = queued_at + config.reading_budget_for(hint)
         if (config.response_deadline_seconds() <= 30 and waited >= config.min_read_seconds()
                 and due_at - time.time() < read_seconds_needed()):
             # it waited so long that its answer is due before a reading could end: the caller is told the service is busy

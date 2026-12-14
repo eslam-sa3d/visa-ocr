@@ -154,3 +154,19 @@ def test_unclear_photo_is_refused_on_the_upload_itself(monkeypatch):
                                                        ("files", ("b.png", _page(), "image/png"))]).status_code == 200
     monkeypatch.setenv("UPLOAD_CLARITY_CHECK", "0")
     assert client.post("/v1/documents/extract", files=[("files", ("a.png", _page(blur=9), "image/png"))]).status_code == 200
+
+
+def test_a_faint_photo_with_sharp_print_is_read_not_refused():
+    """The golden set's low-contrast documents (overall contrast about 10, print still crisp) were refused before any
+    reading, though every one of them reads correctly. Faint but sharp is a doubt; faint and soft is still refused."""
+    from pathlib import Path
+    from PIL import ImageFilter
+    import io as _io
+    from PIL import Image as _Image
+    from app import quality
+    raw = (Path(__file__).resolve().parent.parent / "golden" / "images" / "td3_lowcontrast_1.jpg").read_bytes()
+    q = quality.measure(raw)
+    assert q.contrast < 12 and "low_contrast" not in q.issues and "low_contrast" in q.doubts
+    soft = _Image.open(_io.BytesIO(raw)).filter(ImageFilter.GaussianBlur(4))
+    b = _io.BytesIO(); soft.save(b, "JPEG", quality=85)
+    assert "low_contrast" in quality.measure(b.getvalue()).issues

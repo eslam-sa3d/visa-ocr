@@ -142,7 +142,8 @@ def measure(raw: bytes) -> Quality:
         q.issues.append("too_bright")
     # Glare is measured for the record but decides nothing: a white table or scanner lid looks the same as a reflection from
     # the whole image, and the glare that matters covers a few characters of the MRZ. The reading itself shows that.
-    if q.contrast < t["contrast_reject"]:
+    # A faint photo whose print still has crisp edges is read (and doubted); refused only when it is faint and soft too.
+    if q.contrast < t["contrast_reject"] and q.sharpness < t["sharpness_doubt"]:
         q.issues.append("low_contrast")
     elif q.contrast < t["contrast_doubt"]:
         q.doubts.append("low_contrast")

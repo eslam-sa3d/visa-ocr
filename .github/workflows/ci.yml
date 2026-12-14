@@ -36,6 +36,9 @@ jobs:
       - run: pip install rapidocr-onnxruntime==1.2.3
       - run: nproc && tesseract --version | head -1
       - run: python tools/accuracy_gate.py --n 2   # fails the build on any silent wrong read or a drop in accuracy
+      # the frozen golden set (golden/), read as production reads it: fails on a false accept or a drop from golden/baseline.json
+      - run: python tools/fetch_models.py
+      - run: OCR_ENGINE=auto python tools/golden_gate.py
 
   image:
     # both images (lite and the full one that ships): built, scanned for known vulnerabilities and given a bill of materials

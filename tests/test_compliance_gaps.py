@@ -104,7 +104,10 @@ def test_head_pose_and_smile_from_the_points(faces, change, code, monkeypatch):
     assert code in v["doubts"] and v["acceptable"]          # lenient: a doubt until it is in PHOTO_REFUSE
     monkeypatch.delenv("PHOTO_STANDARD")
     v = photo.check(_portrait(points=faces["points"]))
-    assert code in v["issues"] and not v["acceptable"]      # the passport standard (default) refuses it
+    if code == "not_neutral":                               # a smile only suggests a retake, in both standards
+        assert code in v["doubts"] and v["acceptable"]
+    else:
+        assert code in v["issues"] and not v["acceptable"]  # the passport standard (default) refuses it
 
 
 @pytest.mark.parametrize("kwargs,code", [
@@ -517,16 +520,17 @@ def test_a_grey_or_dark_background_is_refused_even_when_the_face_fills_the_frame
     assert "background_not_light" in v["issues"], v["measures"]
 
 
-def test_a_square_photo_is_refused_as_the_wrong_shape(faces):
+def test_a_square_photo_is_accepted_but_a_landscape_one_is_not(faces):
     img = Image.open(io.BytesIO(_portrait())).convert("RGB").crop((0, 75, 600, 675))
     buf = io.BytesIO()
     img.save(buf, format="PNG")
-    assert "wrong_shape" in photo.check(buf.getvalue())["issues"]
+    assert "wrong_shape" not in photo.check(buf.getvalue())["issues"]
 
 
-def test_a_smile_showing_teeth_is_refused(faces):
+def test_a_smile_showing_teeth_only_suggests_a_retake(faces):
     v = photo.check(_with(_portrait(), lambda d, img: d.rectangle((272, 284, 328, 296), fill=(246, 244, 238))))
-    assert "not_neutral" in v["issues"] and v["measures"]["teethShowing"] > 0.1, v["measures"]
+    assert "not_neutral" in v["doubts"] and "not_neutral" not in v["issues"], v
+    assert v["measures"]["teethShowing"] > 0.1, v["measures"]
 
 
 def test_lenient_standard_keeps_pose_and_covering_as_suggestions(faces, monkeypatch):
@@ -554,3 +558,15 @@ def test_load_test_sends_a_folder_in_turn_and_judges_the_targets(tmp_path):
     assert any("median 2.40s over 2s" in m for m in missed) and any("3.0% not answered ok" in m for m in missed)
     wrong = {"calls": {"ocr": {"count": 10, "outcomes": {"ok": 9, "WRONG": 1}, "median": 1, "p95": 1}}}
     assert any("wrong answer" in m for m in load_test.judge(wrong, None, None, 0.5))
+
+
+def test_national_dress_on_the_top_of_the_forehead_is_accepted(faces):
+    """A shemagh or ghutra covers the top of the forehead and leaves it bare above the eyebrows: accepted. A cap's brim
+    reaching the eyebrows is still refused (test_a_cap_over_the_forehead_is_refused_and_named)."""
+    def shemagh(d, img):
+        for x in range(195, 405, 10):                      # red and white check, down to just above the eyebrows
+            for y in range(120, 170, 10):
+                d.rectangle((x, y, x + 9, y + 9), fill=(200, 30, 40) if (x + y) // 10 % 2 else (245, 245, 245))
+    v = photo.check(_with(_portrait(), shemagh))
+    assert "head_covered" not in v["issues"] and "head_covered" not in v["doubts"], v["measures"]
+    assert v["measures"]["lowerForeheadSkin"] >= 0.6, v["measures"]

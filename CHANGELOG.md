@@ -4,6 +4,40 @@ TrueZone (technical name visa-ocr). Versions follow docs/VERSIONING.md: MAJOR.MI
 tag `v<version>` on the commit it was built from, and an image `visa-ocr:<version>-<commit>`. The API path version (`/v1`)
 changes only with a breaking API change.
 
+## Unreleased
+
+- Less memory: start-up loads PaddleOCR only (`WARM_UP_PAIR=1` for the old start-up), ONNX Runtime keeps no arena and PaddlePaddle returns memory to the system. Peak on the passport endpoint 1.93 GB to 0.92 GB.
+
+- The MRZ strip read and the early page read stop when the answer is due, so a slow or loaded server answers on time (a retake, or the strip reading for review) instead of late.
+
+- A faint photo is refused only when its print is also soft; faint but sharp photos are read (golden set: 10 more documents read).
+
+- A frozen golden set (`golden/`, 90 generated documents) and an accuracy gate in CI (`tools/golden_gate.py`): character error rate, per-field accuracy, exact match and false accepts, compared with a recorded baseline.
+
+- The passport, visa and residence-card endpoints answer within 5 s (`MRZ_ONLY_DEADLINE_SECONDS`, default 5): what is not read
+  by then is answered `mrz_not_found` with the retake advice, or goes to a person. Other endpoints keep
+  `RESPONSE_DEADLINE_SECONDS`. On 225 real passports, one core: slowest answer 23.2 s to 4.5 s; 13% more asked to retake.
+- The passport, visa and residence-card endpoints read the MRZ side only (`MRZ_ONLY_ENDPOINTS`, default on): no printed
+  page fields, no Arabic page reading, no card front. A card front sent to the residence-card endpoint is asked for its MRZ
+  side. On 225 real passports, on one thread: median 6.5 s to 2.2 s, documents over 5 s 177 to 58; accepted without a person
+  when the form is sent 96% to 95%. `/v1/documents/extract` and `/v1/gcc-cards/extract` (the Saudi Iqama has no MRZ) are
+  unchanged.
+- `/readyz` answers not ready when a Tesseract language pack it reads with (`TESSERACT_TEXT_LANGS`, default `ara+eng`) is
+  missing. Before, a missing Arabic pack was skipped silently and every Saudi Iqama failed as `mrz_not_found`.
+- The personal photo check accepts good studio photos it refused: a square photo (portrait or square; landscape is still
+  refused), a slight smile (now only a suggestion to retake, not a refusal), dark brown eyes without glasses (taken for
+  dark glasses: `PHOTO_DARK_LENS` 0.45 to 0.35), a dark beard round closed lips (taken for an open mouth:
+  `PHOTO_MOUTH_OPEN` 0.3 to 0.45), long dark hair beside the face (taken for an uneven background:
+  `PHOTO_BACKGROUND_SPREAD` 38 to 50) and a shemagh or ghutra on the top of the forehead (the forehead now counts as
+  uncovered when the band just above the eyebrows is skin, `lowerForeheadSkin`; a cap's brim covers that band too and is
+  still refused).
+- A head turned slightly to the side is now refused: `PHOTO_TURN` 0.10 to 0.045 and `PHOTO_HEAD_OFFSET` 0.12 to 0.09
+  in the passport standard, set from 11 turned-head photos (10 now refused for the turn, 4 before) and 5 good photos
+  (all still accepted).
+- GCC national dress passes the photo check: a ghutra, shemagh (with or without agal), kumma or hijab is accepted when
+  the face shows from just above the eyebrows; the retake message names it in English and Arabic. A face too small to
+  measure (a full-body photo) is refused as too small only, not also as wearing a cap.
+
 ## 2.2.2 (11 December 2026)
 
 - A passport scanned on an A4 page, or a PDF with the passport in one corner, is cut down to the document before it is

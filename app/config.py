@@ -174,6 +174,35 @@ def warm_up_max_seconds() -> float:
     return max(0.0, _float("WARM_UP_MAX_SECONDS", 180.0))
 
 
+_MRZ_ONLY_HINTS = ("passport_mrz", "visa_sticker", "western_residence_card")    # pipeline.PASSPORT_MRZ, VISA_STICKER, WESTERN_CARD
+
+
+def mrz_only_deadline_seconds() -> float:
+    """The deadline of the MRZ-only endpoints (passports, visas, residence cards) when MRZ_ONLY_ENDPOINTS is on
+    (MRZ_ONLY_DEADLINE_SECONDS, default 5, never more than RESPONSE_DEADLINE_SECONDS). Measured on 225 real passports on one
+    core: every answer within 5 s, 13% more asked to retake than with 20 s."""
+    return min(response_deadline_seconds(), max(2.0, _float("MRZ_ONLY_DEADLINE_SECONDS", 5.0)))
+
+
+def deadline_for(hint: str | None) -> float:
+    """The answer deadline of an upload with this endpoint hint."""
+    if hint in _MRZ_ONLY_HINTS and mrz_only_endpoints():
+        return mrz_only_deadline_seconds()
+    return response_deadline_seconds()
+
+
+def reading_budget_for(hint: str | None) -> float:
+    """The reading's own share of deadline_for(hint): what is left after taking in the upload and answering (0.6 s)."""
+    return max(1.0, deadline_for(hint) - 0.6)
+
+
+def extract_wait_for(hint: str | None) -> float:
+    """How long an upload with this hint waits for its reading before answering 504 timed_out."""
+    if hint in _MRZ_ONLY_HINTS and mrz_only_endpoints():
+        return min(extract_wait_seconds(), mrz_only_deadline_seconds())
+    return extract_wait_seconds()
+
+
 def reading_budget_seconds() -> float:
     """The reading's own share of the deadline: what is left after taking in the upload and answering (0.6 s)."""
     return max(1.0, response_deadline_seconds() - 0.6)
@@ -306,10 +335,12 @@ def photo_standard() -> str:
 
 
 # The passport standard: what each limit is when PHOTO_STANDARD=passport (a PHOTO_<NAME> setting still overrides it).
-_PASSPORT_LIMITS = {"shape_max": 0.85,       # portrait only (passport photos are 35 x 45 mm, 0.78; 4 x 6 cm, 0.67)
-                    "background_light": 200.0,   # white: mean brightness beside and above the head
-                    "turn": 0.10}            # head facing the camera
-PASSPORT_REFUSE = {"head_turned", "head_up_down", "head_tilted", "eyes_closed", "not_neutral", "dark_glasses",
+_PASSPORT_LIMITS = {"background_light": 200.0,   # portrait or square: a square photo is accepted (13 Dec 2026)   # white: mean brightness beside and above the head
+                    # head facing the camera. Set on 13 Dec 2026 from 11 turned-head and 5 good photos: good photos read
+                    # up to 0.032 (turn) and 0.074 (offset); slightly turned heads 0.05 to 0.06 and 0.09 to 0.11.
+                    "turn": 0.045, "head_offset": 0.09}
+# A smile only suggests a retake (13 Dec 2026): good studio photos with a slight smile were refused.
+PASSPORT_REFUSE = {"head_turned", "head_up_down", "head_tilted", "eyes_closed", "dark_glasses",
                    "face_covered", "head_covered", "eyes_not_clear"}
 
 
@@ -322,7 +353,7 @@ def photo_thresholds() -> dict:
          "sharpness": 25.0,          # fine detail in the face; lower is blurred
          "dark": 70.0, "bright": 225.0,           # mean brightness of the face, 0 to 255
          "background_light": 150.0,  # mean brightness of the background
-         "background_spread": 38.0,  # how uneven the background may be
+         "background_spread": 50.0,  # how uneven the background may be (long dark hair beside the face read 43)
          "tilt": 12.0,               # degrees the line through the eyes may slope
          # Not yet calibrated on real applicant photos: these report doubts unless their code is in PHOTO_REFUSE.
          "light_balance": 0.6,       # darker half of the face over the lighter half; lower is a shadow on one side
@@ -330,10 +361,10 @@ def photo_thresholds() -> dict:
          "turn": 0.18,               # nose tip off the middle of the eyes, sideways, as a share of the eye distance
          "nose_low": 0.42, "nose_high": 0.8,      # eyes-to-nose over eyes-to-mouth height; outside: head raised or lowered
          "eye_open": 0.3,            # contrast inside the eyes; lower on both eyes: eyes closed
-         "dark_lens": 0.45,          # eyes' brightness over the cheeks'; lower: dark glasses
+         "dark_lens": 0.35,          # eyes' brightness over the cheeks'; lower: dark glasses (dark brown eyes, no glasses, read 0.44)
          "frame_edges": 2.6,         # edges across the bridge of the nose over the forehead's; higher: a glasses frame
          "smile": 1.02,              # mouth width over the eye distance; higher: a smile
-         "mouth_open": 0.3,          # share of dark pixels between the lips; higher: an open mouth
+         "mouth_open": 0.45,         # share of dark pixels between the lips; higher: an open mouth (a dark beard round closed lips read 0.33)
          "teeth": 0.1,               # share of the mouth showing teeth (31% on a smile, 0% closed); higher: a smile
          "cover_colour": 22.0,       # colour difference between the cheeks and around the mouth; higher: covered
          # Measured on the landmarks (8 Dec 2026): a blurred face read 1, sharp faces 100 to 170; a cap left 39% of the
@@ -440,6 +471,28 @@ def limited_read(seconds: float):
 
 
 _strip_only: contextvars.ContextVar[bool] = contextvars.ContextVar("strip_only", default=False)
+_mrz_only: contextvars.ContextVar[bool] = contextvars.ContextVar("mrz_only", default=False)
+
+
+def mrz_only_endpoints() -> bool:
+    """The passport, visa and residence-card endpoints read the MRZ side only (MRZ_ONLY_ENDPOINTS, default on): no printed
+    page fields, no Arabic page reading, and no card front. A page with no MRZ is answered mrz_not_found with the retake
+    advice. 0: these endpoints read the printed page too, as before 13 Dec 2026."""
+    return _flag("MRZ_ONLY_ENDPOINTS", True)
+
+
+@contextlib.contextmanager
+def mrz_only_reading():
+    """Inside this block only the MRZ is read (see mrz_only_endpoints)."""
+    token = _mrz_only.set(True)
+    try:
+        yield
+    finally:
+        _mrz_only.reset(token)
+
+
+def mrz_only() -> bool:
+    return _mrz_only.get()
 
 
 @contextlib.contextmanager
@@ -463,6 +516,14 @@ def mrz_only_non_arab() -> bool:
     (PaddleOCR reading the MRZ strip, and the quick look's readers): the printed page is not read, so no printed fields are
     returned for them. Arab states always have their page read (their Arabic details). MRZ_ONLY_NON_ARAB=0: always read."""
     return _flag("MRZ_ONLY_NON_ARAB", True)
+
+
+def warm_up_pair() -> bool:
+    """WARM_UP_PAIR=1: load the Tesseract + RapidOCR pair at start-up as well as PaddleOCR. Off by default (F-03): the MRZ
+    endpoints are answered by PaddleOCR (the pair answered none of 225 real passports with the 5 s deadline), and the pair
+    costs about 0.9 GB. It then loads on the first upload that needs it (the documents endpoint, a slow fallback), which
+    waits about a second longer once."""
+    return _flag("WARM_UP_PAIR", False)
 
 
 def quick_look_parallel() -> bool:
