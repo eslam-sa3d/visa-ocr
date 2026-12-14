@@ -68,6 +68,24 @@ The same 225 passports through the passport endpoint, MRZ only, on one thread.
 the whole-page MRZ search start with less time left recovers about half of those, but breaks the limit: once started, a
 search runs to its end (up to 10 s). See F-12.
 
+### Step 3 (14 December 2026): start a slow search only when it fits (tried, not kept)
+
+Each slow stage on the MRZ-only endpoints (quick look, whole-page search, second pair, last search, second opinion) was
+made to start only when its recent 90th-percentile time fitted in the time left, and the page read was limited to boxes
+shaped like MRZ lines. On the same 225 passports, one thread, 5 s deadline:
+
+| | 5 s deadline (step 2) | Step 3 |
+|---|---|---|
+| MRZ read | 182 | 182 |
+| Every check digit passing | 159 | 160 |
+| Median / p95 / slowest | 1.8 / 3.1 / 4.5 s | 1.9 / 3.6 / 12.2 s |
+| Over 5 s | 0 | 4 |
+
+There was no gain, so the change was reverted. On one core the MRZ strip read alone takes 2 to 3 s (6 s on the worst
+photos), so a 5 s answer leaves no room for any slower search. The 4 late answers came from the strip read itself and from
+the parallel early page read, which no gate covers. Making the strip read stop at the deadline is the remaining part of
+F-12.
+
 ## Findings
 
 Severity: Critical blocks a stated requirement; High is a defect or a gap with real impact; Medium should be fixed before
@@ -84,7 +102,7 @@ go-live; Low is a clean-up.
 | F-07 | Medium | Earlier commits on GitHub carry tool attribution lines in their messages. The unpushed commits were cleaned. | Partly fixed | Removing them from the pushed history needs a rewrite and a force-push of `main` and its tags. The owner decides. | `git log --format=%B` |
 | F-08 | Medium | The photo-check limits come from 16 photos. The head-turn limit (0.045) is close to the straightest-looking good photo (0.032). | Open | Calibrate with at least 50 good photos and 10 or more per fault (`tools/calibrate_photos.py`). | 13 Dec 2026 calibration run |
 | F-09 | Medium | The image is 2.79 GB and built for amd64 only. | Open | Check the server's CPU type. Trim build-only packages and unused model files. | `docker images` |
-| F-12 | High | **The deadline is not a hard limit.** A whole-page MRZ search that starts in time runs to its end, so an answer can come 3 s (deadline 20 s) to 9 s (deadline 5 s) late. | Open | Make the slow searches stop at the deadline (check the time between detection boxes and between recogniser batches) and answer with what was read, or a retake. Then the 2.5 s start point in step 2 can keep most of its extra reads within 5 s. | Step 2 table: 24 over 5 s, slowest 13.8 s |
+| F-12 | High (step 3 tried, no gain) | **The deadline is not a hard limit.** A whole-page MRZ search that starts in time runs to its end, so an answer can come 3 s (deadline 20 s) to 9 s (deadline 5 s) late. | Open | Make the slow searches stop at the deadline (check the time between detection boxes and between recogniser batches) and answer with what was read, or a retake. Then the 2.5 s start point in step 2 can keep most of its extra reads within 5 s. | Step 2 table: 24 over 5 s, slowest 13.8 s |
 | F-10 | Low | Training on collected images is off by default (`TRAINING_STORE_DIR` unset). Images are kept only with the applicant's consent, corrections need a signed approval, and a new model must pass the accuracy gate. | Compliant | Document in the user manual that enabling it is MOFA's decision. | `app/training_store.py`, `tools/accuracy_gate.py` |
 | F-11 | Low | Upload limits are in place: 4 files, 10 MB each, 40 million pixels, aspect ratio 20, 2 PDF pages, a JSON body limit, and per-key queue limits. | Compliant | Covered by the existing hardening tests. | `app/config.py`, `tests/test_hardening.py` |
 
