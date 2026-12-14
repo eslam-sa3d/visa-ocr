@@ -90,6 +90,10 @@ def _cap_onnx_threads(threads: int) -> None:
         opts = SessionOptions()
         opts.intra_op_num_threads = max(1, int(threads))
         opts.inter_op_num_threads = 1
+        # No memory arena and no memory-pattern planning (F-03): ONNX Runtime otherwise keeps the largest buffers it has
+        # ever needed, sized to the biggest page read, for the life of the process.
+        opts.enable_cpu_mem_arena = False
+        opts.enable_mem_pattern = False
         return opts
     capped.visa_ocr_threads = threads  # type: ignore[attr-defined]
     for module in (rutils, engine_mod):

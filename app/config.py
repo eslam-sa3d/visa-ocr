@@ -518,6 +518,14 @@ def mrz_only_non_arab() -> bool:
     return _flag("MRZ_ONLY_NON_ARAB", True)
 
 
+def warm_up_pair() -> bool:
+    """WARM_UP_PAIR=1: load the Tesseract + RapidOCR pair at start-up as well as PaddleOCR. Off by default (F-03): the MRZ
+    endpoints are answered by PaddleOCR (the pair answered none of 225 real passports with the 5 s deadline), and the pair
+    costs about 0.9 GB. It then loads on the first upload that needs it (the documents endpoint, a slow fallback), which
+    waits about a second longer once."""
+    return _flag("WARM_UP_PAIR", False)
+
+
 def quick_look_parallel() -> bool:
     """PaddleOCR reads at the same time as the quick look (QUICK_LOOK_PARALLEL=1) instead of after it. It saves the quick
     look's time on every photo it cannot answer, at the cost of a PaddleOCR reading that is thrown away when it can. Default:

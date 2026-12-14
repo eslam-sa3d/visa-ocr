@@ -155,10 +155,20 @@ def warm_here() -> None:
     try:
         import io
         from PIL import Image
-        from .engines import get_engine
+        from . import config
+        from .engines import get_engine, get_engine_by_name
         blank = io.BytesIO()
         Image.new("RGB", (640, 420), "white").save(blank, format="PNG")
-        get_engine().extract([blank.getvalue()], None)
+        engine = get_engine()
+        if engine.name == "auto" and not config.warm_up_pair():
+            # Only PaddleOCR, which reads every MRZ the passport, visa and residence-card endpoints answer. The Tesseract +
+            # RapidOCR pair (about 0.9 GB with its peak) loads on the first upload that needs it (F-03).
+            paddle = get_engine_by_name("paddle-ocr")
+            if hasattr(paddle, "mrz_strip"):
+                paddle.mrz_strip([blank.getvalue()])
+            paddle.extract([blank.getvalue()], None)
+            return
+        engine.extract([blank.getvalue()], None)
     except Exception as exc:  # noqa: BLE001 - a failed warm-up is not a failed start: the first read will report the cause
         log.warning("readers not loaded at start-up: %s", type(exc).__name__)
 
