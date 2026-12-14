@@ -114,6 +114,23 @@ def _passes_once_repaired(lines) -> bool:
     return True
 
 
+def _wait_early(early):
+    """PaddleOCR's early reading, waited for no longer than the time left before the answer is due (F-12). Not ready by
+    then: an empty reading, marked as searched, so the upload is answered now (a retake) instead of late. The early read
+    goes on in its thread and its result is dropped."""
+    from concurrent.futures import TimeoutError as _Timeout
+    from .. import config
+    left = config.time_left()
+    if left == float("inf"):
+        return early.result()
+    try:
+        return early.result(timeout=max(0.0, left - 0.3))
+    except _Timeout:
+        with timing.step("deadline.earlyReadDropped"):
+            pass
+        return EngineOutput(engine=PaddleOcrEngine.name, mrz_searched=True)
+
+
 def _strip_answer(images, doc_type_hint):
     """STRIP_FIRST: PaddleOCR reads the MRZ strip alone (about 0.1 s). When every check digit passes and the zone conforms
     to ICAO 9303, that is the MRZ: a document of a state that is not an Arab one is answered from it alone, and an Arab
@@ -302,7 +319,7 @@ class AutoEngine:
                 # text is waited for here, so the page is not read a third time afterwards just for them.
                 try:
                     with timing.step("paddleWait"):
-                        page = early.result()
+                        page = _wait_early(early)
                     lines = (page.fields or {}).get("textLines") or []
                     if lines:
                         quick.fields = {**(quick.fields or {}), "textLines": lines}
@@ -316,11 +333,17 @@ class AutoEngine:
             shallow = staged or (text_only and hasattr(paddle, "mrz_retries"))
             if early is not None:
                 with timing.step("paddleWait"):
-                    out = early.result()
+                    out = _wait_early(early)
                 if (out.fields or {}).get("mrzOnly"):
                     agreed = _agrees_with_quick_look(out, seen[0] if seen else None)
                     if agreed is not None:
                         return agreed
+                    if _config.time_left() < _config.page_read_seconds():
+                        # no time to read the page before the answer is due: the strip's reading (every check digit
+                        # passes) is the answer, and the fields no check digit covers wait for the form or a person
+                        with timing.step("deadline.pageReadSkipped"):
+                            pass
+                        return out
                     with timing.step("paddle"):        # the strip alone did not settle it: the whole page after all
                         out = paddle.extract(images, doc_type_hint, deep=False) if shallow else paddle.extract(images, doc_type_hint)
             else:

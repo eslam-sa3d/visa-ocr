@@ -17,6 +17,7 @@ import io
 import logging
 import os
 import threading
+import time
 
 # Offline by construction: never let PaddleX check or fetch models from the internet.
 os.environ.setdefault("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")
@@ -703,17 +704,22 @@ class PaddleOcrEngine:
             _marker("stripRows.noReader")
             return None, None
         best, best_score = (None, None), (-2, False)
+        spent = {"detect": 0.0, "read": 0.0}             # what each stage cost on this upload: the next one costs about as much
         for raw in images:
             page = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
             for turn in (0, 90):
                 if turn:
+                    if not _fits(spent["detect"] + spent["read"]):
+                        return best
                     page = page.rotate(90, expand=True)
                 scale = min(1.0, side / max(page.size))
                 small = page.resize((max(64, int(page.width * scale)), max(64, int(page.height * scale)))) if scale < 1 else page
-                with self._infer:
+                started = time.monotonic()
+                with self._infer, timing.step("stripRows.detect"):
                     polys = []
                     for res in shared[0].detector.predict(np.array(small)):
                         polys += [np.asarray(p, dtype=np.float32) / scale for p in _result_dict(res).get("dt_polys", [])]
+                spent["detect"] = time.monotonic() - started
                 tilt, rows, sideways = _text_rows(polys)
                 if not rows:
                     if sideways and not turn:
@@ -732,8 +738,12 @@ class PaddleOcrEngine:
                 for flip in (False, True):
                     batch = [c[::-1, ::-1] for c in reversed(crops)] if flip else crops
                     order = list(reversed(long_rows)) if flip else long_rows
-                    with self._infer:
+                    if flip and not _fits(spent["read"]):
+                        return best
+                    started = time.monotonic()
+                    with self._infer, timing.step("stripRows.read"):
                         results = list(rec.predict(batch))
+                    spent["read"] = time.monotonic() - started
                     texts, scores = [], []
                     for res in results:
                         d = _result_dict(res)
@@ -755,6 +765,8 @@ class PaddleOcrEngine:
                     _marker("stripRows.notMrz")         # nothing read looks like an MRZ line: no second reader for it
                     break
                 # the second reader: Tesseract's OCR-B model on the same straight rows at printed width
+                if not _fits(_TESSERACT_ROWS_SECONDS):
+                    return best
                 got, flip = _tesseract_rows(_straight_rows(arr, long_rows, tilt, height=40, stretch=1.0))
                 if got and check_score(got) > best_score:
                     best, best_score = (got, 0.5), check_score(got)
@@ -1061,6 +1073,19 @@ def rows_saw_mrz() -> bool:
     """Whether this request's MRZ row reader saw any MRZ-like text (30 or more characters with "<"): when it saw none, the
     page has no MRZ to search for (a card front), and the slow whole-page MRZ searches are not worth their time."""
     return _ROWS_SAW_MRZ.get()
+
+
+_TESSERACT_ROWS_SECONDS = 0.5        # Tesseract on the MRZ rows: 0.2 to 0.7 s measured on one core
+_ANSWER_RESERVE_SECONDS = 0.3        # left for turning the reading into the answer
+
+
+def _fits(cost: float) -> bool:
+    """Whether a further step of the strip read, expected to take `cost` seconds, ends before the answer is due. When it
+    does not, the strip read stops with what it has and a count-only marker says so (F-12: the deadline is a hard limit)."""
+    if config.time_left() >= cost + _ANSWER_RESERVE_SECONDS:
+        return True
+    _marker("stripRows.deadline")
+    return False
 
 
 def _marker(name: str) -> None:
