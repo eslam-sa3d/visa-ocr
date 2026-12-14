@@ -51,7 +51,7 @@ Without the printed page, the document number has no second copy to confirm it. 
 digit. Kept: the median is three times faster and nothing is silently wrong. The slowest 25% are hard photos that need
 the whole-page MRZ search; they are the next step.
 
-### Step 2 (13 December 2026): a 5 s deadline on the MRZ-only endpoints (measured, not yet the default)
+### Step 2 (13 December 2026): a 5 s deadline on the MRZ-only endpoints (default from 14 December: `MRZ_ONLY_DEADLINE_SECONDS=5`)
 
 The same 225 passports through the passport endpoint, MRZ only, on one thread.
 

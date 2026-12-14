@@ -286,11 +286,12 @@ def run(images: list[bytes], hint: str | None, applicant: Applicant, engine: Eng
         due_at: float | None = None) -> tuple[str, dict]:
     """Read the document. The result says how long each step took ("timings", in seconds). due_at (wall clock) is when the
     reading must be over: the upload's arrival plus the reading budget, so time spent waiting in the queue counts."""
+    endpoint_hint = hint
     family = hint if hint in _FAMILY_HINT else None
     if family:
         hint = _FAMILY_HINT[family]
     started = time.monotonic()
-    budget = config.reading_budget_seconds() if due_at is None else max(0.5, due_at - time.time())
+    budget = config.reading_budget_for(endpoint_hint) if due_at is None else max(0.5, due_at - time.time())
     mrz_side = config.mrz_only_endpoints() and (hint == PASSPORT_MRZ or family in _MRZ_SIDE_FAMILIES)
     with timing.collect() as steps, config.answer_by(budget), \
             (config.mrz_only_reading() if mrz_side else contextlib.nullcontext()):

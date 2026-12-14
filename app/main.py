@@ -561,7 +561,7 @@ async def extract(
     if job.reused:
         # The same Idempotency-Key was sent before: a retry. The document is not read a second time.
         audit.event("job_reused", job=job.id, key=owner)
-        return await _answer(job.id, owner, arrived)
+        return await _answer(job.id, owner, arrived, doc_type_hint)
     try:
         images: list[bytes] = []
         for f in files:
@@ -601,7 +601,7 @@ async def extract(
         store.discard(job.id)                      # give the slot back; nothing was queued
         raise
     audit.event("job_created", job=job.id, key=owner, images=len(images))
-    return await _answer(job.id, owner, arrived)
+    return await _answer(job.id, owner, arrived, doc_type_hint)
 
 
 def _job(job_id: str):
@@ -614,11 +614,11 @@ def _job(job_id: str):
         return None
 
 
-async def _answer(job_id: str, owner: str, arrived: float | None = None) -> dict:
+async def _answer(job_id: str, owner: str, arrived: float | None = None, hint: str | None = None) -> dict:
     """The upload's answer: it waits for its own reading and answers with the result. Nothing to call afterwards; the
     reading's internal id is never shown. A reading not finished EXTRACT_WAIT_SECONDS after the upload arrived (default
     RESPONSE_DEADLINE_SECONDS, 5) answers 504."""
-    deadline = (arrived or time.monotonic()) + config.extract_wait_seconds()
+    deadline = (arrived or time.monotonic()) + config.extract_wait_for(hint)
     job = await run_in_threadpool(_job, job_id)
     pause = 0.05
     while job is not None and job.status in ("queued", "processing") and time.monotonic() < deadline:

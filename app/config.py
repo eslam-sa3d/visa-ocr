@@ -174,6 +174,35 @@ def warm_up_max_seconds() -> float:
     return max(0.0, _float("WARM_UP_MAX_SECONDS", 180.0))
 
 
+_MRZ_ONLY_HINTS = ("passport_mrz", "visa_sticker", "western_residence_card")    # pipeline.PASSPORT_MRZ, VISA_STICKER, WESTERN_CARD
+
+
+def mrz_only_deadline_seconds() -> float:
+    """The deadline of the MRZ-only endpoints (passports, visas, residence cards) when MRZ_ONLY_ENDPOINTS is on
+    (MRZ_ONLY_DEADLINE_SECONDS, default 5, never more than RESPONSE_DEADLINE_SECONDS). Measured on 225 real passports on one
+    core: every answer within 5 s, 13% more asked to retake than with 20 s."""
+    return min(response_deadline_seconds(), max(2.0, _float("MRZ_ONLY_DEADLINE_SECONDS", 5.0)))
+
+
+def deadline_for(hint: str | None) -> float:
+    """The answer deadline of an upload with this endpoint hint."""
+    if hint in _MRZ_ONLY_HINTS and mrz_only_endpoints():
+        return mrz_only_deadline_seconds()
+    return response_deadline_seconds()
+
+
+def reading_budget_for(hint: str | None) -> float:
+    """The reading's own share of deadline_for(hint): what is left after taking in the upload and answering (0.6 s)."""
+    return max(1.0, deadline_for(hint) - 0.6)
+
+
+def extract_wait_for(hint: str | None) -> float:
+    """How long an upload with this hint waits for its reading before answering 504 timed_out."""
+    if hint in _MRZ_ONLY_HINTS and mrz_only_endpoints():
+        return min(extract_wait_seconds(), mrz_only_deadline_seconds())
+    return extract_wait_seconds()
+
+
 def reading_budget_seconds() -> float:
     """The reading's own share of the deadline: what is left after taking in the upload and answering (0.6 s)."""
     return max(1.0, response_deadline_seconds() - 0.6)

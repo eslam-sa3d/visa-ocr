@@ -6,6 +6,9 @@ changes only with a breaking API change.
 
 ## Unreleased
 
+- The passport, visa and residence-card endpoints answer within 5 s (`MRZ_ONLY_DEADLINE_SECONDS`, default 5): what is not read
+  by then is answered `mrz_not_found` with the retake advice, or goes to a person. Other endpoints keep
+  `RESPONSE_DEADLINE_SECONDS`. On 225 real passports, one core: slowest answer 23.2 s to 4.5 s; 13% more asked to retake.
 - The passport, visa and residence-card endpoints read the MRZ side only (`MRZ_ONLY_ENDPOINTS`, default on): no printed
   page fields, no Arabic page reading, no card front. A card front sent to the residence-card endpoint is asked for its MRZ
   side. On 225 real passports, on one thread: median 6.5 s to 2.2 s, documents over 5 s 177 to 58; accepted without a person

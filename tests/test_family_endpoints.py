@@ -92,3 +92,36 @@ def test_mrz_only_endpoints_can_be_turned_off(monkeypatch):
     job = _post(TestClient(main.app), "/v1/passports/extract")
     assert job["status"] == "done" and _Spy.seen == [False]
     assert job["result"].get("printed", {}).get("scope") != "mrz_only"
+
+
+def test_mrz_only_endpoints_answer_within_their_own_deadline(monkeypatch):
+    """MRZ_ONLY_DEADLINE_SECONDS (default 5) on the passport, visa and residence-card endpoints; the others keep
+    RESPONSE_DEADLINE_SECONDS. Off with MRZ_ONLY_ENDPOINTS=0."""
+    from app import config
+    monkeypatch.setenv("RESPONSE_DEADLINE_SECONDS", "20")
+    for hint in (pipeline.PASSPORT_MRZ, pipeline.VISA_STICKER, pipeline.WESTERN_CARD):
+        assert config.deadline_for(hint) == 5.0 and config.extract_wait_for(hint) == 5.0
+        assert abs(config.reading_budget_for(hint) - 4.4) < 1e-9
+    for hint in (None, pipeline.GCC_CARD, pipeline.CARD_TEXT):
+        assert config.deadline_for(hint) == 20.0 and config.extract_wait_for(hint) == 20.0
+    monkeypatch.setenv("MRZ_ONLY_DEADLINE_SECONDS", "30")               # never longer than the service's own deadline
+    assert config.deadline_for(pipeline.PASSPORT_MRZ) == 20.0
+    monkeypatch.setenv("MRZ_ONLY_ENDPOINTS", "0")
+    assert config.deadline_for(pipeline.PASSPORT_MRZ) == 20.0
+
+
+def test_the_reading_on_an_mrz_only_endpoint_plans_for_five_seconds(monkeypatch):
+    from app import config
+    seen = []
+
+    class Clock(_Reader):
+        def extract(self, images, hint):
+            seen.append(config.time_left())
+            return super().extract(images, hint)
+    monkeypatch.setenv("RESPONSE_DEADLINE_SECONDS", "20")
+    monkeypatch.setattr(main, "get_engine", lambda: Clock(PASSPORT))
+    _post(TestClient(main.app), "/v1/passports/extract")
+    assert seen and seen[0] <= 4.4, seen
+    seen.clear()
+    _post(TestClient(main.app), "/v1/documents/extract")
+    assert seen and seen[0] > 15, seen
