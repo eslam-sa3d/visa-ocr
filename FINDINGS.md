@@ -127,6 +127,22 @@ not read, on a field 3 points less accurate, or on a CER 0.5 points higher. The 
 regressions; it is not an accuracy claim on real documents. The baseline was recorded on arm64 macOS: if the CI machine
 reads differently, record its baseline from the first CI run (`--update-baseline`) and say so in the commit.
 
+### Step 6 (14 December 2026): faint photos with sharp print are read
+
+All 10 unread golden documents were the low-contrast images. The clarity check refused them before any reading (overall
+contrast about 10 against a limit of 12), though the MRZ print was crisp (sharpness about 240; soft is below 60). A faint
+photo is now refused only when it is also soft; faint but sharp is a doubt and is read. New baseline:
+
+| | Step 5 | Step 6 |
+|---|---|---|
+| Documents fully correct | 79 of 90 | 89 of 90 |
+| Not read | 10 | 0 |
+| False accepts | 0 | 0 |
+| Character error rate | 11.5% | 0.04% |
+| Median / slowest | 0.65 / 3.35 s | 0.68 / 2.69 s |
+
+The one remaining error is a given name on a passport, sent to review (not accepted).
+
 ## Findings
 
 Severity: Critical blocks a stated requirement; High is a defect or a gap with real impact; Medium should be fixed before

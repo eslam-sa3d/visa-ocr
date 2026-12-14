@@ -6,6 +6,8 @@ changes only with a breaking API change.
 
 ## Unreleased
 
+- A faint photo is refused only when its print is also soft; faint but sharp photos are read (golden set: 10 more documents read).
+
 - A frozen golden set (`golden/`, 90 generated documents) and an accuracy gate in CI (`tools/golden_gate.py`): character error rate, per-field accuracy, exact match and false accepts, compared with a recorded baseline.
 
 - The passport, visa and residence-card endpoints answer within 5 s (`MRZ_ONLY_DEADLINE_SECONDS`, default 5): what is not read
