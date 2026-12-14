@@ -5,13 +5,13 @@ from common import build
 
 DIA = sys.argv[2] if len(sys.argv) > 2 else "dia"
 BUILD = sys.argv[3] if len(sys.argv) > 3 else "dev"
-DATE = "11 December 2026"
+DATE = "14 December 2026"
 
 
 def fill(b):
     b.cover("Integration Guide",
             "How a portal backend sends travel documents and photos to TrueZone, reads the results and acts on them",
-            [["Document", "TrueZone Integration Guide"], ["Version", "2.2.2"], ["Product version", "TrueZone 2.2.2"],
+            [["Document", "TrueZone Integration Guide"], ["Version", "2.2.3"], ["Product version", "TrueZone 2.2.3"],
              ["Owner", "TrueZone"],
              ["Audience", "Portal backend developers, integration testers, solution architects"],
              ["Companion documents", "TrueZone API Reference; TrueZone Architecture Document 1.0; docs/openapi.json; docs/TrueZone-API.html"]])
@@ -51,7 +51,8 @@ def fill(b):
     # 2 ----------------------------------------------------------------------------------------------------------
     b.h1("Integration pattern")
     b.p("<b>One call, one answer.</b> The portal uploads and the same call answers with the result (HTTP 200): the upload "
-        "waits for its own reading: most passports answer in about 3 seconds, every upload within 20 seconds. There is no job id and nothing to "
+        "waits for its own reading: the passport, visa and residence-card endpoints answer within 5 seconds "
+        "(most passports in about 2), the other endpoints within 20 seconds. There is no job id and nothing to "
         "call afterwards. A reading that takes longer answers 504 <font face='Courier'>timed_out</font>; the portal sends "
         "the document again. All other calls (MRZ text, image and photo checks, face comparison) answer at once too.")
     b.image(f"{DIA}/context.png", "Figure 1. Context: the portal backend is the only client; nothing leaves the network.",
@@ -175,8 +176,9 @@ HTTP/1.1 200 OK
 {"correlationId": "APP-2026-000123", "status": "done",
  "result": { ...see section 7... }, "error": null}
 """)
-    b.p("The answer has exactly these four keys. When the reading does not finish within 20 seconds of the upload's arrival "
-        "(<font face='Courier'>RESPONSE_DEADLINE_SECONDS</font>, waiting in the queue included) the call answers instead:")
+    b.p("The answer has exactly these four keys. When the reading does not finish within the deadline of the upload's arrival "
+        "(5 s on the passport, visa and residence-card endpoints, <font face='Courier'>MRZ_ONLY_DEADLINE_SECONDS</font>; "
+        "20 s on the others, <font face='Courier'>RESPONSE_DEADLINE_SECONDS</font>; waiting in the queue included) the call answers instead:")
     b.code("""
 HTTP/1.1 504 Gateway Timeout
 {"detail": {"code": "timed_out", "message": "The reading took too long. Send the document again."}}
@@ -354,7 +356,7 @@ POST /v1/mrz/parse
              ["503", "busy, not_ready", "Wait Retry-After seconds, then retry with backoff. busy also answers an upload that waited in the queue until no reading could end within 20 s"],
              ["503", "scan_unavailable, manifest_refused, photo_check_unavailable, face_compare_unavailable",
               "Service-side fault: retry later and alert operations if it lasts more than 5 minutes"],
-             ["504", "timed_out", "The reading did not finish within 20 s: send the same upload again (same Idempotency-Key)"]],
+             ["504", "timed_out", "The reading did not finish within the deadline (5 s or 20 s): send the same upload again (same Idempotency-Key)"]],
             [0.5, 2.3, 2.6])
 
     # 10 ---------------------------------------------------------------------------------------------------------
@@ -365,14 +367,15 @@ POST /v1/mrz/parse
              ["Pixels per image", "40 megapixels; reduced to 2000 px on the long side for reading", "WORK_MAX_SIDE"],
              ["PDF pages", "2", "MAX_PDF_PAGES"],
              ["Answer kept (for Idempotency-Key retries)", "60 minutes after the upload", "JOB_TTL_MINUTES"],
-             ["Upload answer", "within 20 s of arrival (most passports about 3 s); a hard photo is read in full in that time; longer answers 504 timed_out", "RESPONSE_DEADLINE_SECONDS"],
+             ["Upload answer, passport, visa and residence-card endpoints", "within 5 s of arrival (most passports about 2 s); the MRZ side only; a photo not read in that time is answered with retake advice", "MRZ_ONLY_DEADLINE_SECONDS"],
+             ["Upload answer, other endpoints", "within 20 s of arrival; longer answers 504 timed_out", "RESPONSE_DEADLINE_SECONDS"],
              ["Rate", "60 calls a minute per key by default; 600 in the production settings", "RATE_LIMIT_PER_MIN"],
              ["Queue", "32 waiting uploads per reader, then 503 busy", "MAX_PENDING_JOBS"],
              ["Route / proxy time-out", "120 s on the OpenShift Route; keep any proxy above 90 s", "haproxy.router.openshift.io/timeout"]],
             [1.3, 2.6, 1.3])
     b.h2("Client timeouts and retry policy")
     b.bullets([
-        "Connect timeout 5 s; read timeout 30 s for uploads (the service answers within 20 s) and 30 s for other calls.",
+        "Connect timeout 5 s; read timeout 30 s for uploads (the service answers within 5 s or 20 s) and 30 s for other calls.",
         "Retry only 429, 503, 504, connection errors and the reading errors <font face='Courier'>timed_out</font> and "
         "<font face='Courier'>service_restarted</font>. Never retry 4xx validation errors unchanged.",
         "Backoff: honour <font face='Courier'>Retry-After</font>; otherwise 1, 2, 4, 8 s with up to 20% jitter, at most 4 tries.",
@@ -381,11 +384,13 @@ POST /v1/mrz/parse
         "Use a circuit breaker: after 10 consecutive 5xx or connection errors, stop calling for 30 s and route applicants to "
         "manual entry."])
     b.h2("Expected response times")
-    b.p("Every upload is answered within 20 s, or turned back at once with 503 busy when it could not be read in time. "
+    b.p("Every upload is answered within its deadline (5 s on the passport, visa and residence-card endpoints, 20 s on "
+        "the others), or turned back at once with 503 busy when it could not be read in time. "
         "Measured with the release image on an x86-64 Linux server with generated documents (8 Dec 2026): at 2 CPU / 4 GB, "
         "median 4.3 s for one document at a time and 5.2 s with two at once; at 4 CPU / 8 GB with four at once, median "
         "8.2 s and slowest 16.0 s. Real phone photos are slower: median 8.7 s and 90 in 100 within 16.1 s on 230 real "
-        "passports. The figures for the production servers come from the load test there and are recorded in the go-live "
+        "passports with 2.2.2. With 2.2.3 on the passport endpoint (one core, 14 Dec 2026, 225 real passports): median "
+        "1.8 s, 95 in 100 within 3.1 s, slowest 4.5 s, none over 5 s; peak memory 0.92 GB. The figures for the production servers come from the load test there and are recorded in the go-live "
         "record; set the client timeout above 20 s (see the retry policy above).")
 
     # 11 ---------------------------------------------------------------------------------------------------------
