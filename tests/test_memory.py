@@ -48,3 +48,21 @@ def test_onnx_sessions_keep_no_memory_arena(monkeypatch):
 def test_paddle_uses_the_system_allocator_unless_told_otherwise():
     import app.engines.paddle_ocr  # noqa: F401 - sets the default on import
     assert os.environ.get("FLAGS_use_system_allocator") in ("1", "0")
+
+
+def test_without_paddle_the_pair_is_loaded_at_start_up(monkeypatch):
+    """The lite image has no PaddleOCR: start-up then loads the pair, so the first upload does not wait for it."""
+    import app.engines as engines
+    from app import readers
+    from app.engines.base import EngineUnavailable
+    calls = []
+
+    def by_name(n):
+        if n == "paddle-ocr":
+            raise EngineUnavailable("no PaddleOCR")
+        return _Engine(n, calls)
+    monkeypatch.setattr(engines, "get_engine", lambda: _Engine("auto", calls))
+    monkeypatch.setattr(engines, "get_engine_by_name", by_name)
+    monkeypatch.delenv("WARM_UP_PAIR", raising=False)
+    readers.warm_here()
+    assert calls == ["auto"]

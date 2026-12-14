@@ -159,11 +159,17 @@ def warm_here() -> None:
         from .engines import get_engine, get_engine_by_name
         blank = io.BytesIO()
         Image.new("RGB", (640, 420), "white").save(blank, format="PNG")
+        from .engines import EngineUnavailable
         engine = get_engine()
+        paddle = None
         if engine.name == "auto" and not config.warm_up_pair():
+            try:
+                paddle = get_engine_by_name("paddle-ocr")
+            except EngineUnavailable:   # no PaddleOCR here (the lite image): the pair is the reader, so it is loaded now
+                paddle = None
+        if paddle is not None:
             # Only PaddleOCR, which reads every MRZ the passport, visa and residence-card endpoints answer. The Tesseract +
             # RapidOCR pair (about 0.9 GB with its peak) loads on the first upload that needs it (F-03).
-            paddle = get_engine_by_name("paddle-ocr")
             if hasattr(paddle, "mrz_strip"):
                 paddle.mrz_strip([blank.getvalue()])
             paddle.extract([blank.getvalue()], None)

@@ -11,7 +11,7 @@ DATE = "14 December 2026"
 def fill(b):
     b.cover("Integration Guide",
             "How a portal backend sends travel documents and photos to TrueZone, reads the results and acts on them",
-            [["Document", "TrueZone Integration Guide"], ["Version", "2.2.3"], ["Product version", "TrueZone 2.2.3"],
+            [["Document", "TrueZone Integration Guide"], ["Version", "2.2.4"], ["Product version", "TrueZone 2.2.4"],
              ["Owner", "TrueZone"],
              ["Audience", "Portal backend developers, integration testers, solution architects"],
              ["Companion documents", "TrueZone API Reference; TrueZone Architecture Document 1.0; docs/openapi.json; docs/TrueZone-API.html"]])
@@ -389,7 +389,7 @@ POST /v1/mrz/parse
         "Measured with the release image on an x86-64 Linux server with generated documents (8 Dec 2026): at 2 CPU / 4 GB, "
         "median 4.3 s for one document at a time and 5.2 s with two at once; at 4 CPU / 8 GB with four at once, median "
         "8.2 s and slowest 16.0 s. Real phone photos are slower: median 8.7 s and 90 in 100 within 16.1 s on 230 real "
-        "passports with 2.2.2. With 2.2.3 on the passport endpoint (one core, 14 Dec 2026, 225 real passports): median "
+        "passports with 2.2.2. From 2.2.3, with PaddleOCR in the image, on the passport endpoint (one core, 14 Dec 2026, 225 real passports): median "
         "1.8 s, 95 in 100 within 3.1 s, slowest 4.5 s, none over 5 s; peak memory 0.92 GB. The figures for the production servers come from the load test there and are recorded in the go-live "
         "record; set the client timeout above 20 s (see the retry policy above).")
 

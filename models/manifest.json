@@ -7,7 +7,7 @@
       "version": "pretrained",
       "path": "PP-OCRv5_mobile_det",
       "arch": "PP-OCRv5_mobile_det",
-      "sha256": null,
+      "sha256": "2e288f52dbf94cde7b8e42ecf11d4525a9ed949a4561e2b31ec810d7229d4981",
       "active": true,
       "source": "PaddleOCR pretrained (copy the folder here from a connected machine, then register it)",
       "metrics": {}
@@ -19,7 +19,7 @@
       "version": "pretrained",
       "path": "en_PP-OCRv5_mobile_rec",
       "arch": "en_PP-OCRv5_mobile_rec",
-      "sha256": null,
+      "sha256": "89ff80189b22495c1a3d7916229bce73c82bb032da577790b82e937247c659a9",
       "active": true,
       "source": "PaddleOCR pretrained English recognizer",
       "metrics": {}
@@ -31,7 +31,7 @@
       "version": "pretrained",
       "path": "arabic_PP-OCRv5_mobile_rec",
       "arch": "arabic_PP-OCRv5_mobile_rec",
-      "sha256": null,
+      "sha256": "d52517b92f70a9d24a876a71c3a013e0b782b346c5bb63731782d14506b02b27",
       "active": true,
       "source": "PaddleOCR pretrained Arabic recognizer (also covers English letters)",
       "metrics": {}
