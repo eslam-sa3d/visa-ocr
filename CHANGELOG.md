@@ -6,6 +6,8 @@ changes only with a breaking API change.
 
 ## Unreleased
 
+- A frozen golden set (`golden/`, 90 generated documents) and an accuracy gate in CI (`tools/golden_gate.py`): character error rate, per-field accuracy, exact match and false accepts, compared with a recorded baseline.
+
 - The passport, visa and residence-card endpoints answer within 5 s (`MRZ_ONLY_DEADLINE_SECONDS`, default 5): what is not read
   by then is answered `mrz_not_found` with the retake advice, or goes to a person. Other endpoints keep
   `RESPONSE_DEADLINE_SECONDS`. On 225 real passports, one core: slowest answer 23.2 s to 4.5 s; 13% more asked to retake.

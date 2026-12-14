@@ -106,6 +106,27 @@ throughput (two requests at once), not the latency or accuracy of one request. R
 faster MRZ strip model, not more cores. Measured on a laptop with other load; the server-side load test remains the
 figure for capacity.
 
+### Step 5 (14 December 2026): the golden set and its gate (F-06)
+
+90 generated documents, frozen in `golden/` with their values: passports, visa stickers (MRV-A, MRV-B) and residence cards
+(TD1, TD2), each in 9 image conditions (clean, two rotations, blur, noise, low resolution, low contrast, glare, shear). Visas
+and cards come from UK, US and Schengen issuers only, as their endpoints require. First baseline (this laptop, default
+settings, 5 s deadline):
+
+| | Result |
+|---|---|
+| Documents fully correct | 79 of 90 (87.8%) |
+| Not read (retake) | 10, all of them the low-contrast images |
+| False accepts (wrong field accepted without review) | 0 |
+| Character error rate, all fields | 11.5% (almost all of it the 10 unread documents) |
+| Per-field accuracy | 87.8% to 88.9% |
+| Median / slowest | 0.65 / 3.35 s |
+
+The gate (`tools/golden_gate.py`, run in CI) fails on any false accept, on more than 2 documents fewer fully correct or more
+not read, on a field 3 points less accurate, or on a CER 0.5 points higher. The set is generated, so it guards against
+regressions; it is not an accuracy claim on real documents. The baseline was recorded on arm64 macOS: if the CI machine
+reads differently, record its baseline from the first CI run (`--update-baseline`) and say so in the commit.
+
 ## Findings
 
 Severity: Critical blocks a stated requirement; High is a defect or a gap with real impact; Medium should be fixed before
@@ -118,7 +139,7 @@ go-live; Low is a clean-up.
 | F-03 | High | **Memory sits at the 2 GB limit.** One process with PaddleOCR, Tesseract, RapidOCR and the face models peaks at 1.93 GB, so under 2 GB a second reader process cannot run. A larger upload, or memory fragmentation over time, risks the container being killed. | Open | Load only the models the endpoint needs (the face models only for the face call), lower `PAGE_MAX_SIDE`, and measure memory growth over 1,000 requests in the 2 GB container. | `/usr/bin/time -l` on the baseline run |
 | F-04 | High | **A missing Arabic language pack fails silently.** When Tesseract lacks `ara`, Arabic reading is skipped without any warning, and every Saudi Iqama answers `mrz_not_found`. This happened on the development Mac. `/readyz` stays ready. | **Fixed** (13 Dec 2026) | `/readyz` answers 503 `not_ready` naming the missing pack (`TESSERACT_TEXT_LANGS`, default `ara+eng`), and the reason goes to the service log. Checked every 60 s. | Test `test_readyz_is_not_ready_when_a_text_language_pack_is_missing`; on this Mac, without `ara`: 503 "Tesseract language data missing: ara"; with it: 200 |
 | F-05 | High (partly fixed, step 1) | **The scope differs from the requirement.** The service also reads card fronts, the printed page and Arabic text, while the requirement is the MRZ side only. This costs time (F-01) and widens what is processed. | Open: needs confirmation | Assumption: keep the per-family endpoints and make reading the MRZ only the rule on the passport, visa and permit endpoints. Front-side reading becomes a setting that is off by default. | `app/pipeline.py`, `app/visual_zone.py`, `app/permits.py` |
-| F-06 | High | **Accuracy is not measured against confirmed values.** The real-passport figure is an acceptance rate, not CER or per-field accuracy. No held-out set has values confirmed by a person. | Open | Freeze a golden set: generated documents now (CER, per-field accuracy, exact match, false-accept rate), and real ones once a person confirms the values (`tools/accuracy_real.py`, `labels.json`). CI fails when accuracy drops (`tools/accuracy_gate.py`). | `docs/ACCURACY_REVIEW.md` |
+| F-06 | High | **Accuracy is not measured against confirmed values.** The real-passport figure is an acceptance rate, not CER or per-field accuracy. No held-out set has values confirmed by a person. | Partly fixed (14 Dec 2026) | Done: a frozen golden set of 90 generated documents in `golden/` (5 MRZ formats x 9 image conditions x 2), each read on its own endpoint; CER, per-field accuracy, exact match and false accepts are scored (`tools/golden_gate.py`), and CI fails on any false accept or a drop from `golden/baseline.json`. Open: a real set with values confirmed by a person (`tools/accuracy_real.py`, `labels.json`), kept outside the repository. | `golden/baseline.json`, `tests/test_golden_set.py` |
 | F-07 | Medium | Earlier commits on GitHub carry tool attribution lines in their messages. The unpushed commits were cleaned. | Partly fixed | Removing them from the pushed history needs a rewrite and a force-push of `main` and its tags. The owner decides. | `git log --format=%B` |
 | F-08 | Medium | The photo-check limits come from 16 photos. The head-turn limit (0.045) is close to the straightest-looking good photo (0.032). | Open | Calibrate with at least 50 good photos and 10 or more per fault (`tools/calibrate_photos.py`). | 13 Dec 2026 calibration run |
 | F-09 | Medium | The image is 2.79 GB and built for amd64 only. | Open | Check the server's CPU type. Trim build-only packages and unused model files. | `docker images` |
