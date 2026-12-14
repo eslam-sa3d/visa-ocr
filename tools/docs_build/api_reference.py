@@ -45,7 +45,7 @@ def endpoint(b, method, path, role, mode, purpose):
 def fill(b):
     b.cover("API Reference",
             "Every endpoint of the TrueZone REST API: requests, responses, objects and codes",
-            [["Document", "TrueZone API Reference"], ["Version", "2.2.2"], ["Product version", "TrueZone 2.2.2 (API version 1)"], ["Owner", "TrueZone"],
+            [["Document", "TrueZone API Reference"], ["Version", "2.2.3"], ["Product version", "TrueZone 2.2.3 (API version 1)"], ["Owner", "TrueZone"],
              ["Audience", "Developers of systems that call TrueZone"],
              ["Companion documents", "docs/openapi.json (machine-readable contract); TrueZone Integration Guide"]])
 
@@ -91,8 +91,9 @@ def fill(b):
     b.p("A request that does not match the schema (a missing field, a wrong type) answers 422 with the field locations:")
     b.code(js({"detail": [{"loc": ["body", "files"], "type": "missing"}]}))
     b.h2("Direct answers")
-    b.p("Every endpoint answers in the same call. The three extract routes wait for their own reading (within 20 seconds of "
-        "the upload's arrival, queue wait included, " + C % "RESPONSE_DEADLINE_SECONDS" + ") and answer " + C % "200" + " with four keys: " + C % "correlationId" + ", "
+    b.p("Every endpoint answers in the same call. The extract routes wait for their own reading (within 5 seconds of the upload's "
+        "arrival on the passport, visa and residence-card routes, " + C % "MRZ_ONLY_DEADLINE_SECONDS" + ", and within 20 "
+        "seconds on the others, " + C % "RESPONSE_DEADLINE_SECONDS" + "; queue wait included) and answer " + C % "200" + " with four keys: " + C % "correlationId" + ", "
         + C % "status" + " (" + C % "done" + " with " + C % "result" + ", or " + C % "failed" + " with " + C % "error"
         + "), " + C % "result" + " and " + C % "error" + ". There is no job id and nothing to call afterwards. A reading "
         "that takes longer answers " + C % "504" + " with " + C % "detail.code timed_out" + ": send the document again, "
@@ -162,7 +163,7 @@ def fill(b):
              + C % "needsReview: true" + " unless the service is configured otherwise.")
 
     for path, accepts, code in (("/v1/visas/extract", "UK, US and Schengen visa stickers", "not_a_visa"),
-                                ("/v1/residence-cards/extract", "UK, US and Schengen-area residence cards, front or MRZ back",
+                                ("/v1/residence-cards/extract", "UK, US and Schengen-area residence cards, the MRZ side",
                                  "not_a_western_card"),
                                 ("/v1/gcc-cards/extract", "Saudi Iqama and UAE, Kuwait, Qatar, Bahrain and Oman ID or residence "
                                  "cards", "not_a_gcc_card")):
