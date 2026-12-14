@@ -44,6 +44,12 @@ def _writable_cache_home() -> None:
 
 _writable_cache_home()
 
+# PaddlePaddle hands memory back to the system after each step instead of keeping it in its own pool (F-03). Measured on 12
+# passports on the documents endpoint, one core: memory between uploads 0.4 to 1.1 GB instead of 1.1 to 1.9 GB, the highest
+# peak 1.8 GB instead of 2.3 GB, the same reading times. Set before PaddlePaddle is imported; FLAGS_use_system_allocator=0
+# restores the pool.
+os.environ.setdefault("FLAGS_use_system_allocator", "1")
+
 from .. import config, timing
 from ..mrz import check_score, clean_line, find_mrz_lines, lines_confidence
 from ..uploads import upscaled_size
