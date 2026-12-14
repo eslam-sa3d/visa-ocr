@@ -25,7 +25,8 @@ case "$DIGEST" in *@sha256:*) ;; *) echo "could not read the digest of $BASE" >&
 echo "   $DIGEST"
 
 echo "== 2/7 build $IMAGE (packages installed by hash)"
-python3 tools/fetch_models.py --face        # YuNet and SFace into models/face, each checked against its pinned SHA-256
+python3 tools/fetch_models.py               # PaddleOCR (into models/, against models/manifest.json) and the face models
+python3 tools/fetch_models.py --check || { echo "ERROR: the PaddleOCR models are not all in models/" >&2; exit 1; }
 docker build --quiet --platform "$PLATFORM" --build-arg BASE_IMAGE="$DIGEST" --build-arg LOCKED=1 -t "$IMAGE-unsigned" . >/dev/null
 
 echo "== 3/7 sign the models inside the image"
