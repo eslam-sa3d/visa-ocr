@@ -143,6 +143,26 @@ photo is now refused only when it is also soft; faint but sharp is a doubt and i
 
 The one remaining error is a given name on a passport, sent to review (not accepted).
 
+### Step 7 (14 December 2026): the strip read and the early page read stop at the deadline (F-12)
+
+The MRZ strip read checks the clock before each further step (the rows read turned over, Tesseract on the rows, the sideways
+try) and starts it only when it ends before the answer is due, judged by what the same step cost on this upload. The early
+page read beside the quick look is waited for only until the deadline; the page read after an unconfirmed strip reading is
+skipped when less than `PAGE_READ_SECONDS` is left. Same 225 passports, one thread:
+
+| | 5 s, before | 5 s, with the stops | 3 s, with the stops |
+|---|---|---|---|
+| MRZ read | 182 | 182 | 150 |
+| Every check digit passing | 159 | 159 | 130 |
+| Accepted with the applicant's form | 151 (94%) | 151 (94%) | 124 (95%) |
+| Median / p95 / slowest | 1.76 / 3.09 / 4.48 s | 1.77 / 3.12 / 3.59 s | 1.59 / 1.95 / 3.49 s |
+| Over the deadline | 0 | 0 | 1 (3.49 s, the first upload, models still loading) |
+| Strip read stopped at the deadline | - | 0 | 17 |
+
+At 5 s nothing is lost and no stop was needed on a quiet machine; the stops guard a loaded server, where earlier runs answered
+in 6 to 12 s. The 3 s run shows them working: answers end on time and the strip's reading is kept, a retake otherwise. A
+dropped early read finishes in its thread, so on one core it can slow the next upload a little.
+
 ## Findings
 
 Severity: Critical blocks a stated requirement; High is a defect or a gap with real impact; Medium should be fixed before
@@ -159,7 +179,7 @@ go-live; Low is a clean-up.
 | F-07 | Medium | Earlier commits on GitHub carry tool attribution lines in their messages. The unpushed commits were cleaned. | Partly fixed | Removing them from the pushed history needs a rewrite and a force-push of `main` and its tags. The owner decides. | `git log --format=%B` |
 | F-08 | Medium | The photo-check limits come from 16 photos. The head-turn limit (0.045) is close to the straightest-looking good photo (0.032). | Open | Calibrate with at least 50 good photos and 10 or more per fault (`tools/calibrate_photos.py`). | 13 Dec 2026 calibration run |
 | F-09 | Medium | The image is 2.79 GB and built for amd64 only. | Open | Check the server's CPU type. Trim build-only packages and unused model files. | `docker images` |
-| F-12 | High (step 3 tried, no gain) | **The deadline is not a hard limit.** A whole-page MRZ search that starts in time runs to its end, so an answer can come 3 s (deadline 20 s) to 9 s (deadline 5 s) late. | Open | Make the slow searches stop at the deadline (check the time between detection boxes and between recogniser batches) and answer with what was read, or a retake. Then the 2.5 s start point in step 2 can keep most of its extra reads within 5 s. | Step 2 table: 24 over 5 s, slowest 13.8 s |
+| F-12 | High | **The deadline is not a hard limit.** A whole-page MRZ search that starts in time runs to its end, so an answer can come 3 s (deadline 20 s) to 9 s (deadline 5 s) late. | Fixed (14 Dec 2026, step 7) | Make the slow searches stop at the deadline (check the time between detection boxes and between recogniser batches) and answer with what was read, or a retake. Then the 2.5 s start point in step 2 can keep most of its extra reads within 5 s. | Step 2 table: 24 over 5 s, slowest 13.8 s |
 | F-10 | Low | Training on collected images is off by default (`TRAINING_STORE_DIR` unset). Images are kept only with the applicant's consent, corrections need a signed approval, and a new model must pass the accuracy gate. | Compliant | Document in the user manual that enabling it is MOFA's decision. | `app/training_store.py`, `tools/accuracy_gate.py` |
 | F-11 | Low | Upload limits are in place: 4 files, 10 MB each, 40 million pixels, aspect ratio 20, 2 PDF pages, a JSON body limit, and per-key queue limits. | Compliant | Covered by the existing hardening tests. | `app/config.py`, `tests/test_hardening.py` |
 

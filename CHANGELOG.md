@@ -6,6 +6,8 @@ changes only with a breaking API change.
 
 ## Unreleased
 
+- The MRZ strip read and the early page read stop when the answer is due, so a slow or loaded server answers on time (a retake, or the strip reading for review) instead of late.
+
 - A faint photo is refused only when its print is also soft; faint but sharp photos are read (golden set: 10 more documents read).
 
 - A frozen golden set (`golden/`, 90 generated documents) and an accuracy gate in CI (`tools/golden_gate.py`): character error rate, per-field accuracy, exact match and false accepts, compared with a recorded baseline.
